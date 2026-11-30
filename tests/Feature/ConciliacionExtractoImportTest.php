@@ -436,6 +436,35 @@ class ConciliacionExtractoImportTest extends TestCase
             ->assertSessionHas('error', fn ($m) => str_contains($m, 'ya no está pendiente'));
     }
 
+    public function test_justificar_varios_movimientos_del_banco_a_la_vez(): void
+    {
+        Schema::table('conciliacion_lineas', fn (Blueprint $t) => $t->text('conciliacion_nota')->nullable());
+        $user = $this->makeUser(User::ROLE_CONTABILIDAD);
+        $a = ConciliacionLinea::create([
+            'banco' => 'BANESCO', 'titular' => 'GRUPO JRZ', 'fecha' => '2026-09-30', 'descripcion' => 'Banesco Pago Movil',
+            'referencia' => '111', 'monto' => 100, 'estado' => 'pendiente', 'tipo' => 'abono',
+        ]);
+        $b = ConciliacionLinea::create([
+            'banco' => 'BANESCO', 'titular' => 'GRUPO JRZ', 'fecha' => '2026-09-30', 'descripcion' => 'Banesco Pago Movil',
+            'referencia' => '222', 'monto' => 200, 'estado' => 'pendiente', 'tipo' => 'abono',
+        ]);
+        $ya = ConciliacionLinea::create([
+            'banco' => 'BANESCO', 'titular' => 'GRUPO JRZ', 'fecha' => '2026-09-30', 'descripcion' => 'OTRO',
+            'referencia' => '333', 'monto' => 50, 'estado' => 'conciliado', 'tipo' => 'abono',
+            'conciliacion_nota' => 'Antes',
+        ]);
+
+        $this->actingAs($user)->post(route('finanzas.conciliaciones.linea.justificar'), [
+            'linea_ids' => [$a->id, $b->id, $ya->id],
+            'justificacion' => 'Cobros Cashea del día',
+        ])->assertSessionHas('success', fn ($m) => str_contains($m, '2 movimientos') && str_contains($m, 'Cobros Cashea del día'));
+
+        $this->assertSame('conciliado', $a->fresh()->estado);
+        $this->assertSame('conciliado', $b->fresh()->estado);
+        $this->assertStringStartsWith('Cobros Cashea del día — Contabilidad, ', $a->fresh()->conciliacion_nota);
+        $this->assertSame('Antes', $ya->fresh()->conciliacion_nota);
+    }
+
     public function test_recalcular_la_cuenta_que_recibe_concilia_la_entrada_de_un_traslado_de_otro_titular(): void
     {
         $traslado = FlujoCaja::create([

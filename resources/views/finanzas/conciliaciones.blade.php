@@ -122,6 +122,16 @@
     .btn-dash-ok { color: #059669; border-color: #a7f3d0; background: #ecfdf5; font-size: 0.95rem; }
     .btn-dash-ok:hover { background: #d1fae5; }
     .btn-dash-menu { font-size: 1.15rem; letter-spacing: 0; }
+    .banco-check { width: 16px; height: 16px; accent-color: #2563eb; cursor: pointer; }
+    .banco-bulk-bar {
+        display: none; align-items: center; gap: 10px; flex-wrap: wrap;
+        margin: 0 0 10px; padding: 10px 12px; border-radius: 10px;
+        background: #eff6ff; border: 1px solid #bfdbfe; font-size: 0.86rem; color: #1e3a8a;
+    }
+    .banco-bulk-bar.is-on { display: flex; }
+    .banco-bulk-bar strong { font-variant-numeric: tabular-nums; }
+    .banco-bulk-bar .btn-submit { padding: 7px 14px; font-size: 0.84rem; }
+    .banco-bulk-bar .btn-cancel { padding: 7px 12px; font-size: 0.84rem; }
     .mov-menu-flotante { position: fixed; z-index: 1040; min-width: 210px; background: white; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 10px 28px rgba(15,23,42,.16); padding: 5px; }
     .mov-menu-item { display: block; width: 100%; text-align: left; padding: 9px 12px; border: 0; background: none; border-radius: 7px; font-family: inherit; font-size: 0.86rem; font-weight: 600; color: #334155; cursor: pointer; }
     .mov-menu-item:hover { background: #f1f5f9; }
@@ -625,9 +635,28 @@
                     <button type="button" class="section-toggle">Ocultar</button>
                 </div>
                 <div class="section-body">
-                <table class="mini-table">
+                @php
+                    // Cuentas con miles de pagos (Cashea): pintar todo tumba la página. Totales y contador usan todos.
+                    $limiteMovimientosBanco ??= 600;
+                    $filasBancoVisibles = $d['sin_registrar']->take($limiteMovimientosBanco);
+                @endphp
+                @if($filasBancoVisibles->isNotEmpty())
+                <div class="banco-bulk-bar" data-banco-bulk="{{ $bk_key }}">
+                    <span><strong data-banco-sel-count>0</strong> seleccionados</span>
+                    <button type="button" class="btn-submit" onclick="abrirJustificarSeleccionados('{{ $bk_key }}')">Justificar seleccionados</button>
+                    <button type="button" class="btn-cancel" onclick="limpiarSeleccionBanco('{{ $bk_key }}')">Quitar selección</button>
+                </div>
+                @endif
+                <table class="mini-table" data-banco-tabla="{{ $bk_key }}">
                     <thead>
                         <tr>
+                            <th style="width:28px;">
+                                @if($filasBancoVisibles->isNotEmpty())
+                                <input type="checkbox" class="banco-check" title="Seleccionar todos los visibles"
+                                       onchange="toggleTodosBanco('{{ $bk_key }}', this.checked)"
+                                       onclick="event.stopPropagation()">
+                                @endif
+                            </th>
                             <th>Fecha</th>
                             <th>Referencia</th>
                             <th>Descripción del Banco</th>
@@ -636,13 +665,15 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @php
-                            // Cuentas con miles de pagos (Cashea): pintar todo tumba la página. Totales y contador usan todos.
-                            $limiteMovimientosBanco ??= 600;
-                            $filasBancoVisibles = $d['sin_registrar']->take($limiteMovimientosBanco);
-                        @endphp
                         @forelse($filasBancoVisibles as $row)
                         <tr>
+                            <td>
+                                <input type="checkbox" class="banco-check banco-sel"
+                                       value="{{ $row['id'] }}" data-cuenta="{{ $bk_key }}"
+                                       data-tipo="{{ ($row['tipo'] ?? 'cargo') === 'abono' ? 'abono' : 'cargo' }}"
+                                       onchange="actualizarBarraBanco('{{ $bk_key }}')"
+                                       onclick="event.stopPropagation()">
+                            </td>
                             <td>{{ ($row['fecha'] instanceof \DateTimeInterface ? $row['fecha']->format('d/m/Y') : substr((string) $row['fecha'], 8, 2).'/'.substr((string) $row['fecha'], 5, 2).'/'.substr((string) $row['fecha'], 0, 4)) }}</td>
                             <td><span class="ref-chip">{{ $row['referencia'] ?: '—' }}</span></td>
                             <td style="max-width:200px;font-size:0.82rem;">
@@ -663,10 +694,10 @@
                             </td>
                         </tr>
                         @empty
-                        <tr class="empty-row"><td colspan="5">Sin movimientos detectados</td></tr>
+                        <tr class="empty-row"><td colspan="6">Sin movimientos detectados</td></tr>
                         @endforelse
                         @if($d['sin_registrar']->count() > $filasBancoVisibles->count())
-                        <tr class="empty-row"><td colspan="5" style="color:#b45309;">
+                        <tr class="empty-row"><td colspan="6" style="color:#b45309;">
                             Se muestran {{ number_format($filasBancoVisibles->count()) }} de {{ number_format($d['sin_registrar']->count()) }} movimientos (los totales sí incluyen todos).
                             Acorta el rango de fechas para ver el resto, o concilia en bloque con «Pagos Cashea», «Pagos manuales» o «Lotes punto de venta».
                         </td></tr>
@@ -1067,29 +1098,29 @@
     </button>
 </div>
 
-{{-- JUSTIFICAR un movimiento del banco --}}
+{{-- JUSTIFICAR uno o varios movimientos del banco --}}
 <div id="lineaJustModal" class="modal-overlay">
     <div class="modal-box" style="max-width:600px;">
-        <form action="{{ route('finanzas.conciliaciones.linea.justificar') }}" method="POST" onsubmit="return confirmarJustificarLinea()">
+        <form action="{{ route('finanzas.conciliaciones.linea.justificar') }}" method="POST" onsubmit="return confirmarJustificarLinea()" id="ljForm">
             @csrf
             <input type="hidden" name="fecha_desde" value="{{ $filtrosConciliacion['fecha_desde'] ?? '' }}">
             <input type="hidden" name="fecha_hasta" value="{{ $filtrosConciliacion['fecha_hasta'] ?? '' }}">
             <input type="hidden" name="banco_filtro" value="{{ $filtrosConciliacion['banco_filtro'] ?? '' }}">
             <input type="hidden" name="titular_filtro" value="{{ $filtrosConciliacion['titular_filtro'] ?? '' }}">
-            <input type="hidden" name="linea_id" id="ljLinea">
+            <div id="ljIds"></div>
             <div class="modal-head">
-                <h5 class="modal-title">Justificar movimiento del banco</h5>
+                <h5 class="modal-title" id="ljTitulo">Justificar movimiento del banco</h5>
                 <button type="button" class="modal-close" onclick="cerrarJustificarLinea()">&times;</button>
             </div>
             <div class="modal-body">
-                <div class="dev-paso" style="margin-top:0;">Movimiento</div>
+                <div class="dev-paso" style="margin-top:0;" id="ljPasoMov">Movimiento</div>
                 <div id="ljOrigen"></div>
                 <div class="dev-paso">¿Qué es?</div>
                 <div id="ljSugerencias" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;"></div>
                 <textarea name="justificacion" id="ljNota" rows="3" maxlength="500" required
                           style="width:100%;border:1.5px solid #e2e8f0;border-radius:10px;padding:8px 10px;font-family:inherit;font-size:.86rem;"
                           placeholder="Explica qué es este movimiento y por qué no tiene registro en el sistema"></textarea>
-                <p class="dev-vacio" style="font-style:normal;">Pasa a Consolidados con esta justificación como motivo. Queda guardado quién y cuándo lo justificó.</p>
+                <p class="dev-vacio" style="font-style:normal;" id="ljAyuda">Pasa a Consolidados con esta justificación como motivo. Queda guardado quién y cuándo lo justificó.</p>
             </div>
             <div class="modal-foot">
                 <button type="button" class="btn-cancel" onclick="cerrarJustificarLinea()">Cancelar</button>
@@ -1327,20 +1358,76 @@ function marcarComisionDesdeMenu() {
 const sugerenciasJustificacion = {
     abono: ['Cobro Cashea', 'Pago móvil de cliente', 'Venta por transferencia', 'Traslado desde otra cuenta propia', 'Reintegro / devolución de proveedor', 'Intereses del banco'],
     cargo: ['Traslado a otra cuenta propia', 'Pago a proveedor sin registrar', 'Impuesto / retención', 'Débito automático del banco', 'Pago de nómina'],
+    mixto: ['Cobro Cashea', 'Pago móvil de cliente', 'Traslado entre cuentas propias', 'Movimiento bancario sin registro', 'Débito / abono automático del banco'],
 };
-function abrirJustificarLinea() {
-    cerrarMenuMovimiento();
-    const lista = movimientosPendientes[menuMovimiento.cuenta] || [];
-    const mov = lista.find(m => String(m.id) === String(menuMovimiento.linea));
-    if (!mov) return;
-    document.getElementById('ljLinea').value = mov.id;
-    document.getElementById('ljOrigen').innerHTML = `<div class="dev-mov is-origen">${htmlMovimiento(mov)}</div>`;
+function checksBanco(cuenta) {
+    return [...document.querySelectorAll(`.banco-sel[data-cuenta="${CSS.escape(cuenta)}"]`)];
+}
+function actualizarBarraBanco(cuenta) {
+    const checks = checksBanco(cuenta);
+    const n = checks.filter(c => c.checked).length;
+    const bar = document.querySelector(`[data-banco-bulk="${CSS.escape(cuenta)}"]`);
+    if (!bar) return;
+    bar.classList.toggle('is-on', n > 0);
+    const contador = bar.querySelector('[data-banco-sel-count]');
+    if (contador) contador.textContent = String(n);
+    const master = document.querySelector(`[data-banco-tabla="${CSS.escape(cuenta)}"] thead .banco-check`);
+    if (master) {
+        master.checked = n > 0 && n === checks.length;
+        master.indeterminate = n > 0 && n < checks.length;
+    }
+}
+function toggleTodosBanco(cuenta, on) {
+    checksBanco(cuenta).forEach(c => { c.checked = !!on; });
+    actualizarBarraBanco(cuenta);
+}
+function limpiarSeleccionBanco(cuenta) {
+    toggleTodosBanco(cuenta, false);
+}
+function abrirJustificarConIds(cuenta, ids) {
+    const lista = movimientosPendientes[cuenta] || [];
+    const movs = ids.map(id => lista.find(m => String(m.id) === String(id))).filter(Boolean);
+    if (!movs.length) {
+        alert('No se encontraron los movimientos seleccionados. Recarga la página.');
+        return;
+    }
+    const cajaIds = document.getElementById('ljIds');
+    cajaIds.innerHTML = movs.map(m => `<input type="hidden" name="linea_ids[]" value="${m.id}">`).join('');
+    const tipos = [...new Set(movs.map(m => m.tipo))];
+    const tipoSug = tipos.length === 1 ? tipos[0] : 'mixto';
+    document.getElementById('ljTitulo').textContent = movs.length === 1
+        ? 'Justificar movimiento del banco'
+        : `Justificar ${movs.length} movimientos`;
+    document.getElementById('ljPasoMov').textContent = movs.length === 1 ? 'Movimiento' : 'Movimientos';
+    document.getElementById('ljAyuda').textContent = movs.length === 1
+        ? 'Pasa a Consolidados con esta justificación como motivo. Queda guardado quién y cuándo lo justificó.'
+        : `Los ${movs.length} quedan conciliados con la misma justificación. Queda guardado quién y cuándo.`;
+    document.getElementById('ljOrigen').innerHTML = movs.length <= 8
+        ? movs.map(m => `<div class="dev-mov is-origen">${htmlMovimiento(m)}</div>`).join('')
+        : `<div class="dev-mov is-origen"><div class="dev-mov-info"><strong>${movs.length} movimientos seleccionados</strong>
+            <div class="dev-mov-meta">${movs.filter(m => m.tipo === 'abono').length} abonos · ${movs.filter(m => m.tipo === 'cargo').length} cargos</div></div>
+            <div class="dev-mov-monto">Bs. ${fmtBs(movs.reduce((s, m) => s + Number(m.monto || 0), 0))}</div></div>`;
     document.getElementById('ljNota').value = '';
     document.getElementById('ljGuardar').disabled = false;
-    document.getElementById('ljSugerencias').innerHTML = (sugerenciasJustificacion[mov.tipo] || []).map(s =>
+    document.getElementById('ljGuardar').textContent = movs.length === 1
+        ? 'Conciliar con justificación'
+        : `Conciliar ${movs.length} con justificación`;
+    document.getElementById('ljSugerencias').innerHTML = (sugerenciasJustificacion[tipoSug] || []).map(s =>
         `<button type="button" class="tipo-chip" style="border:1px solid #e2e8f0;background:#f8fafc;color:#334155;cursor:pointer;" onclick="usarSugerencia(this)">${esc(s)}</button>`).join('');
     document.getElementById('lineaJustModal').style.display = 'flex';
     document.getElementById('ljNota').focus();
+}
+function abrirJustificarSeleccionados(cuenta) {
+    const ids = checksBanco(cuenta).filter(c => c.checked).map(c => c.value);
+    if (!ids.length) {
+        alert('Selecciona al menos un movimiento.');
+        return;
+    }
+    abrirJustificarConIds(cuenta, ids);
+}
+function abrirJustificarLinea() {
+    cerrarMenuMovimiento();
+    abrirJustificarConIds(menuMovimiento.cuenta, [menuMovimiento.linea]);
 }
 function usarSugerencia(boton) {
     const nota = document.getElementById('ljNota');
@@ -1350,6 +1437,10 @@ function usarSugerencia(boton) {
 function confirmarJustificarLinea() {
     if (document.getElementById('ljNota').value.trim().length < 5) {
         alert('Escribe qué es el movimiento (mínimo 5 caracteres).');
+        return false;
+    }
+    if (!document.querySelectorAll('#ljIds input[name="linea_ids[]"]').length) {
+        alert('No hay movimientos para justificar.');
         return false;
     }
     document.getElementById('ljGuardar').disabled = true;

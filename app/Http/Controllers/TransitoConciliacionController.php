@@ -220,13 +220,25 @@ class TransitoConciliacionController extends Controller
         return $this->volver($request)->with('success', 'Egreso #'.$flujo->id.' anulado por estar duplicado con el #'.$original->id.'. Ya no aparece en En tránsito.');
     }
 
-    /** Movimiento del banco sin egreso/ingreso en el sistema: se concilia dejando escrito qué es. */
+    /** Movimiento(s) del banco sin egreso/ingreso: se concilian dejando escrito qué son. */
     public function justificarLinea(Request $request)
     {
         $data = $request->validate([
-            'linea_id' => ['required', 'integer'],
+            'linea_id' => ['nullable', 'integer'],
+            'linea_ids' => ['nullable', 'array', 'min:1'],
+            'linea_ids.*' => ['integer'],
             'justificacion' => ['nullable', 'string', 'max:500'],
         ]);
+        $ids = collect($data['linea_ids'] ?? [])
+            ->when(! empty($data['linea_id']), fn ($c) => $c->push((int) $data['linea_id']))
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+        if ($ids === []) {
+            return $this->volver($request)->with('error', 'No se indicó ningún movimiento para justificar.');
+        }
         $nota = trim((string) ($data['justificacion'] ?? ''));
         if (mb_strlen($nota) < 5) {
             return $this->volver($request)->with('error', 'Escribe qué es el movimiento (mínimo 5 caracteres) para conciliarlo.');
@@ -237,16 +249,30 @@ class TransitoConciliacionController extends Controller
 
         $firmada = $nota.' — '.($request->user()?->name ?? 'usuario').', '.now()->format('d/m/Y H:i');
         $hecho = DB::table('conciliacion_lineas')
-            ->where('id', $data['linea_id'])
+            ->whereIn('id', $ids)
             ->where('estado', 'pendiente')
             ->whereNull('flujo_caja_id')->whereNull('tesoreria_ingreso_id')
             ->when(Schema::hasColumn('conciliacion_lineas', 'compra_divisa_id'), fn ($q) => $q->whereNull('compra_divisa_id'))
             ->when(Schema::hasColumn('conciliacion_lineas', 'devolucion_linea_id'), fn ($q) => $q->whereNull('devolucion_linea_id'))
             ->update(['estado' => 'conciliado', 'conciliacion_nota' => $firmada, 'updated_at' => now()]);
 
-        return $hecho === 1
-            ? $this->volver($request)->with('success', 'Movimiento del banco conciliado con la justificación: «'.$nota.'».')
-            : $this->volver($request)->with('error', 'Ese movimiento ya no está pendiente (lo concilió otro proceso). Recarga la página.');
+        if ($hecho === 0) {
+            return $this->volver($request)->with(
+                'error',
+                count($ids) === 1
+                    ? 'Ese movimiento ya no está pendiente (lo concilió otro proceso). Recarga la página.'
+                    : 'Ningún movimiento quedó pendiente (ya los concilió otro proceso). Recarga la página.'
+            );
+        }
+
+        $msg = $hecho === 1
+            ? 'Movimiento del banco conciliado con la justificación: «'.$nota.'».'
+            : $hecho.' movimientos del banco conciliados con la justificación: «'.$nota.'».';
+        if ($hecho < count($ids)) {
+            $msg .= ' ('.(count($ids) - $hecho).' ya no estaban pendientes.)';
+        }
+
+        return $this->volver($request)->with('success', $msg);
     }
 
     /** @return array{0: FlujoCaja|CompraDivisa, 1: bool} */
