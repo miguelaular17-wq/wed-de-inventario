@@ -16,7 +16,11 @@
             <p class="muted" style="margin:4px 0 0;">Tú y personal a tu cargo · Estado: <strong>{{ $periodo->estado }}</strong></p>
         </div>
         <div>
-            <a class="btn primary" href="{{ route('nomina.equipo.comisiones', $periodo) }}">Ver comisiones</a>
+            @if($periodo->comisionesVisiblesParaEquipo())
+                <a class="btn primary" href="{{ route('nomina.equipo.comisiones', $periodo) }}">Ver comisiones</a>
+            @else
+                <span class="muted" style="font-size:.82rem;">Comisiones pendientes de pago</span>
+            @endif
         </div>
     </div>
 

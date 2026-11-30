@@ -50,6 +50,7 @@ class EquipoNominaController extends Controller
             NominaPeriodo::PAGADO,
             NominaPeriodo::CERRADO,
         ], true), 404);
+        abort_unless($periodo->nominaVisibleParaEquipo(), 403);
 
         $ids = $this->organization->idsPersonalACargo(auth()->user(), true);
         $filtro = $ids === [] ? [0] : $ids;
@@ -73,6 +74,7 @@ class EquipoNominaController extends Controller
             NominaPeriodo::PAGADO,
             NominaPeriodo::CERRADO,
         ], true), 404);
+        abort_unless($periodo->comisionesVisiblesParaEquipo(), 403);
 
         $ids = $this->organization->idsPersonalACargo(auth()->user(), true);
         $filtro = $ids === [] ? [0] : $ids;

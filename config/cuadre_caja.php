@@ -87,6 +87,12 @@ return [
     'cuentas_punto_venta' => ['BANESCO INV. DORAL (4025)'],
 
     /*
+     * Semilla del código diario para reabrir cajas cerradas (gerente → tesorería).
+     * Vacío = usa APP_KEY. Cambiar solo si hay que invalidar códigos ya conocidos.
+     */
+    'codigo_reapertura_semilla' => env('CUADRE_CODIGO_REAPERTURA', ''),
+
+    /*
      * Motivos para cerrar una caja (cierre definitivo). La clave se guarda en cuadres_caja.motivo_cierre:
      * no cambiar una clave que ya se usó, solo su texto.
      */

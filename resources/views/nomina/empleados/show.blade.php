@@ -85,6 +85,14 @@
             <div><span>Estado</span><strong>{{ $empleado->estado }}</strong></div>
             <a href="{{ route('nomina.deudas.show', $empleado) }}" class="btn secondary">Ver deudas</a>
             <a href="{{ route('nomina.empleados.edit', $empleado) }}" class="btn secondary">Editar</a>
+            @if($empleado->isActivo())
+                <form method="POST" action="{{ route('nomina.empleados.destroy', $empleado) }}" style="display:inline;"
+                      onsubmit="return confirm('¿Eliminar a {{ addslashes($empleado->nombre()) }}?\n\nQuedará inactivo, saldrá del organigrama y liberará su código de vendedor. El historial de nómina se conserva.');">
+                    @csrf
+                    @method('DELETE')
+                    <button type="submit" class="btn secondary" style="color:#b91c1c;border-color:#fecaca;">Eliminar</button>
+                </form>
+            @endif
         </div>
     </div>
 

@@ -416,6 +416,8 @@ trait CreatesNominaSchema
                 $table->unsignedBigInteger('aprobado_por')->nullable();
                 $table->timestamp('pagado_at')->nullable();
                 $table->unsignedBigInteger('pagado_por')->nullable();
+                $table->timestamp('comisiones_pagado_at')->nullable();
+                $table->unsignedBigInteger('comisiones_pagado_por')->nullable();
                 $table->timestamp('cerrado_at')->nullable();
                 $table->unsignedBigInteger('cerrado_por')->nullable();
                 $table->timestamps();
@@ -432,6 +434,17 @@ trait CreatesNominaSchema
         if (! Schema::hasColumn('nomina_periodos', 'tasa_bcv')) {
             Schema::table('nomina_periodos', function (Blueprint $table) {
                 $table->decimal('tasa_bcv', 12, 4)->nullable();
+            });
+        }
+
+        if (! Schema::hasColumn('nomina_periodos', 'comisiones_pagado_at')) {
+            Schema::table('nomina_periodos', function (Blueprint $table) {
+                $table->timestamp('comisiones_pagado_at')->nullable();
+            });
+        }
+        if (! Schema::hasColumn('nomina_periodos', 'comisiones_pagado_por')) {
+            Schema::table('nomina_periodos', function (Blueprint $table) {
+                $table->unsignedBigInteger('comisiones_pagado_por')->nullable();
             });
         }
 

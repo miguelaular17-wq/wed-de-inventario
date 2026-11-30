@@ -956,10 +956,10 @@
             </div>
             <div class="modal-body">
                 <p class="file-hint" style="margin-top:0;">
-                    Sube el «Reporte específico de pagos manuales». El reporte no dice a qué cuenta llegó cada pago,
-                    así que se busca por <strong>referencia y monto</strong> en los abonos de <strong>todos los bancos</strong>:
-                    los de «Banco Nacional» en las cuentas en bolívares, y los de Binance, Zelle o Mercantil Panamá en las de divisas.
-                    Primero verás el resultado; no se guarda nada hasta que confirmes.
+                    Sube el «Reporte específico de pagos manuales». Aquí solo se toman los de
+                    <strong>Banco Nacional</strong> (bolívares): se buscan por <strong>referencia y monto</strong>
+                    en los abonos de las cuentas nacionales. Binance, Zelle y Mercantil Panamá van a
+                    <strong>Conciliación en divisas</strong>. Primero verás el resultado; no se guarda nada hasta que confirmes.
                 </p>
                 <label class="form-label">Reporte de pagos manuales:</label>
                 <div class="file-wrap">

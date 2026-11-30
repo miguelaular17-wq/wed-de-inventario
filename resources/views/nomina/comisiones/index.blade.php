@@ -94,7 +94,7 @@
                                 @if($puedeTxt)
                                     <button class="btn secondary" type="button"
                                             data-abrir-txt="{{ route('nomina.comisiones.txt_modal', $periodo) }}"
-                                            title="Al descargar el TXT se marca como PAGADO">TXT</button>
+                                            title="Al descargar el TXT se marcan las comisiones como pagadas (el equipo podrá verlas)">TXT</button>
                                 @else
                                     <span class="btn secondary" style="opacity:.45;pointer-events:none;" title="Calcula la nómina primero">TXT</span>
                                 @endif

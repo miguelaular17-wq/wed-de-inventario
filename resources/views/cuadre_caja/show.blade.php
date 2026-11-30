@@ -205,12 +205,28 @@
             <h3>Caja cerrada</h3>
             <p class="quien">
                 Por {{ $cuadre->conciliador?->name ?? '—' }} el {{ $cuadre->conciliado_at?->format('d/m/Y H:i') }}.
-                El cierre es definitivo: no se puede reabrir.
+                Para reabrirla hay que llamar a la gerente y usar el código del día.
             </p>
             <div class="cc-estado-datos">
                 <div class="cc-dato"><span>Motivo</span><div>{{ $cuadre->motivoCierreTexto() ?? '—' }}</div></div>
                 <div class="cc-dato"><span>Observación</span><div>{{ $cuadre->observacion_tesoreria ?: '—' }}</div></div>
             </div>
+            @if($puedeConciliar)
+                <form method="POST" action="{{ route('cuadre_caja.reabrir', $cuadre) }}"
+                      class="cc-estado-botones" style="flex-wrap:wrap;align-items:flex-end;gap:10px;margin-top:14px;"
+                      onsubmit="return confirm('¿Reabrir esta caja cerrada con el código de la gerente?');">
+                    @csrf
+                    <input type="hidden" name="volver" value="{{ $volver }}">
+                    <div class="field" style="margin:0;min-width:160px;">
+                        <label for="cc-codigo-gerente" style="font-size:0.78rem;color:#475569;">Código de la gerente</label>
+                        <input id="cc-codigo-gerente" type="text" name="codigo_gerente" inputmode="numeric"
+                               pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"
+                               placeholder="6 dígitos" value="{{ old('codigo_gerente') }}"
+                               style="font-size:1.15rem;letter-spacing:0.2em;font-weight:700;width:9rem;">
+                    </div>
+                    <button type="submit" class="btn secondary">↺ Reabrir con código</button>
+                </form>
+            @endif
         </div>
     </div>
 @elseif($cuadre->procesado())
@@ -346,7 +362,7 @@
             </div>
             <div class="cc-accion cc-accion--cerrar">
                 <h4>🔒 Cerrar caja</h4>
-                <p>Cierre definitivo: primero eliges el motivo y luego escribes la observación. No se puede reabrir.</p>
+                <p>Cierre definitivo: primero eliges el motivo y luego la observación. Para reabrir después hace falta el código diario de la gerente.</p>
                 <button type="button" class="btn cc-btn-cerrar" data-cc-accion="cerrar">Cerrar caja</button>
             </div>
         </div>
@@ -408,7 +424,7 @@
                     </div>
 
                     <div class="cc-aviso cc-aviso--peligro" id="cc-aviso-cerrar">
-                        <strong>El cierre es definitivo.</strong> Después no se podrá reabrir la caja ni cambiar los montos.
+                        <strong>El cierre es definitivo.</strong> Para reabrirla después Tesorería deberá llamar a la gerente y usar el código del día.
                     </div>
                     <div class="cc-aviso cc-aviso--info" id="cc-aviso-procesar">
                         La caja queda procesada. Si hay que corregirla, se puede reabrir.

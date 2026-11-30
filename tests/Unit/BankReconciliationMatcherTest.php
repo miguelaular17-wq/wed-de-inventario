@@ -674,4 +674,12 @@ class BankReconciliationMatcherTest extends TestCase
         $this->assertFalse($this->matcher->referenciaPagoContenida('0677288021694', '116'));
         $this->assertFalse($this->matcher->referenciasCruzan('0677288021694', '116'));
     }
+
+    public function test_referencias_iguales_aunque_una_tenga_ceros_a_la_izquierda(): void
+    {
+        $this->assertTrue($this->matcher->referenciasCruzan('000000000181', '181'));
+        $this->assertTrue($this->matcher->referenciasCruzan('181', '000000000181'));
+        $this->assertTrue($this->matcher->referenciasCruzan('000916', '916'));
+        $this->assertFalse($this->matcher->referenciasCruzan('000000000181', '182'));
+    }
 }

@@ -8,7 +8,8 @@
         <div>
             <h1 style="margin:0;">Nómina del equipo</h1>
             <p class="muted" style="margin:4px 0 0;">
-                Solo ves tu nómina y la de tu personal a cargo, después de que RRHH calcule la quincena.
+                Solo ves tu nómina y la de tu personal a cargo cuando RRHH las marca como pagadas
+                (la nómina y las comisiones se habilitan por separado).
                 Tu ficha debe tener seleccionado este usuario.
             </p>
         </div>
@@ -54,15 +55,25 @@
                         <td><span class="tag {{ $tag }}">{{ $periodo->estado }}</span></td>
                         <td>{{ $periodo->equipo_count }}</td>
                         <td>
-                            {{ $periodo->equipo_count
-                                ? '$'.number_format($periodo->equipo_total ?? 0, 2)
-                                : '—' }}
-                        </td>
-                        <td style="display:flex;gap:8px;flex-wrap:wrap;">
-                            @if($periodo->equipo_count)
-                                <a class="btn secondary" href="{{ route('nomina.equipo.show', $periodo) }}">Ver nómina</a>
+                            @if($periodo->nominaVisibleParaEquipo() && $periodo->equipo_count)
+                                ${{ number_format($periodo->equipo_total ?? 0, 2) }}
+                            @elseif($periodo->equipo_count)
+                                <span class="muted">Al pagar</span>
+                            @else
+                                —
                             @endif
-                            <a class="btn" href="{{ route('nomina.equipo.comisiones', $periodo) }}">Ver comisiones</a>
+                        </td>
+                        <td style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                            @if($periodo->equipo_count && $periodo->nominaVisibleParaEquipo())
+                                <a class="btn secondary" href="{{ route('nomina.equipo.show', $periodo) }}">Ver nómina</a>
+                            @elseif($periodo->equipo_count)
+                                <span class="muted" style="font-size:.8rem;">Nómina pendiente de pago</span>
+                            @endif
+                            @if($periodo->comisionesVisiblesParaEquipo())
+                                <a class="btn" href="{{ route('nomina.equipo.comisiones', $periodo) }}">Ver comisiones</a>
+                            @else
+                                <span class="muted" style="font-size:.8rem;">Comisiones pendientes de pago</span>
+                            @endif
                         </td>
                     </tr>
                 @empty

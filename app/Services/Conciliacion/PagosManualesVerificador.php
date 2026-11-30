@@ -11,9 +11,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Reporte de pagos manuales de Cloud (lo que el cajero cargó a mano: Banco Receptor, Banco emisor, Ref, Monto Bs / USD).
- * El reporte no dice a qué cuenta llegó el dinero: cada pago se busca en los abonos de TODAS las cuentas
- * (en bolívares si el receptor es "BANCO NACIONAL"; en divisas si es Binance, Zelle, Mercantil Panamá…).
+ * Reporte de pagos manuales de Cloud (Banco Receptor, Ref, Monto Bs.).
+ * En conciliaciones Bs solo entran los de «BANCO NACIONAL»: se buscan por referencia y monto
+ * en los abonos de las cuentas nacionales. Binance / Zelle / Mercantil Panamá se concilian en divisas.
  */
 class PagosManualesVerificador
 {
@@ -29,9 +29,10 @@ class PagosManualesVerificador
     ) {}
 
     /**
+     * @param  bool  $soloNacional  true = solo Banco Nacional (flujo de conciliaciones Bs)
      * @return list<array{nro: string, receptor: string, emisor: string, caja: string, cajero: string, ref: string, moneda: string, monto: float, fecha: string, registro: ?string, avisos: list<string>}>
      */
-    public function leer(string $path, string $ext): array
+    public function leer(string $path, string $ext, bool $soloNacional = true): array
     {
         $norm = fn ($v) => mb_strtoupper(trim(strtr((string) $v, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'Ó' => 'O'])), 'UTF-8');
         $cols = null;
@@ -60,6 +61,9 @@ class PagosManualesVerificador
             $registro = $this->fecha($v('fecha'));
             $operacion = $this->fecha($v('fecha_op'));
             $esNacional = $this->esBolivares($receptor);
+            if ($soloNacional && ! $esNacional) {
+                continue;
+            }
             $avisos = [];
             if ($esNacional) {
                 $moneda = 'bs';
@@ -109,10 +113,12 @@ class PagosManualesVerificador
             ->whereBetween('fecha', [$desde, $hasta])
             ->where(fn ($q) => $q->where('tipo', 'abono')->orWhere(fn ($w) => $w->whereNull('tipo')->where('monto', '>', 0)))
             ->get(['id', 'banco', 'titular', 'fecha', 'referencia', 'descripcion', 'monto', 'tipo', 'estado', 'flujo_caja_id', 'tesoreria_ingreso_id']);
-        $usd = Schema::hasTable('conciliacion_divisas_lineas')
+
+        $hayUsd = collect($pagos)->contains(fn ($p) => ($p['moneda'] ?? '') === 'usd');
+        $usd = $hayUsd && Schema::hasTable('conciliacion_divisas_lineas')
             ? ConciliacionDivisaLinea::query()->whereBetween('fecha', [$desde, $hasta])->where('monto', '>', 0)->get()
             : collect();
-        $conPago = Schema::hasTable('conciliacion_divisas_pagos')
+        $conPago = $hayUsd && Schema::hasTable('conciliacion_divisas_pagos')
             ? DB::table('conciliacion_divisas_pagos')->whereNotNull('linea_id')->pluck('linea_id')->flip()
             : collect();
 
@@ -123,7 +129,7 @@ class PagosManualesVerificador
         $orden = $pagos;
         usort($orden, fn ($a, $b) => strlen(preg_replace('/\D/', '', $b['ref'])) <=> strlen(preg_replace('/\D/', '', $a['ref'])));
         foreach ($orden as $p) {
-            $items[$p['nro']] = $this->clasificar($p, $indice[$p['moneda']], $usadas, $conPago);
+            $items[$p['nro']] = $this->clasificar($p, $indice[$p['moneda']] ?? [], $usadas, $conPago);
         }
         $items = array_values(array_map(fn ($p) => $items[$p['nro']], $pagos));
 

@@ -1157,7 +1157,7 @@ class ComisionController extends Controller
         $tasa = $this->bcv->tasaParaPeriodo($periodo);
         $contenido = $this->bankFile->generarComisiones($periodo, $empresa, $tasa);
         $nombre = $this->bankFile->nombreArchivoComisiones($periodo, $empresa);
-        $this->periods->marcarPagadoPorTxt($periodo, auth()->id());
+        $this->periods->marcarComisionesPagadoPorTxt($periodo, auth()->id());
 
         return response()->streamDownload(function () use ($contenido) {
             echo $contenido;
@@ -1182,7 +1182,7 @@ class ComisionController extends Controller
         $tasa = $this->bcv->tasaParaPeriodo($periodo);
         $contenido = $this->bankFile->generarComisionesSeleccion($periodo, $tasa, $datos['empleados']);
         $nombre = $this->bankFile->nombreArchivoComisionesSeleccion($periodo);
-        $this->periods->marcarPagadoPorTxt($periodo, auth()->id());
+        $this->periods->marcarComisionesPagadoPorTxt($periodo, auth()->id());
 
         return response()->streamDownload(function () use ($contenido) {
             echo $contenido;

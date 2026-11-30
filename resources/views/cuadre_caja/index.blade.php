@@ -70,6 +70,12 @@
                style="text-decoration:none;" title="PDF de cajas cerradas, separadas por sede">
                 ⬇ PDF cerradas
             </a>
+            @if(! empty($puedeVerCodigoReapertura))
+                <a class="btn secondary" href="{{ route('cuadre_caja.codigo_reapertura') }}"
+                   style="text-decoration:none;" title="Código del día para autorizar reaperturas">
+                    Código del día
+                </a>
+            @endif
         </div>
     </div>
 </form>

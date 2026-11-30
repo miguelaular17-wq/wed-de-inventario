@@ -162,7 +162,7 @@ class CuadreCajaTest extends TestCase
         ]))->assertOk()->assertSee('/cuadre-caja/pdf', false)->assertSee('PDF cerradas');
     }
 
-    public function test_cerrar_pide_motivo_y_observacion_y_no_se_reabre(): void
+    public function test_cerrar_pide_motivo_y_observacion_y_reabrir_exige_codigo_gerente(): void
     {
         $tesoreria = $this->usuario('tesoreria');
 
@@ -188,17 +188,52 @@ class CuadreCajaTest extends TestCase
         $this->actingAs($tesoreria)->post(route('cuadre_caja.reabrir', $this->cierre))->assertSessionHas('error');
         $this->assertTrue($this->cierre->fresh()->cerrado());
 
+        $this->actingAs($tesoreria)->post(route('cuadre_caja.reabrir', $this->cierre), [
+            'codigo_gerente' => '000000',
+        ])->assertSessionHas('error');
+        $this->assertTrue($this->cierre->fresh()->cerrado());
+
+        $codigo = app(\App\Services\CodigoReaperturaCajaDiario::class)->paraFecha();
+        $this->actingAs($tesoreria)->post(route('cuadre_caja.reabrir', $this->cierre), [
+            'codigo_gerente' => $codigo,
+        ])->assertRedirect()->assertSessionHas('status');
+        $this->assertTrue($this->cierre->fresh()->pendiente());
+
+        $this->actingAs($tesoreria)->get(route('cuadre_caja.show', $this->cierre))
+            ->assertOk()
+            ->assertSee('name="montos[02|]"', false);
+
+        $this->actingAs($tesoreria)->post(route('cuadre_caja.conciliar', $this->cierre), [
+            'accion' => 'cerrar', 'motivo' => 'cuadrada', 'observacion' => 'Cuadró exacto otra vez',
+            'montos' => ['02|' => '815', 'TDD|PUNTOS' => ''],
+            'lotes' => ['TDD|PUNTOS' => $this->lotesCompletos()],
+        ]);
         $this->actingAs($tesoreria)->get(route('cuadre_caja.show', $this->cierre))
             ->assertOk()
             ->assertSee('Caja cerrada')
             ->assertSee('Caja cuadrada, sin diferencia')
-            ->assertDontSee('Reabrir caja')
-            ->assertDontSee('name="montos[02|]"', false);
+            ->assertSee('Código de la gerente')
+            ->assertDontSee('↺ Reabrir caja');
 
         $this->actingAs($tesoreria)
             ->get(route('cuadre_caja.index', ['desde' => '2026-10-30', 'hasta' => '2026-10-30', 'estado' => 'cerrado']))
             ->assertOk()
             ->assertSee('ARIAMNA REYES');
+    }
+
+    public function test_gerente_ve_el_codigo_del_dia_y_tesoreria_no(): void
+    {
+        $codigo = app(\App\Services\CodigoReaperturaCajaDiario::class)->paraFecha();
+
+        $this->actingAs($this->usuario('gerente'))
+            ->get(route('cuadre_caja.codigo_reapertura'))
+            ->assertOk()
+            ->assertSee($codigo)
+            ->assertSee('Código del día');
+
+        $this->actingAs($this->usuario('tesoreria'))
+            ->get(route('cuadre_caja.codigo_reapertura'))
+            ->assertForbidden();
     }
 
     public function test_una_caja_procesada_se_puede_cerrar_sin_cambiar_los_montos(): void

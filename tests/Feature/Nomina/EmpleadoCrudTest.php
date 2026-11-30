@@ -722,4 +722,35 @@ class EmpleadoCrudTest extends TestCase
         $this->assertStringContainsString('Pedro Inactivo', $sheetInact);
         $this->assertStringNotContainsString('María Reporte', $sheetInact);
     }
+
+    public function test_eliminar_empleado_lo_deja_inactivo_y_libera_codigo(): void
+    {
+        $sede = NominaSede::create(['nombre' => 'Doral', 'codigo' => 'DORAL', 'estado' => 'ACTIVO']);
+        $cargo = NominaCargo::create(['nombre' => 'Vendedor', 'estado' => 'ACTIVO']);
+
+        $this->actingAs($this->rrhh)->post(route('nomina.empleados.store'), [
+            'cedula' => '30111222',
+            'nombre' => 'Ana Eliminar',
+            'salario_base' => 500,
+            'tipo_salario' => 'QUINCENAL',
+            'estado' => 'ACTIVO',
+            'sede_id' => $sede->id,
+            'cargo_id' => $cargo->id,
+            'codigo_vendedor' => 'Ana Eliminar',
+            'modo_comision' => 'VENTAS_PROPIAS',
+        ])->assertRedirect();
+
+        $ana = NominaEmpleado::query()->whereHas('cliente', fn ($q) => $q->where('cedula', '30111222'))->firstOrFail();
+        $this->assertTrue($ana->isActivo());
+        $this->assertSame('ANA ELIMINAR', $ana->codigo_vendedor);
+
+        $this->delete(route('nomina.empleados.destroy', $ana))
+            ->assertRedirect(route('nomina.empleados.index', ['estado' => 'INACTIVO']));
+
+        $ana->refresh();
+        $this->assertFalse($ana->isActivo());
+        $this->assertSame('INACTIVO', $ana->estado);
+        $this->assertNull($ana->codigo_vendedor);
+        $this->assertNull(NominaEmpleado::buscarPorVendedor('Ana Eliminar'));
+    }
 }

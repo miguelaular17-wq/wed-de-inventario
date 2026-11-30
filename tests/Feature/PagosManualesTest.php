@@ -93,14 +93,16 @@ class PagosManualesTest extends TestCase
             ->assertSee('Se concilian al confirmar (2)')
             ->assertSee('Para revisar (1)')
             ->assertSee('el monto en Cloud está ×100')
-            ->assertSee('Sin abono en ningún banco (2)')
-            ->assertSee('no hay extractos en divisas cargados');
+            ->assertSee('Sin abono en bancos nacionales (1)')
+            ->assertSee('Banco Nacional')
+            ->assertDontSee('BINANCE')
+            ->assertDontSee('extractos en divisas');
         $this->assertSame('pendiente', $banesco->fresh()->estado);
 
         $token = array_key_first(session('pagos_manuales'));
         $this->actingAs($user)->post(route('finanzas.conciliaciones.pagos_manuales.aplicar'), ['token' => $token])
             ->assertRedirect(route('finanzas.conciliaciones'))
-            ->assertSessionHas('success', fn ($m) => str_contains($m, '2 conciliados en bolívares'));
+            ->assertSessionHas('success', fn ($m) => str_contains($m, '2 conciliados') && str_contains($m, 'Banco Nacional'));
 
         foreach ([$banesco, $venezuela] as $l) {
             $l = $l->fresh();

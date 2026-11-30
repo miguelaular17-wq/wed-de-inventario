@@ -26,7 +26,11 @@
             </p>
         </div>
         <div>
-            <a class="btn secondary" href="{{ route('nomina.equipo.show', $periodo) }}">Ver nómina</a>
+            @if($periodo->nominaVisibleParaEquipo())
+                <a class="btn secondary" href="{{ route('nomina.equipo.show', $periodo) }}">Ver nómina</a>
+            @else
+                <span class="muted" style="font-size:.82rem;">Nómina pendiente de pago</span>
+            @endif
         </div>
     </div>
 

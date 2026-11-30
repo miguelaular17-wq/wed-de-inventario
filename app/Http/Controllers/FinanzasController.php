@@ -5536,10 +5536,15 @@ class FinanzasController extends Controller
     /**
      * @return \Illuminate\Support\Collection<int, \App\Models\CompraDivisa>
      */
-    /** Igual que en la pantalla: sin espacios, guiones ni mayúsculas. */
+    /** Sin espacios/guiones; dígitos sin ceros a la izquierda ("000181" ≡ "181"). */
     private function normalizarReferenciaBusqueda(string $valor): string
     {
-        return (string) preg_replace('/[^a-z0-9]/', '', strtolower(trim($valor)));
+        $limpio = (string) preg_replace('/[^a-z0-9]/', '', strtolower(trim($valor)));
+        if ($limpio !== '' && ctype_digit($limpio)) {
+            return ltrim($limpio, '0') ?: '0';
+        }
+
+        return $limpio;
     }
 
     private function comprasDivisasReporte(string $desde, string $hasta, string $q, array $selectedCats)

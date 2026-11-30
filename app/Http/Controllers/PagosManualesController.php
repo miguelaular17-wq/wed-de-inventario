@@ -10,8 +10,9 @@ use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 /**
- * Reporte de pagos manuales de Cloud: se verifica cada pago contra los abonos de todas las cuentas
- * y, al confirmar, se concilian los que aparecen con su referencia y monto.
+ * Reporte de pagos manuales de Cloud (solo Banco Nacional / bolívares).
+ * Se verifica cada pago contra los abonos de las cuentas nacionales y, al confirmar, se concilian.
+ * Los de divisas no entran aquí: van a Conciliación en divisas.
  */
 class PagosManualesController extends Controller
 {
@@ -45,7 +46,7 @@ class PagosManualesController extends Controller
         if ($r['items'] === []) {
             Storage::disk('local')->delete($path);
 
-            return back()->with('error', 'No se encontraron pagos. ¿Es el «Reporte específico de pagos manuales» de Cloud (NRO, Banco Receptor, Ref, Monto Bs.)?');
+            return back()->with('error', 'No hay pagos de Banco Nacional en el archivo. Los de Binance, Zelle o Mercantil Panamá se concilian en Conciliación en divisas.');
         }
         $request->session()->put('pagos_manuales.' . $token, $plan);
 
@@ -68,8 +69,8 @@ class PagosManualesController extends Controller
         $porEstado = collect($r['items'])->countBy('estado');
 
         return redirect()->route('finanzas.conciliaciones')->with('success', sprintf(
-            'Pagos manuales: %d conciliados en bolívares y %d en divisas%s. %d ya estaban conciliados, %d para revisar y %d sin abono en ningún banco.',
-            $hechos['bs'], $hechos['usd'], $hechos['ocupados'] ? " ({$hechos['ocupados']} los tomó otro proceso mientras tanto)" : '',
+            'Pagos manuales (Banco Nacional): %d conciliados%s. %d ya estaban conciliados, %d para revisar y %d sin abono en bancos nacionales.',
+            $hechos['bs'], $hechos['ocupados'] ? " ({$hechos['ocupados']} los tomó otro proceso mientras tanto)" : '',
             $porEstado['ya_conciliado'] ?? 0, $porEstado['revisar'] ?? 0, $porEstado['no_encontrado'] ?? 0,
         ));
     }

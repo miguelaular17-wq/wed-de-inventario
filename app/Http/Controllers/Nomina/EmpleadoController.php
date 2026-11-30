@@ -349,6 +349,22 @@ class EmpleadoController extends Controller
             ->with('status', 'Empleado actualizado.');
     }
 
+    public function destroy(NominaEmpleado $empleado): RedirectResponse
+    {
+        if (! $empleado->isActivo()) {
+            return redirect()
+                ->route('nomina.empleados.show', $empleado)
+                ->with('status', 'Ese empleado ya está inactivo.');
+        }
+
+        $nombre = $empleado->nombre();
+        $this->employees->eliminar($empleado);
+
+        return redirect()
+            ->route('nomina.empleados.index', ['estado' => 'INACTIVO'])
+            ->with('status', $nombre.' quedó eliminado (inactivo). El historial se conserva.');
+    }
+
     private function validated(Request $request): array
     {
         return $request->validate([

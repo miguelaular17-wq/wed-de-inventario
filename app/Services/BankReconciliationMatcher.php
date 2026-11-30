@@ -137,7 +137,8 @@ class BankReconciliationMatcher
 
         $da = $this->soloDigitos($a);
         $db = $this->soloDigitos($b);
-        if ($da !== '' && $da === $db && strlen($da) >= 4) {
+        // Misma referencia aunque una traiga ceros a la izquierda ("000000000181" ≡ "181").
+        if ($da !== '' && $da === $db) {
             return true;
         }
 

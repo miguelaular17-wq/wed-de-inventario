@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CuadreCaja;
+use App\Services\CodigoReaperturaCajaDiario;
 use App\Services\CuadreCajaService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -13,7 +14,10 @@ use Illuminate\View\View;
 
 class CuadreCajaController extends Controller
 {
-    public function __construct(private CuadreCajaService $cuadres) {}
+    public function __construct(
+        private CuadreCajaService $cuadres,
+        private CodigoReaperturaCajaDiario $codigoReapertura,
+    ) {}
 
     public function index(Request $request): View
     {
@@ -35,6 +39,18 @@ class CuadreCajaController extends Controller
             'sedes' => config('inventario.sedes_gerencial', []),
             'etiquetas' => config('inventario.display', []),
             'puedeConciliar' => (bool) $request->user()?->canAccess('cuadre_caja.conciliar'),
+            'puedeVerCodigoReapertura' => (bool) $request->user()?->isAdmin(),
+        ]);
+    }
+
+    /** Solo gerente/admin: código del día para autorizar reapertura de cajas cerradas. */
+    public function codigoReapertura(Request $request): View
+    {
+        abort_unless($request->user()?->isAdmin(), 403);
+
+        return view('cuadre_caja.codigo_reapertura', [
+            'codigo' => $this->codigoReapertura->paraFecha(),
+            'fecha' => now()->timezone(config('app.timezone')),
         ]);
     }
 
@@ -170,13 +186,20 @@ class CuadreCajaController extends Controller
 
     public function reabrir(Request $request, CuadreCaja $cuadre): RedirectResponse
     {
+        $eraCerrada = $cuadre->cerrado();
+        $codigo = $request->input('codigo_gerente');
         try {
-            $this->cuadres->reabrir($cuadre, $request->user());
+            $this->cuadres->reabrir($cuadre, $request->user(), is_string($codigo) ? $codigo : null);
         } catch (\DomainException $e) {
-            return $this->alCuadre($request, $cuadre)->with('error', $e->getMessage());
+            return $this->alCuadre($request, $cuadre)->withInput()->with('error', $e->getMessage());
         }
 
-        return $this->alCuadre($request, $cuadre)->with('status', 'Caja reabierta: ya se pueden corregir los montos.');
+        return $this->alCuadre($request, $cuadre)->with(
+            'status',
+            $eraCerrada
+                ? 'Caja reabierta con autorización de la gerente. Ya se pueden corregir los montos.'
+                : 'Caja reabierta: ya se pueden corregir los montos.'
+        );
     }
 
     private function alCuadre(Request $request, CuadreCaja $cuadre): RedirectResponse

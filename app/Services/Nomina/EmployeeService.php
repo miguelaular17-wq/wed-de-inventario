@@ -88,6 +88,42 @@ class EmployeeService
     }
 
     /**
+     * Baja del empleado: queda INACTIVO, libera códigos de vendedor y sale del organigrama.
+     * El historial de nómina/préstamos se conserva.
+     */
+    public function eliminar(NominaEmpleado $empleado): NominaEmpleado
+    {
+        return DB::transaction(function () use ($empleado) {
+            $anterior = $empleado->toArray();
+
+            $this->syncCodigosVendedor($empleado, []);
+            $this->organization->syncJefes($empleado, []);
+
+            if (Schema::hasTable('nomina_empleado_supervisores')) {
+                DB::table('nomina_empleado_supervisores')
+                    ->where('supervisor_id', $empleado->id)
+                    ->delete();
+            }
+
+            NominaEmpleado::query()
+                ->where('supervisor_id', $empleado->id)
+                ->update(['supervisor_id' => null]);
+
+            $empleado->forceFill([
+                'estado' => 'INACTIVO',
+                'codigo_vendedor' => null,
+                'supervisor_id' => null,
+                'es_supervisor' => false,
+                'user_id' => null,
+            ])->save();
+
+            NominaAuditLog::registrar('ELIMINAR', 'empleado', $empleado->id, $anterior, $empleado->fresh()->toArray());
+
+            return $empleado->fresh(['cliente', 'sedeCatalogo', 'cargoCatalogo']);
+        });
+    }
+
+    /**
      * Cargo supervisor → personal a cargo automático.
      * Supervisores → reportan a la gerente.
      * Piso → supervisores de su sede/área (Administración → gerente).

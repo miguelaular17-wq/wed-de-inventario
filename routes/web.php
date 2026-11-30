@@ -463,6 +463,8 @@ Route::middleware(['auth', 'permission:tesoreria'])->prefix('tesoreria')->name('
 Route::middleware(['auth', 'permission:cuadre_caja'])->prefix('cuadre-caja')->name('cuadre_caja.')->group(function () {
     Route::get('/', [\App\Http\Controllers\CuadreCajaController::class, 'index'])->name('index');
     Route::get('/pdf', [\App\Http\Controllers\CuadreCajaController::class, 'pdf'])->name('pdf');
+    Route::get('/codigo-reapertura', [\App\Http\Controllers\CuadreCajaController::class, 'codigoReapertura'])
+        ->name('codigo_reapertura');
     Route::get('/{cuadre}', [\App\Http\Controllers\CuadreCajaController::class, 'show'])->whereNumber('cuadre')->name('show');
     Route::post('/{cuadre}', [\App\Http\Controllers\CuadreCajaController::class, 'conciliar'])
         ->whereNumber('cuadre')
@@ -591,6 +593,7 @@ Route::middleware(['auth', 'permission:nomina'])->prefix('nomina')->name('nomina
     Route::get('/empleados/{empleado}', [EmpleadoController::class, 'show'])->name('empleados.show');
     Route::get('/empleados/{empleado}/edit', [EmpleadoController::class, 'edit'])->name('empleados.edit');
     Route::put('/empleados/{empleado}', [EmpleadoController::class, 'update'])->name('empleados.update');
+    Route::delete('/empleados/{empleado}', [EmpleadoController::class, 'destroy'])->name('empleados.destroy');
 
     Route::get('/prestamos', [PrestamoController::class, 'index'])->name('prestamos.index');
     Route::post('/prestamos', [PrestamoController::class, 'storeEscritorio'])->name('prestamos.escritorio');

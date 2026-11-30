@@ -687,7 +687,7 @@ class PayrollPeriodService
         );
     }
 
-    /** Marca PAGADO al descargar el TXT (nómina o comisiones), desde CALCULADO o APROBADO. */
+    /** Marca PAGADO al descargar el TXT de nómina, desde CALCULADO o APROBADO. */
     public function marcarPagadoPorTxt(NominaPeriodo $periodo, ?int $usuarioId = null): NominaPeriodo
     {
         return DB::transaction(function () use ($periodo, $usuarioId) {
@@ -705,6 +705,25 @@ class PayrollPeriodService
             ])->save();
 
             $this->auditarTransicion($periodo, $desde, NominaPeriodo::PAGADO);
+
+            return $periodo->fresh();
+        });
+    }
+
+    /** Marca comisiones como pagadas al descargar el TXT de comisiones (independiente de la nómina). */
+    public function marcarComisionesPagadoPorTxt(NominaPeriodo $periodo, ?int $usuarioId = null): NominaPeriodo
+    {
+        return DB::transaction(function () use ($periodo, $usuarioId) {
+            $periodo = NominaPeriodo::query()->lockForUpdate()->findOrFail($periodo->id);
+
+            if ($periodo->estado === NominaPeriodo::ABIERTO || $periodo->comisiones_pagado_at) {
+                return $periodo;
+            }
+
+            $periodo->forceFill([
+                'comisiones_pagado_at' => now(),
+                'comisiones_pagado_por' => $usuarioId,
+            ])->save();
 
             return $periodo->fresh();
         });

@@ -30,6 +30,8 @@ class NominaPeriodo extends Model
         'aprobado_por',
         'pagado_at',
         'pagado_por',
+        'comisiones_pagado_at',
+        'comisiones_pagado_por',
         'cerrado_at',
         'cerrado_por',
     ];
@@ -42,6 +44,7 @@ class NominaPeriodo extends Model
         'calculado_at' => 'datetime',
         'aprobado_at' => 'datetime',
         'pagado_at' => 'datetime',
+        'comisiones_pagado_at' => 'datetime',
         'cerrado_at' => 'datetime',
     ];
 
@@ -70,9 +73,26 @@ class NominaPeriodo extends Model
         return $this->belongsTo(User::class, 'pagado_por');
     }
 
+    public function comisionesPagadoPor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'comisiones_pagado_por');
+    }
+
     public function cerradoPor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'cerrado_por');
+    }
+
+    /** El supervisor del equipo solo ve la nómina cuando ya está pagada (o cerrada). */
+    public function nominaVisibleParaEquipo(): bool
+    {
+        return in_array($this->estado, [self::PAGADO, self::CERRADO], true);
+    }
+
+    /** Las comisiones del equipo solo se ven cuando RRHH las marcó pagadas (TXT de comisiones). */
+    public function comisionesVisiblesParaEquipo(): bool
+    {
+        return $this->comisiones_pagado_at !== null || $this->estado === self::CERRADO;
     }
 
     public static function estados(): array

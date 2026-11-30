@@ -9,20 +9,20 @@
         'conciliar' => ['Se concilian al confirmar', '#16a34a', 'Están en el banco con su referencia y monto, y el abono está pendiente.'],
         'revisar' => ['Para revisar', '#d97706', 'Hay un abono parecido, pero algo no cuadra (referencia distinta o monto ×100). No se tocan.'],
         'ya_conciliado' => ['Ya conciliados', '#0369a1', 'El abono existe en el banco, pero ya está ligado a otro registro (por ejemplo, el reporte de pago móvil).'],
-        'no_encontrado' => ['Sin abono en ningún banco', '#dc2626', 'No aparecen en los extractos cargados de ninguna cuenta.'],
+        'no_encontrado' => ['Sin abono en bancos nacionales', '#dc2626', 'No aparecen en los extractos cargados de cuentas en bolívares.'],
     ];
     $porEstado = $items->groupBy('estado');
-    $fmt = fn ($p) => $p['moneda'] === 'usd' ? '$' . number_format($p['monto'], 2) : 'Bs. ' . number_format($p['monto'], 2, ',', '.');
+    $fmt = fn ($p) => 'Bs. ' . number_format($p['monto'], 2, ',', '.');
     $fmtFecha = fn ($f) => $f ? \Carbon\Carbon::parse($f)->format('d/m/Y') : '—';
-    $usdSinExtracto = $abonos_usd === 0 && $items->where('moneda', 'usd')->isNotEmpty();
 @endphp
 <div class="panel" style="max-width: 1280px; margin: 0 auto;">
     <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
         <div>
-            <h1 style="margin:0;">Pagos manuales · Verificación en los bancos</h1>
+            <h1 style="margin:0;">Pagos manuales · Banco Nacional</h1>
             <p class="muted" style="margin:6px 0 0;">
-                {{ $plan['archivo'] }} · {{ $items->count() }} pagos · se buscaron en {{ number_format($abonos_bs) }} abonos de {{ $cuentas_bs }} cuentas en bolívares
-                y {{ number_format($abonos_usd) }} abonos de {{ $cuentas_usd }} cuentas en divisas ({{ $fmtFecha($desde) }} al {{ $fmtFecha($hasta) }})
+                {{ $plan['archivo'] }} · {{ $items->count() }} pagos de Banco Nacional ·
+                se buscaron en {{ number_format($abonos_bs) }} abonos de {{ $cuentas_bs }} cuentas en bolívares
+                ({{ $fmtFecha($desde) }} al {{ $fmtFecha($hasta) }}). Las divisas no se incluyen aquí.
             </p>
         </div>
         <a href="{{ route('finanzas.conciliaciones') }}" class="btn secondary">Cancelar</a>
@@ -35,18 +35,11 @@
                 <div class="muted" style="font-size:.78rem; text-transform:uppercase; font-weight:700;">{{ $titulo }}</div>
                 <div style="font-size:1.6rem; font-weight:800; color:{{ $color }};">{{ $g->count() }}</div>
                 <div class="muted">
-                    Bs. {{ number_format($g->where('moneda', 'bs')->sum('monto'), 2, ',', '.') }} · ${{ number_format($g->where('moneda', 'usd')->sum('monto'), 2) }}
+                    Bs. {{ number_format($g->sum('monto'), 2, ',', '.') }}
                 </div>
             </div>
         @endforeach
     </div>
-
-    @if($usdSinExtracto)
-        <div style="margin-bottom:14px; padding:12px 14px; background:#fff7ed; border:1px solid #fdba74; border-radius:10px; color:#9a3412; font-size:.88rem;">
-            Los pagos en divisas (Binance, Zelle, Mercantil Panamá) no se pueden verificar todavía: no hay extractos en divisas cargados para estas fechas.
-            Súbelos en <a href="{{ route('finanzas.conciliacion_usd.index') }}">Conciliación en divisas</a> y vuelve a subir este reporte.
-        </div>
-    @endif
 
     @if($porEstado->has('conciliar'))
         <form method="POST" action="{{ route('finanzas.conciliaciones.pagos_manuales.aplicar') }}"
@@ -55,8 +48,8 @@
             @csrf
             <input type="hidden" name="token" value="{{ $plan['token'] }}">
             <div style="flex:1; min-width:260px;">
-                Se conciliarán <strong>{{ $porEstado['conciliar']->count() }} pagos</strong>: los de bolívares quedan como ingresos de Tesorería ligados a su abono,
-                y los de divisas como cobros de caja cruzados con su abono. Lo demás no se toca.
+                Se conciliarán <strong>{{ $porEstado['conciliar']->count() }} pagos</strong> de Banco Nacional como ingresos de Tesorería ligados a su abono.
+                Lo demás no se toca.
             </div>
             <button type="submit" class="btn primary" style="padding:10px 18px; font-weight:700;">Confirmar y conciliar</button>
         </form>

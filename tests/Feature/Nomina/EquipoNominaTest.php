@@ -158,7 +158,7 @@ class EquipoNominaTest extends TestCase
             ->assertRedirect('/');
     }
 
-    public function test_con_permiso_ve_solo_su_equipo_sin_sueldo(): void
+    public function test_con_permiso_no_ve_nomina_ni_comisiones_hasta_pagadas(): void
     {
         $this->supervisor->syncExtraPermissions(['nomina.equipo']);
 
@@ -167,8 +167,33 @@ class EquipoNominaTest extends TestCase
             ->assertOk()
             ->assertSee('16/08/2026 al 31/08/2026')
             ->assertDontSee('01/08/2026 al 15/08/2026')
+            ->assertSee('Nómina pendiente de pago')
+            ->assertSee('Comisiones pendientes de pago')
+            ->assertDontSee('Ver nómina')
+            ->assertDontSee('Ver comisiones')
+            ->assertDontSee('774.00');
+
+        $this->get(route('nomina.equipo.show', $this->calculado))->assertForbidden();
+        $this->get(route('nomina.equipo.comisiones', $this->calculado))->assertForbidden();
+        $this->get(route('nomina.equipo.show', $this->abierto))->assertNotFound();
+        $this->get(route('nomina.periodos.show', $this->calculado))->assertRedirect('/');
+    }
+
+    public function test_con_permiso_ve_solo_su_equipo_sin_sueldo_cuando_esta_pagada(): void
+    {
+        $this->supervisor->syncExtraPermissions(['nomina.equipo']);
+        $this->calculado->update([
+            'estado' => NominaPeriodo::PAGADO,
+            'pagado_at' => now(),
+        ]);
+
+        $this->actingAs($this->supervisor->fresh())
+            ->get(route('nomina.equipo.index'))
+            ->assertOk()
+            ->assertSee('Ver nómina')
             ->assertSee('774.00')
-            ->assertSee('Ver comisiones');
+            ->assertSee('Comisiones pendientes de pago')
+            ->assertDontSee('Ver comisiones');
 
         $this->get(route('nomina.equipo.show', $this->calculado))
             ->assertOk()
@@ -181,16 +206,20 @@ class EquipoNominaTest extends TestCase
             ->assertDontSee('Mercancía')
             ->assertSee('Bonificaciones')
             ->assertSee('Deducciones')
-            ->assertSee('Ver comisiones')
+            ->assertSee('Comisiones pendientes de pago')
             ->assertDontSee('45.50');
 
-        $this->get(route('nomina.equipo.show', $this->abierto))->assertNotFound();
-        $this->get(route('nomina.periodos.show', $this->calculado))->assertRedirect('/');
+        $this->get(route('nomina.equipo.comisiones', $this->calculado))->assertForbidden();
     }
 
-    public function test_con_permiso_ve_comisiones_solo_de_su_equipo(): void
+    public function test_con_permiso_ve_comisiones_solo_de_su_equipo_cuando_estan_pagadas(): void
     {
         $this->supervisor->syncExtraPermissions(['nomina.equipo']);
+        $this->calculado->update([
+            'estado' => NominaPeriodo::PAGADO,
+            'pagado_at' => now(),
+            'comisiones_pagado_at' => now(),
+        ]);
 
         $this->actingAs($this->supervisor->fresh())
             ->get(route('nomina.equipo.comisiones', $this->calculado))
@@ -202,6 +231,11 @@ class EquipoNominaTest extends TestCase
             ->assertSee('10.00')
             ->assertDontSee('Luis Ajeno')
             ->assertDontSee('72.00');
+
+        $this->get(route('nomina.equipo.index'))
+            ->assertOk()
+            ->assertSee('Ver nómina')
+            ->assertSee('Ver comisiones');
 
         $this->get(route('nomina.equipo.comisiones', $this->abierto))->assertNotFound();
         $this->get(route('nomina.comisiones.show', $this->calculado))->assertRedirect('/');
@@ -295,6 +329,11 @@ class EquipoNominaTest extends TestCase
             'salario_base' => 500,
             'total_pagar' => 450,
             'observaciones' => json_encode(['horas_extras' => 0]),
+        ]);
+
+        $this->calculado->update([
+            'estado' => NominaPeriodo::PAGADO,
+            'pagado_at' => now(),
         ]);
 
         $this->actingAs($user)

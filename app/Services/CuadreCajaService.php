@@ -1319,13 +1319,24 @@ class CuadreCajaService
         return ($n < 0 ? '-' : '').'$'.number_format(abs($n), 2, ',', '.');
     }
 
-    /** Vuelve a dejar pendiente una caja procesada. Una cerrada no se reabre. */
-    public function reabrir(CuadreCaja $cuadre, User $user): void
+    /**
+     * Vuelve a dejar pendiente una caja procesada o cerrada.
+     * Si está cerrada, exige el código diario de la gerente.
+     */
+    public function reabrir(CuadreCaja $cuadre, User $user, ?string $codigoGerente = null): void
     {
-        if (! $cuadre->procesado()) {
-            throw new \DomainException($cuadre->cerrado()
-                ? 'Una caja cerrada no se puede reabrir.'
-                : 'Esta caja ya está abierta.');
+        if ($cuadre->pendiente()) {
+            throw new \DomainException('Esta caja ya está abierta.');
+        }
+
+        if ($cuadre->cerrado()) {
+            if (! app(CodigoReaperturaCajaDiario::class)->esValido($codigoGerente)) {
+                throw new \DomainException(
+                    'Para reabrir una caja cerrada llama a la gerente y escribe el código del día.'
+                );
+            }
+        } elseif (! $cuadre->procesado()) {
+            throw new \DomainException('Esta caja no se puede reabrir.');
         }
 
         DB::transaction(function () use ($cuadre, $user) {

@@ -732,7 +732,8 @@ class ConciliacionDivisasService
     public function importarPagosManuales(string $path, string $ext, string $banco, string $titular, string $archivo, ?int $userId): array
     {
         $verificador = app(PagosManualesVerificador::class);
-        $pagos = $verificador->leer($path, $ext);
+        // Incluye Binance/Zelle/Panamá; el filtro de conciliaciones Bs (solo nacional) no aplica aquí.
+        $pagos = $verificador->leer($path, $ext, false);
         $claveCuenta = $this->claveBanco($banco);
         $filas = [];
         $rechazadas = [];
