@@ -104,14 +104,19 @@ class FinanzasCuentasController extends Controller
     }
 
     /** Sale del reporte y de Disponibilidad; los saldos y el número de cuenta se conservan para volver a ponerla. */
-    public function ocultar(CuentaBancaria $cuenta): RedirectResponse
+    public function ocultar(Request $request, CuentaBancaria $cuenta): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         DB::transaction(function () use ($cuenta) {
             $cuenta->update(['categoria_reporte' => FinanzasCatalogo::SECCION_OCULTA, 'mostrar_en_principal' => false]);
             $this->sincronizarCatalogo($cuenta);
         });
 
-        return redirect()->route('finanzas.cuentas', ['tab' => 'reporte'])->with('success', "{$cuenta->banco} · {$cuenta->titular} ya no sale en Disponibilidad ni en el reporte (está en «Quitadas»).");
+        $msg = "{$cuenta->banco} · {$cuenta->titular} ya no sale en Disponibilidad ni en el reporte (está en «Quitadas»).";
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['success' => true, 'message' => $msg, 'id' => $cuenta->id]);
+        }
+
+        return redirect()->route('finanzas.cuentas', ['tab' => 'reporte'])->with('success', $msg);
     }
 
     /** Grupos de una cuenta en el selector «Banco y Titular»; sin ningún grupo, la cuenta deja de salir. */

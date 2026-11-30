@@ -149,6 +149,23 @@
     .modo-impresion .currency-input { flex-grow: 0; }
     .modo-impresion .currency-wrap { justify-content: flex-end; gap: 3px; }
     .modo-impresion .currency-symbol { margin-right: 0; }
+    .modo-impresion .col-quitar,
+    .modo-impresion .btn-quitar-cuenta { display: none !important; }
+    .btn-quitar-cuenta {
+        border: 1px solid #fecaca;
+        background: #fef2f2;
+        color: #b91c1c;
+        font-size: 9px;
+        font-weight: 700;
+        padding: 1px 5px;
+        border-radius: 4px;
+        cursor: pointer;
+        line-height: 1.2;
+        white-space: nowrap;
+    }
+    .btn-quitar-cuenta:hover { background: #fee2e2; }
+    .btn-quitar-cuenta:disabled { opacity: .5; cursor: wait; }
+    .col-quitar { width: 1%; text-align: center; padding: 1px 3px !important; }
 
     @media print {
         @page { size: letter landscape; margin: 3mm; }
@@ -158,8 +175,10 @@
         .report-container { position: absolute; left: 0; top: 0; width: 100%; padding: 0; margin: 0; }
         .report-escala { zoom: 0.52; }
         .btn { display: none !important; }
+        .col-quitar, .btn-quitar-cuenta { display: none !important; }
     }
 </style>
+@php $puedeQuitarCuentas = auth()->user()?->canAccess('finanzas.editar'); @endphp
 
 <div class="report-container">
     <div style="margin-bottom: 10px;" class="no-print btn-container">
@@ -217,16 +236,24 @@
     <div class="grid-cuadros" style="display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; align-items: start;">
         <table class="report-table" id="table-nacional">
             <thead>
-                <tr><th colspan="4">BANCA NACIONAL</th></tr>
-                <tr><th>BANCO</th><th>TITULAR</th><th>BS</th><th>USD</th></tr>
+                <tr><th colspan="{{ $puedeQuitarCuentas ? 5 : 4 }}">BANCA NACIONAL</th></tr>
+                <tr>
+                    <th>BANCO</th><th>TITULAR</th><th>BS</th><th>USD</th>
+                    @if($puedeQuitarCuentas)<th class="col-quitar"></th>@endif
+                </tr>
             </thead>
             <tbody>
                 @foreach($nacional as $c)
-                <tr>
+                <tr data-cuenta-id="{{ $c->id }}">
                     <td>{{ $c->banco }}</td>
                     <td>{{ $c->titular }}</td>
                     <td><div class="currency-wrap"><span class="currency-symbol">Bs.</span><input type="text" inputmode="decimal" class="report-input save-cuenta calc-nac-bs currency-input" data-id="{{ $c->id }}" data-field="reporte_bs" value="{{ $c->reporte_bs }}"></div></td>
                     <td><div class="currency-wrap"><span class="currency-symbol">$</span><input type="text" inputmode="decimal" class="report-input save-cuenta calc-nac-usd currency-input" data-id="{{ $c->id }}" data-field="reporte_usd" value="{{ $c->reporte_usd }}"></div></td>
+                    @if($puedeQuitarCuentas)
+                    <td class="col-quitar">
+                        <button type="button" class="btn-quitar-cuenta" data-id="{{ $c->id }}" data-label="{{ $c->banco }} · {{ $c->titular }}" title="Quitar del reporte">✕</button>
+                    </td>
+                    @endif
                 </tr>
                 @endforeach
             </tbody>
@@ -235,22 +262,31 @@
                     <td colspan="2" class="text-center bg-dark-blue" style="font-weight: bold;">TOTALES</td>
                     <td class="text-right bg-green"><div class="currency-wrap"><span class="currency-symbol">Bs.</span><span id="tot_nac_bs_sum">0.00</span></div></td>
                     <td class="text-right bg-green"><div class="currency-wrap"><span class="currency-symbol">$</span><span id="tot_nac_usd_sum">0.00</span></div></td>
+                    @if($puedeQuitarCuentas)<td class="col-quitar bg-green"></td>@endif
                 </tr>
             </tfoot>
         </table>
 
         <table class="report-table" id="table-operativos">
             <thead>
-                <tr><th colspan="3">BANCA Y BILLETERAS MONEDA EXTRANJERA<br>(FONDOS OPERATIVOS)</th></tr>
-                <tr><th style="width: 30%">BANCO</th><th style="width: 50%">TITULAR</th><th style="width: 20%">USD</th></tr>
+                <tr><th colspan="{{ $puedeQuitarCuentas ? 4 : 3 }}">BANCA Y BILLETERAS MONEDA EXTRANJERA<br>(FONDOS OPERATIVOS)</th></tr>
+                <tr>
+                    <th style="width: 30%">BANCO</th><th style="width: 50%">TITULAR</th><th style="width: 20%">USD</th>
+                    @if($puedeQuitarCuentas)<th class="col-quitar"></th>@endif
+                </tr>
             </thead>
             <tbody>
                 @foreach($operativos as $c)
                 @php $esBilletera = (string) $c->categoria_reporte === 'BANCA INTERNACIONAL / BILLETERAS'; @endphp
-                <tr>
+                <tr data-cuenta-id="{{ $c->id }}">
                     <td>{{ $c->banco }}</td>
                     <td>{{ $c->titular }}</td>
                     <td><div class="currency-wrap"><span class="currency-symbol">$</span><input type="text" inputmode="decimal" class="report-input save-cuenta calc-op-usd {{ $esBilletera ? 'calc-billeteras-usd' : 'calc-op-nac-usd' }} currency-input" data-id="{{ $c->id }}" data-field="reporte_usd" value="{{ $c->reporte_usd }}"></div></td>
+                    @if($puedeQuitarCuentas)
+                    <td class="col-quitar">
+                        <button type="button" class="btn-quitar-cuenta" data-id="{{ $c->id }}" data-label="{{ $c->banco }} · {{ $c->titular }}" title="Quitar del reporte">✕</button>
+                    </td>
+                    @endif
                 </tr>
                 @endforeach
             </tbody>
@@ -258,22 +294,31 @@
                 <tr>
                     <td colspan="2" class="text-center bg-light-blue" style="font-weight: bold;">TOTALES</td>
                     <td class="bg-green text-right"><div class="currency-wrap"><span class="currency-symbol">$</span><span id="tot_op_usd_sum">0.00</span></div></td>
+                    @if($puedeQuitarCuentas)<td class="col-quitar bg-green"></td>@endif
                 </tr>
             </tfoot>
         </table>
 
         <table class="report-table" id="table-no-operativos">
             <thead>
-                <tr><th colspan="3">BANCA MONEDA EXTRANJERA<br>(FONDOS NO OPERATIVOS)</th></tr>
-                <tr><th style="width: 30%">BANCO</th><th style="width: 50%">TITULAR</th><th style="width: 20%">USD</th></tr>
+                <tr><th colspan="{{ $puedeQuitarCuentas ? 4 : 3 }}">BANCA MONEDA EXTRANJERA<br>(FONDOS NO OPERATIVOS)</th></tr>
+                <tr>
+                    <th style="width: 30%">BANCO</th><th style="width: 50%">TITULAR</th><th style="width: 20%">USD</th>
+                    @if($puedeQuitarCuentas)<th class="col-quitar"></th>@endif
+                </tr>
             </thead>
             <tbody>
                 @foreach($noOperativos as $c)
                 @php $esIntl = (string) $c->categoria_reporte === 'BANCA INTERNACIONAL - CUENTAS NO OPERATIVAS'; @endphp
-                <tr>
+                <tr data-cuenta-id="{{ $c->id }}">
                     <td>{{ $c->banco }}</td>
                     <td>{{ $c->titular }}</td>
                     <td><div class="currency-wrap"><span class="currency-symbol">$</span><input type="text" inputmode="decimal" class="report-input save-cuenta calc-fxnoop-usd {{ $esIntl ? 'calc-noop-usd' : 'calc-fxnoop-nac-usd' }} currency-input" data-id="{{ $c->id }}" data-field="reporte_usd" value="{{ $c->reporte_usd }}"></div></td>
+                    @if($puedeQuitarCuentas)
+                    <td class="col-quitar">
+                        <button type="button" class="btn-quitar-cuenta" data-id="{{ $c->id }}" data-label="{{ $c->banco }} · {{ $c->titular }}" title="Quitar del reporte">✕</button>
+                    </td>
+                    @endif
                 </tr>
                 @endforeach
             </tbody>
@@ -281,6 +326,7 @@
                 <tr>
                     <td colspan="2" class="text-center bg-light-blue" style="font-weight: bold;">TOTALES</td>
                     <td class="bg-green text-right"><div class="currency-wrap"><span class="currency-symbol">$</span><span id="tot_fxnoop_usd_sum">0.00</span></div></td>
+                    @if($puedeQuitarCuentas)<td class="col-quitar bg-green"></td>@endif
                 </tr>
             </tfoot>
         </table>
@@ -685,6 +731,37 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                 });
             }
+        });
+    });
+
+    document.querySelectorAll('.btn-quitar-cuenta').forEach(btn => {
+        btn.addEventListener('click', function () {
+            const id = this.getAttribute('data-id');
+            const label = this.getAttribute('data-label') || 'esta cuenta';
+            if (!id || !confirm('¿Quitar ' + label + ' de este reporte? Los saldos se conservan y puedes volver a ponerla en Cuentas bancarias.')) {
+                return;
+            }
+            this.disabled = true;
+            fetch('{{ url("finanzas/cuentas") }}/' + id + '/quitar', {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            }).then(res => {
+                if (!res.ok) throw new Error('No se pudo quitar');
+                return res.json();
+            }).then(data => {
+                if (!data.success) throw new Error(data.message || 'Error');
+                const row = document.querySelector('tr[data-cuenta-id="' + id + '"]');
+                row?.remove();
+                delete cuentasMap[id];
+                calculateTotals();
+            }).catch(err => {
+                this.disabled = false;
+                alert(err.message || 'No se pudo quitar la cuenta.');
+            });
         });
     });
 
