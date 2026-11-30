@@ -821,6 +821,9 @@ class CobranzaFlujoService
         if (mb_strtoupper((string) $mov->banco, 'UTF-8') === CobranzaMovimiento::CUENTA_DESCUENTO_DIVISAS) {
             return 'DESCUENTO_DIVISAS';
         }
+        if (mb_strtoupper((string) $mov->banco, 'UTF-8') === CobranzaMovimiento::CUENTA_DESCUENTO_NOMINA) {
+            return 'DESCUENTO_NOMINA';
+        }
 
         return (float) $mov->monto_bs > 0 ? 'TRANSFERENCIA_BCV' : 'TRANSFERENCIA_DIVISAS';
     }
@@ -842,6 +845,9 @@ class CobranzaFlujoService
         }
         if ($formaPago === 'DESCUENTO_DIVISAS') {
             return [CobranzaMovimiento::CUENTA_DESCUENTO_DIVISAS, 'COBRANZA', CobranzaMovimiento::GRUPO_SIN_BANCO];
+        }
+        if ($formaPago === 'DESCUENTO_NOMINA') {
+            return [CobranzaMovimiento::CUENTA_DESCUENTO_NOMINA, 'COBRANZA', CobranzaMovimiento::GRUPO_SIN_BANCO];
         }
         $bancoDestino = trim((string) $bancoDestino);
         if ($bancoDestino !== '' && str_contains($bancoDestino, ' - ')) {

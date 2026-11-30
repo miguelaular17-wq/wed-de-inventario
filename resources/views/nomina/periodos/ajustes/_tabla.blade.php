@@ -1,4 +1,12 @@
-@php $tasa = $tasa ?? 0; @endphp
+@php
+    $tasa = $tasa ?? 0;
+    $etiquetas = [
+        'SALARIO' => 'Ajuste de salario',
+        'INASISTENCIA' => 'Inasistencia de más',
+        'BONIFICACION' => 'Bonificación',
+        'DEDUCCION' => 'Deducción',
+    ];
+@endphp
 <div class="table-wrap">
     <table class="data-table">
         <thead>
@@ -22,7 +30,10 @@
                     $monto = (float) ($esArr ? $f['monto'] : $f->monto);
                     $aPagar = (float) ($esArr ? $f['a_pagar'] : $f->a_pagar);
                     $detalle = $esArr ? ($f['detalle'] ?? '') : ($f->detalle ?? '');
-                    $esBono = $tipo === 'BONIFICACION';
+                    $esCredito = $tipo !== 'DEDUCCION';
+                    $etiqueta = $esArr
+                        ? ($etiquetas[$tipo] ?? $tipo)
+                        : (method_exists($f, 'etiquetaTipo') ? $f->etiquetaTipo() : ($etiquetas[$tipo] ?? $tipo));
                 @endphp
                 <tr>
                     <td>
@@ -30,8 +41,8 @@
                         <div class="muted" style="font-size:.72rem;">{{ $empleado?->cedula() ?: 'Sin cédula' }}</div>
                     </td>
                     <td>
-                        <span style="font-size:.75rem;font-weight:700;padding:2px 8px;border-radius:999px;background:{{ $esBono ? '#dcfce7' : '#fee2e2' }};color:{{ $esBono ? '#166534' : '#991b1b' }};">
-                            {{ $esBono ? 'Bono' : 'Deducción' }}
+                        <span style="font-size:.75rem;font-weight:700;padding:2px 8px;border-radius:999px;background:{{ $esCredito ? '#dcfce7' : '#fee2e2' }};color:{{ $esCredito ? '#166534' : '#991b1b' }};">
+                            {{ $etiqueta }}
                         </span>
                     </td>
                     <td class="muted" style="font-size:.82rem;">{{ $noPagado ? 'No se le pagó' : 'Ya se le pagó' }}</td>

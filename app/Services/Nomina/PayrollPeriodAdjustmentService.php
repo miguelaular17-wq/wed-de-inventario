@@ -5,6 +5,7 @@ namespace App\Services\Nomina;
 use App\Models\Nomina\NominaEmpleado;
 use App\Models\Nomina\NominaEmpleadoAjuste;
 use App\Models\Nomina\NominaEmpresa;
+use App\Models\Nomina\NominaInasistencia;
 use App\Models\Nomina\NominaPeriodo;
 use App\Models\Nomina\NominaPeriodoAjuste;
 use App\Models\Nomina\NominaPeriodoAjusteLinea;
@@ -14,9 +15,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Ajuste de nómina (bonos / deducciones) con la misma lógica de pago que el diferencial de comisión:
- * - No se le pagó → el TXT paga el monto del bono completo.
- * - Ya se le pagó → se registra el ajuste; el TXT no vuelve a pagar ese bono.
+ * Ajuste de nómina de período: salario, inasistencia de más, bonificación o deducción faltante.
+ * Misma lógica de pago que el diferencial de comisión:
+ * - Crédito (salario / inasistencia / bono) + No se le pagó → el TXT paga el monto.
+ * - Ya se le pagó → se registra en la quincena; el TXT no vuelve a pagar.
  * Las deducciones solo se registran (no generan pago en TXT).
  */
 class PayrollPeriodAdjustmentService
@@ -40,27 +42,77 @@ class PayrollPeriodAdjustmentService
     }
 
     /**
+     * Inasistencias vigentes de la quincena por empleado.
+     *
+     * @return Collection<int, array{cantidad:float,monto:float,valor_dia:float}>
+     */
+    public function resumenInasistencias(NominaPeriodo $periodo): Collection
+    {
+        return NominaInasistencia::query()
+            ->where('nomina_periodo_id', $periodo->id)
+            ->where(function ($q) {
+                $q->whereNull('estado')->orWhere('estado', '!=', 'CANCELADO');
+            })
+            ->get(['empleado_id', 'cantidad', 'monto', 'valor_unitario'])
+            ->groupBy(fn ($r) => (int) $r->empleado_id)
+            ->map(function (Collection $grupo) {
+                $cantidad = round((float) $grupo->sum('cantidad'), 2);
+                $monto = round((float) $grupo->sum('monto'), 2);
+                $valorDia = $cantidad > 0
+                    ? round($monto / $cantidad, 2)
+                    : round((float) $grupo->avg('valor_unitario'), 2);
+
+                return [
+                    'cantidad' => $cantidad,
+                    'monto' => $monto,
+                    'valor_dia' => $valorDia,
+                ];
+            });
+    }
+
+    /**
      * @param  array<int, array{tipo:string,monto:float,no_pagado:bool,detalle?:?string}>  $filas  empleado_id => datos
      * @return Collection<int, array<string, mixed>>
      */
     public function previsualizar(NominaPeriodo $periodo, array $filas): Collection
     {
         $regs = $this->registros($periodo)->keyBy(fn (NominaRegistro $r) => (int) $r->empleado_id);
+        $inas = $this->resumenInasistencias($periodo);
 
         return collect($filas)
-            ->map(function (array $fila, int $empleadoId) use ($regs) {
+            ->map(function (array $fila, int $empleadoId) use ($regs, $inas) {
                 $reg = $regs->get($empleadoId);
                 if (! $reg) {
                     return null;
                 }
-                $tipo = $fila['tipo'] === NominaEmpleadoAjuste::TIPO_DEDUCCION
-                    ? NominaEmpleadoAjuste::TIPO_DEDUCCION
-                    : NominaEmpleadoAjuste::TIPO_BONIFICACION;
+                $tipo = NominaPeriodoAjusteLinea::normalizarTipo($fila['tipo'] ?? null);
+                $salarioQuincena = round((float) $reg->salario_base, 2);
+                $salarioNuevo = array_key_exists('salario_nuevo', $fila) && $fila['salario_nuevo'] !== null
+                    ? round((float) $fila['salario_nuevo'], 2)
+                    : null;
+                $diasDevolver = array_key_exists('inasistencias_devolver', $fila) && $fila['inasistencias_devolver'] !== null
+                    ? round((float) $fila['inasistencias_devolver'], 2)
+                    : null;
+                $resumenIna = $inas->get($empleadoId);
                 $monto = round((float) $fila['monto'], 2);
+                $salarioSubio = true;
+
+                if ($tipo === NominaPeriodoAjusteLinea::TIPO_SALARIO && $salarioNuevo !== null) {
+                    $diff = round($salarioNuevo - $salarioQuincena, 2);
+                    $monto = abs($diff);
+                    $salarioSubio = $diff >= 0;
+                }
+
+                if ($tipo === NominaPeriodoAjusteLinea::TIPO_INASISTENCIA && $diasDevolver !== null && $resumenIna) {
+                    $cargadas = (float) $resumenIna['cantidad'];
+                    $dias = min(max(0.0, $diasDevolver), $cargadas);
+                    $monto = round($dias * (float) $resumenIna['valor_dia'], 2);
+                    $diasDevolver = $dias;
+                }
+
                 $noPagado = (bool) $fila['no_pagado'];
-                $aPagar = ($tipo === NominaEmpleadoAjuste::TIPO_BONIFICACION && $noPagado)
-                    ? max(0.0, $monto)
-                    : 0.0;
+                $esCredito = NominaPeriodoAjusteLinea::esCreditoTipo($tipo) && $salarioSubio;
+                $aPagar = ($esCredito && $noPagado) ? max(0.0, $monto) : 0.0;
 
                 return [
                     'empleado_id' => $empleadoId,
@@ -68,6 +120,11 @@ class PayrollPeriodAdjustmentService
                     'monto' => $monto,
                     'no_pagado' => $noPagado,
                     'total_nomina' => (float) $reg->total_pagar,
+                    'salario_quincena' => $salarioQuincena,
+                    'salario_nuevo' => $salarioNuevo,
+                    'inasistencias_cargadas' => $resumenIna['cantidad'] ?? 0.0,
+                    'inasistencias_devolver' => $diasDevolver,
+                    'es_credito' => $esCredito,
                     'a_pagar' => $aPagar,
                     'detalle' => trim((string) ($fila['detalle'] ?? '')) ?: null,
                     'empleado' => $reg->empleado,
@@ -108,11 +165,16 @@ class PayrollPeriodAdjustmentService
             foreach ($lineas as $fila) {
                 /** @var NominaEmpleado $empleado */
                 $empleado = $fila['empleado'];
+                $tipoLinea = NominaPeriodoAjusteLinea::normalizarTipo($fila['tipo'] ?? null);
+                $etiquetaConcepto = NominaPeriodoAjusteLinea::etiquetaDe($tipoLinea);
+                $esCredito = (bool) ($fila['es_credito'] ?? NominaPeriodoAjusteLinea::esCreditoTipo($tipoLinea));
                 $empleadoAjuste = $this->ajustes->create($empleado, [
-                    'tipo' => $fila['tipo'],
+                    'tipo' => $esCredito
+                        ? NominaEmpleadoAjuste::TIPO_BONIFICACION
+                        : NominaEmpleadoAjuste::TIPO_DEDUCCION,
                     'destino' => NominaEmpleadoAjuste::DESTINO_NOMINA,
                     'monto' => $fila['monto'],
-                    'motivo' => $motivo.($fila['detalle'] ? ' · '.$fila['detalle'] : ''),
+                    'motivo' => $etiquetaConcepto.' · '.$motivo.($fila['detalle'] ? ' · '.$fila['detalle'] : ''),
                     'fecha' => $periodo->fecha_fin?->toDateString() ?: $fechaPago,
                 ], $userId);
 
@@ -126,7 +188,7 @@ class PayrollPeriodAdjustmentService
 
                 $ajuste->lineas()->create([
                     'empleado_id' => $fila['empleado_id'],
-                    'tipo' => $fila['tipo'],
+                    'tipo' => $tipoLinea,
                     'monto' => $fila['monto'],
                     'no_pagado' => $fila['no_pagado'],
                     'total_nomina' => $fila['total_nomina'],
@@ -136,12 +198,65 @@ class PayrollPeriodAdjustmentService
                 ]);
             }
 
+            // Recalcular con el salario viejo + bono/deducción de la diferencia.
+            // La ficha se actualiza después para no duplicar el monto en esta quincena.
             if (in_array($periodo->estado, [NominaPeriodo::CALCULADO, NominaPeriodo::APROBADO], true)) {
                 $this->periods->recalcular($periodo, $userId);
             }
 
+            foreach ($lineas as $fila) {
+                if (($fila['tipo'] ?? '') !== NominaPeriodoAjusteLinea::TIPO_SALARIO) {
+                    continue;
+                }
+                if ($fila['salario_nuevo'] === null) {
+                    continue;
+                }
+                /** @var NominaEmpleado $empleado */
+                $empleado = $fila['empleado'];
+                $this->actualizarSalarioFicha($empleado, (float) $fila['salario_nuevo'], $userId);
+            }
+
             return $ajuste->fresh(['lineas.empleado']);
         });
+    }
+
+    /**
+     * Convierte el salario de quincena al valor de ficha según MENSUAL / QUINCENAL.
+     */
+    public function salarioFichaDesdeQuincena(NominaEmpleado $empleado, float $salarioQuincena): float
+    {
+        $salarioQuincena = round($salarioQuincena, 2);
+
+        return match ($empleado->tipo_salario) {
+            'MENSUAL' => round($salarioQuincena * 2, 2),
+            default => $salarioQuincena,
+        };
+    }
+
+    private function actualizarSalarioFicha(NominaEmpleado $empleado, float $salarioQuincenaNuevo, ?int $userId): void
+    {
+        if ($empleado->tipo_salario === 'SOLO_COMISION') {
+            return;
+        }
+
+        $nuevoFicha = $this->salarioFichaDesdeQuincena($empleado, $salarioQuincenaNuevo);
+        $viejoFicha = round((float) $empleado->salario_base, 2);
+        if (abs($nuevoFicha - $viejoFicha) < 0.005) {
+            return;
+        }
+
+        $empleado->update(['salario_base' => $nuevoFicha]);
+
+        if (class_exists(\App\Models\Nomina\NominaAuditLog::class)) {
+            \App\Models\Nomina\NominaAuditLog::registrar('EMPLEADO_SALARIO_AJUSTE', 'empleado', $empleado->id, [
+                'salario_base' => $viejoFicha,
+            ], [
+                'salario_base' => $nuevoFicha,
+                'salario_quincena_nuevo' => round($salarioQuincenaNuevo, 2),
+                'tipo_salario' => $empleado->tipo_salario,
+                'user_id' => $userId,
+            ]);
+        }
     }
 
     public function eliminar(NominaPeriodoAjuste $ajuste, ?int $userId = null): void
@@ -219,7 +334,7 @@ class PayrollPeriodAdjustmentService
 
         if ($lineas === []) {
             throw ValidationException::withMessages([
-                'empresa' => 'Esa empresa no tiene bonos a pagar en este ajuste.',
+                'empresa' => 'Esa empresa no tiene montos a pagar en este ajuste.',
             ]);
         }
 

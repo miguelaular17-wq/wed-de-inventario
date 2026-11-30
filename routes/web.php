@@ -493,7 +493,7 @@ Route::middleware(['auth'])->prefix('mensajeria')->name('mensajeria.')->group(fu
     Route::post('/', [\App\Http\Controllers\MensajeriaController::class, 'enviar'])->name('enviar');
 });
 
-// Insumos: todos los usuarios crean listas; Ventas JRZ / Ale despachan (insumos.despachar).
+// Insumos: todos crean/ver listas; despacho/catálogo = gerente, call center JRZ o insumos.despachar.
 Route::middleware(['auth'])->prefix('insumos')->name('insumos.')->group(function () {
     Route::get('/', [\App\Http\Controllers\InsumoPedidoController::class, 'index'])->name('index');
     Route::get('/crear', [\App\Http\Controllers\InsumoPedidoController::class, 'create'])->name('create');

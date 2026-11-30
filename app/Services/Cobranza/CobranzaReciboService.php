@@ -24,6 +24,7 @@ class CobranzaReciboService
         'BINANCE' => 'BINANCE',
         'CRUCE' => 'CRUCE',
         'DESCUENTO_DIVISAS' => 'DESCUENTO EN DIVISAS',
+        'DESCUENTO_NOMINA' => 'DESCUENTO DE NOMINA',
     ];
 
     private const MESES = [
@@ -235,6 +236,9 @@ class CobranzaReciboService
         }
         if (mb_strtoupper((string) $mov->banco, 'UTF-8') === CobranzaMovimiento::CUENTA_DESCUENTO_DIVISAS) {
             return 'DESCUENTO EN DIVISAS';
+        }
+        if (mb_strtoupper((string) $mov->banco, 'UTF-8') === CobranzaMovimiento::CUENTA_DESCUENTO_NOMINA) {
+            return 'DESCUENTO DE NOMINA';
         }
 
         return trim('TRANSFERENCIA '.$mov->banco);

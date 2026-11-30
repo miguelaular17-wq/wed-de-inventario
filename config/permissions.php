@@ -62,7 +62,7 @@ return [
         'ventas_mayor' => 'Ventas al mayor (stock de todas las sedes, facturar del stock de JRZ; el cargo Mayor también puede ocultar productos del catálogo)',
         'ventas_mayor.catalogo' => 'Ventas al mayor: editar el catálogo (presentación, precio y costo) — regente / gerente',
         'insumos' => 'Insumos: crear y ver listas de productos necesarios (todos los usuarios)',
-        'insumos.despachar' => 'Insumos: validar, marcar enviado/no enviado e imprimir nota de traslado (Ventas JRZ / Ale)',
+        'insumos.despachar' => 'Insumos: despachar y catálogo (gerente, call center JRZ, o permiso explícito p. ej. Ale)',
     ],
 
     /*

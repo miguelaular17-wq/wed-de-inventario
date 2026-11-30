@@ -617,7 +617,7 @@ class User extends Authenticatable
             return true;
         }
 
-        // Insumos: todos los usuarios autenticados pueden pedir; despacho = JRZ / permiso explícito.
+        // Insumos: todos pueden pedir; despacho/catálogo solo gerente, call center JRZ o permiso explícito.
         if ($permission === 'insumos') {
             return true;
         }
@@ -625,10 +625,11 @@ class User extends Authenticatable
             if (in_array('insumos.despachar', $owned, true)) {
                 return true;
             }
-            if (strtoupper(trim((string) $this->sede)) === 'JRZ') {
+            if ($this->isGerente()) {
                 return true;
             }
-            if (in_array('vendedor.jrz', $owned, true)) {
+            // Call center (rol vendedor) en sede JRZ.
+            if ($this->role === self::ROLE_VENDEDOR && strtoupper(trim((string) $this->sede)) === 'JRZ') {
                 return true;
             }
         }

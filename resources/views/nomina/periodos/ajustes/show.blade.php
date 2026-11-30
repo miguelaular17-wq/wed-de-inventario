@@ -33,7 +33,7 @@
 
     <div class="nomina-kpis">
         <div class="nomina-kpi"><span>Personas</span><strong>{{ $lineas->count() }}</strong></div>
-        <div class="nomina-kpi"><span>Bonos</span><strong>{{ $lineas->where('tipo', 'BONIFICACION')->count() }}</strong></div>
+        <div class="nomina-kpi"><span>Créditos</span><strong>{{ $lineas->filter(fn ($l) => $l->tipo !== 'DEDUCCION')->count() }}</strong></div>
         <div class="nomina-kpi"><span>Deducciones</span><strong>{{ $lineas->where('tipo', 'DEDUCCION')->count() }}</strong></div>
         <div class="nomina-kpi warn"><span>No se les pagó</span><strong>{{ $lineas->where('no_pagado', true)->count() }}</strong></div>
         <div class="nomina-kpi"><span>A pagar USD</span><strong>${{ number_format($aPagar, 2) }}</strong></div>
@@ -44,7 +44,7 @@
     @include('nomina.periodos.ajustes._tabla', ['filas' => $lineas, 'tasa' => $tasa])
 
     <h3 style="margin:24px 0 0;">TXT del banco</h3>
-    <p class="muted" style="margin:4px 0 8px;">Solo bonos marcados como «No se le pagó».</p>
+    <p class="muted" style="margin:4px 0 8px;">Solo créditos (salario, inasistencia de más o bono) marcados como «No se le pagó».</p>
     <table class="data-table">
         <thead><tr><th>Empresa</th><th>Empleados</th><th>USD</th><th>Bs</th><th></th></tr></thead>
         <tbody>
@@ -63,7 +63,7 @@
                     <tr><td colspan="5"><strong>Sin empresa</strong> · {{ $fila->empleados }} · ${{ number_format($fila->usd, 2) }}</td></tr>
                 @endif
             @empty
-                <tr><td colspan="5" class="muted">Nadie tiene bono pendiente de pago en el TXT.</td></tr>
+                <tr><td colspan="5" class="muted">Nadie tiene monto pendiente de pago en el TXT.</td></tr>
             @endforelse
         </tbody>
     </table>

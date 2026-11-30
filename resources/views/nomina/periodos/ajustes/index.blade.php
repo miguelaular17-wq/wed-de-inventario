@@ -7,8 +7,8 @@
     <div class="panel-header-flex">
         <div>
             <a href="{{ route('nomina.periodos.show', $periodo) }}" class="muted" style="font-size:.82rem;">← Período {{ $periodo->etiqueta }}</a>
-            <h1 style="margin:4px 0 0;">Ajustes · bonos y deducciones</h1>
-            <p class="muted" style="margin:4px 0 0;">Pagos complementarios con TXT, igual que el ajuste de comisiones.</p>
+            <h1 style="margin:4px 0 0;">Ajustes de nómina</h1>
+            <p class="muted" style="margin:4px 0 0;">Salario, inasistencia de más, bonificación o deducción faltante · con TXT si no se pagó.</p>
         </div>
         <a class="btn primary" href="{{ route('nomina.periodos.ajustes.create', $periodo) }}">+ Nuevo ajuste</a>
     </div>

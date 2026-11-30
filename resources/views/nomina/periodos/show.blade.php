@@ -92,7 +92,7 @@
                     @if(! in_array($periodo->estado, ['PAGADO', 'CERRADO'], true))
                         <button class="btn" type="button" data-abrir-modal="modal-ajustes">Ajustes</button>
                     @endif
-                    <a class="btn" href="{{ route('nomina.periodos.ajustes.index', $periodo) }}">Ajuste · bonos / deducciones</a>
+                    <a class="btn" href="{{ route('nomina.periodos.ajustes.index', $periodo) }}">Ajuste de nómina</a>
                     <a class="btn" href="{{ route('nomina.periodos.diferenciales_tasa.index', $periodo) }}">Diferencial por tasa</a>
                 </div>
             @endif

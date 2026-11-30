@@ -539,7 +539,11 @@
                     <select name="forma_pago">
                         <option value="">Según la cuenta</option>
                         @foreach(\App\Models\CobranzaMovimiento::FORMAS_PAGO as $fp)
-                            <option value="{{ $fp }}" @selected(old('forma_pago') === $fp)>{{ $fp === 'DESCUENTO_DIVISAS' ? 'DESCUENTO EN DIVISAS' : str_replace('_', ' ', $fp) }}</option>
+                            <option value="{{ $fp }}" @selected(old('forma_pago') === $fp)>{{ match ($fp) {
+                                'DESCUENTO_DIVISAS' => 'DESCUENTO EN DIVISAS',
+                                'DESCUENTO_NOMINA' => 'DESCUENTO DE NOMINA',
+                                default => str_replace('_', ' ', $fp),
+                            } }}</option>
                         @endforeach
                     </select>
                 </div>

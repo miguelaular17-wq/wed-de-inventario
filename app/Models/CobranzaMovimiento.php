@@ -35,6 +35,8 @@ class CobranzaMovimiento extends Model
 
     public const CUENTA_DESCUENTO_DIVISAS = 'DESCUENTO EN DIVISAS';
 
+    public const CUENTA_DESCUENTO_NOMINA = 'DESCUENTO DE NOMINA';
+
     public const CUENTA_EFECTIVO_DIVISA = 'EFECTIVO DIVISA';
 
     public const CUENTA_EFECTIVO_BS = 'EFECTIVO BS';
@@ -47,10 +49,11 @@ class CobranzaMovimiento extends Model
         self::CUENTA_EFECTIVO_BS,
         'REGALÍA',
         self::CUENTA_DESCUENTO_DIVISAS,
+        self::CUENTA_DESCUENTO_NOMINA,
         self::CUENTA_POR_IDENTIFICAR,
     ];
 
-    public const FORMAS_PAGO = ['ZELLE', 'EFECTIVO', 'TRANSFERENCIA_DIVISAS', 'TRANSFERENCIA_BCV', 'PAGO_MOVIL', 'DEPOSITO', 'BINANCE', 'CRUCE', 'DESCUENTO_DIVISAS'];
+    public const FORMAS_PAGO = ['ZELLE', 'EFECTIVO', 'TRANSFERENCIA_DIVISAS', 'TRANSFERENCIA_BCV', 'PAGO_MOVIL', 'DEPOSITO', 'BINANCE', 'CRUCE', 'DESCUENTO_DIVISAS', 'DESCUENTO_NOMINA'];
 
     public const GRUPO_SIN_BANCO = 'SIN BANCO';
 
@@ -161,7 +164,8 @@ class CobranzaMovimiento extends Model
     {
         $formas = [
             'ZELLE' => 'Zelle', 'EFECTIVO' => 'Efectivo', 'TRANSFERENCIA_DIVISAS' => 'Transferencia $', 'TRANSFERENCIA_BCV' => 'Transferencia Bs',
-            'PAGO_MOVIL' => 'Pago móvil', 'DEPOSITO' => 'Depósito', 'BINANCE' => 'Binance', 'CRUCE' => 'Cruce', 'DESCUENTO_DIVISAS' => 'Abono',
+            'PAGO_MOVIL' => 'Pago móvil', 'DEPOSITO' => 'Depósito', 'BINANCE' => 'Binance', 'CRUCE' => 'Cruce',
+            'DESCUENTO_DIVISAS' => 'Abono', 'DESCUENTO_NOMINA' => 'Descuento de nómina',
         ];
         $banco = trim((string) $this->banco);
         $bancoUpper = mb_strtoupper($banco, 'UTF-8');
@@ -180,6 +184,9 @@ class CobranzaMovimiento extends Model
         // Compensación / descuento en divisas aplicado a una deuda = abono, no «descuento».
         if ($bancoUpper === self::CUENTA_DESCUENTO_DIVISAS || strtoupper((string) $this->forma_pago) === 'DESCUENTO_DIVISAS') {
             return 'Abono';
+        }
+        if ($bancoUpper === self::CUENTA_DESCUENTO_NOMINA || strtoupper((string) $this->forma_pago) === 'DESCUENTO_NOMINA') {
+            return 'Descuento de nómina';
         }
 
         $forma = $formas[strtoupper((string) $this->forma_pago)] ?? match (true) {

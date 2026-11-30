@@ -3,10 +3,10 @@
 namespace App\Http\Controllers\Nomina;
 
 use App\Http\Controllers\Controller;
-use App\Models\Nomina\NominaEmpleadoAjuste;
 use App\Models\Nomina\NominaEmpresa;
 use App\Models\Nomina\NominaPeriodo;
 use App\Models\Nomina\NominaPeriodoAjuste;
+use App\Models\Nomina\NominaPeriodoAjusteLinea;
 use App\Services\BcvRateService;
 use App\Services\Nomina\PayrollPeriodAdjustmentService;
 use App\Support\SimpleXlsxWriter;
@@ -71,9 +71,13 @@ class PeriodoAjusteController extends Controller
             'empleados' => ['nullable', 'array'],
             'empleados.*' => ['integer'],
             'tipo' => ['nullable', 'array'],
-            'tipo.*' => ['in:BONIFICACION,DEDUCCION'],
+            'tipo.*' => ['in:'.implode(',', NominaPeriodoAjusteLinea::TIPOS)],
             'monto' => ['nullable', 'array'],
             'monto.*' => ['nullable', 'numeric', 'min:0'],
+            'salario_nuevo' => ['nullable', 'array'],
+            'salario_nuevo.*' => ['nullable', 'numeric', 'min:0'],
+            'inasistencias_devolver' => ['nullable', 'array'],
+            'inasistencias_devolver.*' => ['nullable', 'numeric', 'min:0'],
             'detalle' => ['nullable', 'array'],
             'detalle.*' => ['nullable', 'string', 'max:255'],
             'pagado' => ['nullable', 'array'],
@@ -83,16 +87,50 @@ class PeriodoAjusteController extends Controller
             'tasa_bcv.gt' => 'La tasa BCV debe ser mayor a cero.',
         ]);
 
+        $salariosQuincena = $this->ajustes->registros($periodo)
+            ->mapWithKeys(fn ($r) => [(int) $r->empleado_id => round((float) $r->salario_base, 2)]);
+        $inasistencias = $this->ajustes->resumenInasistencias($periodo);
+
         $filas = [];
         foreach ($data['empleados'] ?? [] as $empleadoId) {
             $id = (int) $empleadoId;
+            $tipo = NominaPeriodoAjusteLinea::normalizarTipo($data['tipo'][$id] ?? null);
+            $monto = (float) ($data['monto'][$id] ?? 0);
+            $salarioNuevo = $request->filled('salario_nuevo.'.$id)
+                ? round((float) $request->input('salario_nuevo.'.$id), 2)
+                : null;
+            $salarioViejo = $salariosQuincena->get($id);
+            $diasDevolver = $request->filled('inasistencias_devolver.'.$id)
+                ? round((float) $request->input('inasistencias_devolver.'.$id), 2)
+                : null;
+            $detalle = trim((string) ($data['detalle'][$id] ?? ''));
+            $resumenIna = $inasistencias->get($id);
+
+            if ($tipo === NominaPeriodoAjusteLinea::TIPO_SALARIO && $salarioNuevo !== null && $salarioViejo !== null) {
+                $monto = abs(round($salarioNuevo - (float) $salarioViejo, 2));
+                $detalleSalario = 'Salario quincena $'.number_format((float) $salarioViejo, 2, '.', '')
+                    .' → $'.number_format($salarioNuevo, 2, '.', '');
+                $detalle = $detalle !== '' ? $detalleSalario.' · '.$detalle : $detalleSalario;
+            }
+
+            if ($tipo === NominaPeriodoAjusteLinea::TIPO_INASISTENCIA && $diasDevolver !== null && $resumenIna) {
+                $cargadas = (float) $resumenIna['cantidad'];
+                $dias = min(max(0.0, $diasDevolver), $cargadas);
+                $monto = round($dias * (float) $resumenIna['valor_dia'], 2);
+                $diasDevolver = $dias;
+                $detalleIna = 'Inasistencias '.$this->fmtDias($cargadas).' cargadas → se devuelven '.$this->fmtDias($dias)
+                    .' ($'.number_format($monto, 2, '.', '').')';
+                $detalle = $detalle !== '' ? $detalleIna.' · '.$detalle : $detalleIna;
+            }
+
             $filas[$id] = [
-                'tipo' => ($data['tipo'][$id] ?? '') === NominaEmpleadoAjuste::TIPO_DEDUCCION
-                    ? NominaEmpleadoAjuste::TIPO_DEDUCCION
-                    : NominaEmpleadoAjuste::TIPO_BONIFICACION,
-                'monto' => (float) ($data['monto'][$id] ?? 0),
+                'tipo' => $tipo,
+                'monto' => $monto,
                 'no_pagado' => $request->input('pagado.'.$id) === 'no',
-                'detalle' => trim((string) ($data['detalle'][$id] ?? '')),
+                'detalle' => $detalle,
+                'salario_nuevo' => $salarioNuevo,
+                'salario_viejo' => $salarioViejo !== null ? (float) $salarioViejo : null,
+                'inasistencias_devolver' => $diasDevolver,
             ];
         }
 
@@ -119,7 +157,7 @@ class PeriodoAjusteController extends Controller
 
         return redirect()
             ->route('nomina.periodos.ajustes.show', [$periodo, $ajuste])
-            ->with('status', 'Ajuste guardado. Los bonos marcados como «No se le pagó» salen en el TXT por empresa.');
+            ->with('status', 'Ajuste guardado. Si hubo ajuste de salario, también se actualizó la ficha del trabajador. Los créditos «No se le pagó» salen en el TXT por empresa.');
     }
 
     public function show(NominaPeriodo $periodo, NominaPeriodoAjuste $ajuste): View
@@ -146,7 +184,7 @@ class PeriodoAjusteController extends Controller
 
         return redirect()
             ->route('nomina.periodos.ajustes.index', $periodo)
-            ->with('status', 'Ajuste eliminado. Los bonos/deducciones asociados quedaron anulados.');
+            ->with('status', 'Ajuste eliminado. Los movimientos asociados quedaron anulados.');
     }
 
     public function banco(NominaPeriodo $periodo, NominaPeriodoAjuste $ajuste, NominaEmpresa $empresa): StreamedResponse
@@ -173,7 +211,7 @@ class PeriodoAjusteController extends Controller
                 'cedula' => $l->empleado?->cedula() ?? '',
                 'nombre' => $l->empleado?->nombre() ?? '—',
                 'empresa' => $l->empleado?->empresa?->codigo ?? 'Sin empresa',
-                'tipo' => $l->esBono() ? 'Bono' : 'Deducción',
+                'tipo' => $l->etiquetaTipo(),
                 'situacion' => $l->no_pagado ? 'No se le pagó' : 'Ya se le pagó',
                 'monto' => (float) $l->monto,
                 'a_pagar' => (float) $l->a_pagar,
@@ -219,9 +257,17 @@ class PeriodoAjusteController extends Controller
             'periodo' => $periodo,
             'valores' => $valores,
             'registros' => $this->ajustes->registros($periodo),
+            'inasistencias' => $this->ajustes->resumenInasistencias($periodo),
             'vistaPrevia' => $vistaPrevia,
             'periodoPagado' => in_array($periodo->estado, [NominaPeriodo::PAGADO, NominaPeriodo::CERRADO], true),
         ]);
+    }
+
+    private function fmtDias(float $dias): string
+    {
+        $txt = rtrim(rtrim(number_format($dias, 2, '.', ''), '0'), '.');
+
+        return $txt.' día'.($dias == 1.0 ? '' : 's');
     }
 
     private function exigirCalculado(NominaPeriodo $periodo): ?RedirectResponse
@@ -229,7 +275,7 @@ class PeriodoAjusteController extends Controller
         if ($periodo->estado === NominaPeriodo::ABIERTO) {
             return redirect()
                 ->route('nomina.periodos.show', $periodo)
-                ->withErrors(['estado' => 'Primero calcula la quincena para poder hacer ajustes con bonos o deducciones.']);
+                ->withErrors(['estado' => 'Primero calcula la quincena para poder hacer ajustes de salario, inasistencias, bonos o deducciones.']);
         }
 
         return null;

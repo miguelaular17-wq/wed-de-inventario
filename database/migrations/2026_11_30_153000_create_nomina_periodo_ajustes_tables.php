@@ -27,7 +27,7 @@ return new class extends Migration
                 $table->id();
                 $table->foreignId('ajuste_id')->constrained('nomina_periodo_ajustes')->cascadeOnDelete();
                 $table->foreignId('empleado_id')->constrained('nomina_empleados')->cascadeOnDelete();
-                $table->string('tipo', 20); // BONIFICACION | DEDUCCION
+                $table->string('tipo', 20); // SALARIO | INASISTENCIA | BONIFICACION | DEDUCCION
                 $table->decimal('monto', 14, 2)->default(0);
                 $table->boolean('no_pagado')->default(true);
                 $table->decimal('total_nomina', 14, 2)->default(0)->comment('total_pagar del recibo al momento del ajuste');
