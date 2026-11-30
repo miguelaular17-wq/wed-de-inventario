@@ -61,6 +61,8 @@ return [
         'sincronizadores' => 'Control de sincronizadores (ver estado y enviar sincronizaciones)',
         'ventas_mayor' => 'Ventas al mayor (stock de todas las sedes, facturar del stock de JRZ; el cargo Mayor también puede ocultar productos del catálogo)',
         'ventas_mayor.catalogo' => 'Ventas al mayor: editar el catálogo (presentación, precio y costo) — regente / gerente',
+        'insumos' => 'Insumos: crear y ver listas de productos necesarios (todos los usuarios)',
+        'insumos.despachar' => 'Insumos: validar, marcar enviado/no enviado e imprimir nota de traslado (Ventas JRZ / Ale)',
     ],
 
     /*
@@ -68,7 +70,7 @@ return [
      * Las claves deben existir en "assignable".
      */
     'groups' => [
-        'Operaciones' => ['operacion', 'catalogo.existencias', 'catalogo.precios', 'catalogo.exportar_precios', 'productos.ocultar', 'vendedor.jrz', 'sede.cambiar', 'ventas_mayor', 'ventas_mayor.catalogo'],
+        'Operaciones' => ['operacion', 'catalogo.existencias', 'catalogo.precios', 'catalogo.exportar_precios', 'productos.ocultar', 'vendedor.jrz', 'sede.cambiar', 'ventas_mayor', 'ventas_mayor.catalogo', 'insumos', 'insumos.despachar'],
         'Compras y Marketing' => [
             'compras',
             'compras.distribucion',

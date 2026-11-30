@@ -441,6 +441,17 @@
         $nav[] = $link('Ocultar productos', route('admin.productos.index'), request()->routeIs('admin.productos.*'));
     }
 
+    // Insumos: disponible para todos los usuarios autenticados.
+    $insumosItems = [
+        $link('Mis pedidos', route('insumos.index'), request()->routeIs('insumos.index', 'insumos.show', 'insumos.create', 'insumos.edit')),
+        $link('Nueva lista', route('insumos.create'), request()->routeIs('insumos.create')),
+    ];
+    if ($u->canAccess('insumos.despachar')) {
+        $insumosItems[] = $link('Despachar (JRZ)', route('insumos.despacho'), request()->routeIs('insumos.despacho'));
+        $insumosItems[] = $link('Catálogo insumos', route('insumos.catalogo'), request()->routeIs('insumos.catalogo*'));
+    }
+    $nav[] = $agrupar('Insumos', $insumosItems);
+
     $nav = app(\App\Services\AccesosService::class)->filtrarMenu($u, $nav);
 
     $roleLabel = \App\Models\User::etiquetaRol($u->role);

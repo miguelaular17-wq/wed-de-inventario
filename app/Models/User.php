@@ -617,6 +617,22 @@ class User extends Authenticatable
             return true;
         }
 
+        // Insumos: todos los usuarios autenticados pueden pedir; despacho = JRZ / permiso explícito.
+        if ($permission === 'insumos') {
+            return true;
+        }
+        if ($permission === 'insumos.despachar') {
+            if (in_array('insumos.despachar', $owned, true)) {
+                return true;
+            }
+            if (strtoupper(trim((string) $this->sede)) === 'JRZ') {
+                return true;
+            }
+            if (in_array('vendedor.jrz', $owned, true)) {
+                return true;
+            }
+        }
+
         return in_array($permission, $owned, true);
     }
 

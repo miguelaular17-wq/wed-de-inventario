@@ -498,6 +498,33 @@ class CuadreCajaTest extends TestCase
             ->assertDontSee('DESCUENTO DIVISAS');
     }
 
+    public function test_nomina_no_sale_en_el_arqueo_ni_suma_al_cuadre(): void
+    {
+        $caja = CuadreCaja::create([
+            'sede' => 'DORAL', 'fecha_cierre' => '2026-11-26', 'codigo_caja' => 'CJA03', 'descripcion_caja' => 'CAJA 03',
+            'usuario' => '999', 'usuario_nombre' => 'CAJERA', 'factor_cambio' => 40,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $caja->id, 'codigo_metodo' => '02', 'forma_pago' => 'EFECTIVO $',
+            'en_dolares' => true, 'ingresos' => 100, 'ingresos_usd' => 100,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $caja->id, 'codigo_metodo' => '03', 'forma_pago' => 'NOMINA',
+            'en_dolares' => true, 'ingresos' => 31.50, 'ingresos_usd' => 31.50,
+        ]);
+
+        $svc = app(CuadreCajaService::class);
+        $lineas = collect($svc->lineas($caja->load(['pagos', 'conteos', 'lotes'])));
+        $this->assertFalse($lineas->contains(fn ($l) => strtoupper((string) ($l['codigo_metodo'] ?? '')) === '03'));
+        $this->assertFalse($lineas->contains(fn ($l) => str_contains(mb_strtoupper((string) $l['forma_pago']), 'NOMINA')));
+        $this->assertSame(100.0, $svc->resumen($caja->fresh()->load(['pagos', 'conteos', 'lotes']))['ingresos_usd']);
+
+        $this->actingAs($this->usuario('tesoreria'))
+            ->get(route('cuadre_caja.show', $caja))
+            ->assertOk()
+            ->assertDontSee('NOMINA');
+    }
+
     public function test_nota_de_credito_no_suma_y_el_efectivo_devuelto_compensa_la_diferencia(): void
     {
         if (! Schema::hasColumn('ventas_documentos', 'usuario')) {

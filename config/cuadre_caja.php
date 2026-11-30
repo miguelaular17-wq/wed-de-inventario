@@ -64,10 +64,10 @@ return [
     'metodo_devolucion_efectivo' => 'NDC1',
 
     /*
-     * Formas que Suite manda en el cierre pero no son dinero a cuadrar (p. ej. descuento promocional).
+     * Formas que Suite manda en el cierre pero no son dinero a cuadrar (p. ej. descuento promocional, nómina).
      * Se comparan contra el nombre (contiene) o el código de método (igual). No salen en el arqueo ni en el dashboard.
      */
-    'formas_ocultas' => ['DESCUENTO DIVISAS'],
+    'formas_ocultas' => ['DESCUENTO DIVISAS', 'NOMINA', '03'],
 
     /*
      * Solo el dashboard de Tesorería: se ocultan y se renombran al mostrar (el arqueo sigue con los nombres de Suite).

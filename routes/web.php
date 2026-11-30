@@ -38,6 +38,7 @@ use App\Http\Controllers\Nomina\CargoController;
 use App\Http\Controllers\Nomina\ComisionAjusteController;
 use App\Http\Controllers\Nomina\ComisionController;
 use App\Http\Controllers\Nomina\ComisionDiferencialController;
+use App\Http\Controllers\Nomina\PeriodoAjusteController;
 use App\Http\Controllers\Nomina\PeriodoDiferencialTasaController;
 use App\Http\Controllers\Nomina\ComisionMarcaController;
 use App\Http\Controllers\Nomina\ConfiguracionController;
@@ -492,6 +493,25 @@ Route::middleware(['auth'])->prefix('mensajeria')->name('mensajeria.')->group(fu
     Route::post('/', [\App\Http\Controllers\MensajeriaController::class, 'enviar'])->name('enviar');
 });
 
+// Insumos: todos los usuarios crean listas; Ventas JRZ / Ale despachan (insumos.despachar).
+Route::middleware(['auth'])->prefix('insumos')->name('insumos.')->group(function () {
+    Route::get('/', [\App\Http\Controllers\InsumoPedidoController::class, 'index'])->name('index');
+    Route::get('/crear', [\App\Http\Controllers\InsumoPedidoController::class, 'create'])->name('create');
+    Route::post('/', [\App\Http\Controllers\InsumoPedidoController::class, 'store'])->name('store');
+    Route::get('/despacho', [\App\Http\Controllers\InsumoPedidoController::class, 'despacho'])->name('despacho');
+    Route::get('/catalogo', [\App\Http\Controllers\InsumoPedidoController::class, 'catalogo'])->name('catalogo');
+    Route::post('/catalogo', [\App\Http\Controllers\InsumoPedidoController::class, 'catalogoStore'])->name('catalogo.store');
+    Route::post('/catalogo/{producto}/toggle', [\App\Http\Controllers\InsumoPedidoController::class, 'catalogoToggle'])->whereNumber('producto')->name('catalogo.toggle');
+    Route::get('/{pedido}', [\App\Http\Controllers\InsumoPedidoController::class, 'show'])->whereNumber('pedido')->name('show');
+    Route::get('/{pedido}/editar', [\App\Http\Controllers\InsumoPedidoController::class, 'edit'])->whereNumber('pedido')->name('edit');
+    Route::post('/{pedido}', [\App\Http\Controllers\InsumoPedidoController::class, 'update'])->whereNumber('pedido')->name('update');
+    Route::post('/{pedido}/enviar', [\App\Http\Controllers\InsumoPedidoController::class, 'enviar'])->whereNumber('pedido')->name('enviar');
+    Route::post('/{pedido}/anular', [\App\Http\Controllers\InsumoPedidoController::class, 'anular'])->whereNumber('pedido')->name('anular');
+    Route::post('/{pedido}/items/{item}/marcar', [\App\Http\Controllers\InsumoPedidoController::class, 'marcarItem'])->whereNumber(['pedido', 'item'])->name('marcar');
+    Route::post('/{pedido}/completar', [\App\Http\Controllers\InsumoPedidoController::class, 'completar'])->whereNumber('pedido')->name('completar');
+    Route::get('/{pedido}/nota', [\App\Http\Controllers\InsumoPedidoController::class, 'nota'])->whereNumber('pedido')->name('nota');
+});
+
 $permisosIncentivo = array_merge(['incentivos'], array_values(array_filter(array_column(config('incentivos.modulos', []), 'permiso'))));
 Route::middleware(['auth', 'permission:'.implode(',', $permisosIncentivo)])->prefix('incentivos')->name('incentivos.')->group(function () {
     Route::get('/{modulo}/cruce/buscar', [\App\Http\Controllers\IncentivoController::class, 'buscarCruce'])
@@ -538,6 +558,14 @@ Route::middleware(['auth', 'permission:nomina,nomina.periodos'])->prefix('nomina
     Route::delete('/periodos/{periodo}/diferenciales-tasa/{diferencial}', [PeriodoDiferencialTasaController::class, 'destroy'])->name('periodos.diferenciales_tasa.destroy');
     Route::get('/periodos/{periodo}/diferenciales-tasa/{diferencial}/reporte', [PeriodoDiferencialTasaController::class, 'reporte'])->name('periodos.diferenciales_tasa.reporte');
     Route::get('/periodos/{periodo}/diferenciales-tasa/{diferencial}/banco/{empresa}', [PeriodoDiferencialTasaController::class, 'banco'])->name('periodos.diferenciales_tasa.banco');
+
+    Route::get('/periodos/{periodo}/ajustes-pago', [PeriodoAjusteController::class, 'index'])->name('periodos.ajustes.index');
+    Route::get('/periodos/{periodo}/ajustes-pago/nuevo', [PeriodoAjusteController::class, 'create'])->name('periodos.ajustes.create');
+    Route::post('/periodos/{periodo}/ajustes-pago', [PeriodoAjusteController::class, 'store'])->name('periodos.ajustes.store');
+    Route::get('/periodos/{periodo}/ajustes-pago/{ajuste}', [PeriodoAjusteController::class, 'show'])->whereNumber('ajuste')->name('periodos.ajustes.show');
+    Route::delete('/periodos/{periodo}/ajustes-pago/{ajuste}', [PeriodoAjusteController::class, 'destroy'])->whereNumber('ajuste')->name('periodos.ajustes.destroy');
+    Route::get('/periodos/{periodo}/ajustes-pago/{ajuste}/reporte', [PeriodoAjusteController::class, 'reporte'])->whereNumber('ajuste')->name('periodos.ajustes.reporte');
+    Route::get('/periodos/{periodo}/ajustes-pago/{ajuste}/banco/{empresa}', [PeriodoAjusteController::class, 'banco'])->whereNumber('ajuste')->name('periodos.ajustes.banco');
 });
 
 Route::middleware(['auth', 'permission:nomina,nomina.comisiones'])->prefix('nomina')->name('nomina.')->group(function () {
