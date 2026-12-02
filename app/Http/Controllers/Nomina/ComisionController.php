@@ -461,67 +461,14 @@ class ComisionController extends Controller
 
     public function opcionesDeduccion(NominaPeriodo $periodo, NominaEmpleado $empleado): JsonResponse
     {
-        $ajustes = $this->ajustesPeriodo($periodo);
-
-        // Faltantes disponibles: los de esta quincena + cualquier pendiente aún sin aplicar
-        // (aunque la fecha del faltante sea de otra quincena; si no, el modal decía «no hay»).
-        $faltantes = NominaComisionDescuento::query()
-            ->where('empleado_id', $empleado->id)
-            ->where('tipo', 'FALTANTE')
-            ->where('estado', '!=', 'CANCELADO')
-            ->where(function ($q) use ($periodo) {
-                $q->where('periodo_id', $periodo->id)
-                    ->orWhere(function ($pendiente) {
-                        $pendiente->where('estado', 'PENDIENTE')
-                            ->whereNull('periodo_id');
-                    });
-            })
-            ->orderByDesc('fecha')
-            ->orderByDesc('id')
-            ->get()
-            ->map(fn ($f) => [
-                'id' => (int) $f->id,
-                'monto' => round((float) $f->monto, 2),
-                'motivo' => (string) ($f->motivo ?: 'Faltante de caja'),
-                'estado' => (string) $f->estado,
-                'aplicado' => (int) ($f->periodo_id ?: 0) === (int) $periodo->id,
-            ])
-            ->values();
-
-        $prestamos = $ajustes['prestamos']
-            ->where('empleado_id', (int) $empleado->id)
-            ->map(fn ($p) => [
-                'id' => (int) $p->id,
-                'monto' => round((float) $p->monto, 2),
-                'motivo' => (string) ($p->etiqueta ?: ($p->prestamo->motivo ?? 'Préstamo')),
-                'estado' => (string) $p->estado,
-                'aplicado' => (int) ($p->nomina_periodo_id ?: 0) === (int) $periodo->id,
-            ])
-            ->values();
-
-        // Planes de comisión pendientes de otras etiquetas de quincena también deben poder elegirse.
-        if (Schema::hasTable('nomina_prestamo_planes')) {
-            $extraPlanes = NominaPrestamoPlan::query()
-                ->with('prestamo')
+        $saldoFaltante = $this->faltantes->saldoCuenta($empleado);
+        $saldoPrestamo = 0.0;
+        if (Schema::hasTable('nomina_prestamos')) {
+            $saldoPrestamo = round((float) \App\Models\Nomina\NominaPrestamo::query()
                 ->where('empleado_id', $empleado->id)
-                ->where('destino', NominaPrestamoPlan::DESTINO_COMISION)
-                ->where('estado', NominaPrestamoPlan::PENDIENTE)
-                ->whereNull('nomina_periodo_id')
-                ->orderByDesc('id')
-                ->get();
-            $ya = $prestamos->pluck('id')->all();
-            foreach ($extraPlanes as $p) {
-                if (in_array((int) $p->id, $ya, true)) {
-                    continue;
-                }
-                $prestamos->push([
-                    'id' => (int) $p->id,
-                    'monto' => round((float) $p->monto, 2),
-                    'motivo' => (string) ($p->etiqueta ?: ($p->prestamo->motivo ?? 'Préstamo')),
-                    'estado' => (string) $p->estado,
-                    'aplicado' => false,
-                ]);
-            }
+                ->whereIn('estado', ['PENDIENTE', 'ACTIVO'])
+                ->where('saldo_pendiente', '>', 0)
+                ->sum('saldo_pendiente'), 2);
         }
 
         $liq = NominaLiquidacionComision::query()
@@ -531,8 +478,8 @@ class ComisionController extends Controller
 
         return response()->json([
             'ok' => true,
-            'faltantes' => $faltantes,
-            'prestamos' => $prestamos->values(),
+            'saldo_faltante' => $saldoFaltante,
+            'saldo_prestamo' => $saldoPrestamo,
             'lineas' => $liq ? $liq->lineasDescuento() : [],
             'monto' => $liq ? round((float) $liq->descuentos + (float) $liq->prestamos, 2) : 0,
         ]);
@@ -607,32 +554,40 @@ class ComisionController extends Controller
                     'deduccion'
                 );
             } elseif ($data['tipo'] === 'faltante') {
-                $item = NominaComisionDescuento::query()
-                    ->where('empleado_id', $empleado->id)
-                    ->where('tipo', 'FALTANTE')
-                    ->where('estado', '!=', 'CANCELADO')
-                    ->findOrFail((int) ($data['id'] ?? 0));
-                if (Schema::hasColumn('nomina_comision_descuentos', 'decision')) {
-                    $item->decision = NominaComisionDescuento::DECISION_DESCONTAR;
+                $monto = round((float) ($data['monto'] ?? 0), 2);
+                if ($monto < 0.01) {
+                    throw ValidationException::withMessages(['monto' => 'Indica cuánto vas a descontar del faltante.']);
                 }
-                if (Schema::hasColumn('nomina_comision_descuentos', 'destino')) {
-                    $item->destino = NominaComisionDescuento::DESTINO_COMISION;
-                }
-                $item->estado = 'PENDIENTE';
-                $item->periodo_id = null;
-                $item->save();
+                $this->faltantes->descontarDeCuenta(
+                    $empleado,
+                    $monto,
+                    auth()->id(),
+                    'Descuento comisión '.$periodo->etiqueta,
+                    $periodo->fecha_fin->toDateString(),
+                    NominaComisionDescuento::DESTINO_COMISION
+                );
             } else {
-                $plan = NominaPrestamoPlan::query()
-                    ->where('empleado_id', $empleado->id)
-                    ->where('destino', NominaPrestamoPlan::DESTINO_COMISION)
-                    ->where('estado', '!=', NominaPrestamoPlan::CANCELADO)
-                    ->findOrFail((int) ($data['id'] ?? 0));
-                $plan->estado = NominaPrestamoPlan::PENDIENTE;
-                $plan->quincena_inicio = $periodo->fecha_inicio->toDateString();
-                $plan->quincena_fin = $periodo->fecha_fin->toDateString();
-                $plan->etiqueta = $periodo->etiqueta;
-                $plan->nomina_periodo_id = null;
-                $plan->save();
+                $monto = round((float) ($data['monto'] ?? 0), 2);
+                if ($monto < 0.01) {
+                    throw ValidationException::withMessages(['monto' => 'Indica cuánto vas a descontar del préstamo.']);
+                }
+                $quincena = [
+                    'inicio' => $periodo->fecha_inicio->copy()->startOfDay(),
+                    'fin' => $periodo->fecha_fin->copy()->startOfDay(),
+                    'etiqueta' => (string) $periodo->etiqueta,
+                ];
+                $n = $this->planes->programarLibreEmpleado(
+                    $empleado,
+                    $monto,
+                    NominaPrestamoPlan::DESTINO_COMISION,
+                    $quincena,
+                    auth()->id()
+                );
+                if ($n < 1) {
+                    throw ValidationException::withMessages([
+                        'monto' => 'No se pudo programar el descuento del préstamo (sin saldo o ya aplicado en esta quincena).',
+                    ]);
+                }
             }
         } catch (ValidationException $e) {
             return response()->json([

@@ -85,11 +85,11 @@
                 </div>
                 <div class="com-desc-panel" data-panel>
                     <label>Tipo de ajuste</label>
-                    <p class="hint" style="margin:0 0 8px;">Elige el tipo: descuento (monto aquí), o faltante / préstamo ya cargados en su apartado.</p>
+                    <p class="hint" style="margin:0 0 8px;">Descuento libre, o cobra del saldo de faltante / préstamo indicando cuánto descontar.</p>
                     <select data-tipo>
                         <option value="descuento">Descuento (escribe el monto)</option>
-                        <option value="faltante">Faltante de caja (desde Ajustes → Faltantes)</option>
-                        <option value="prestamo">Préstamo (desde Ajustes → Préstamos)</option>
+                        <option value="faltante">Faltante de caja</option>
+                        <option value="prestamo">Préstamo</option>
                     </select>
                     <div data-box-descuento>
                         <label>Monto del descuento</label>
@@ -98,14 +98,14 @@
                         <input type="text" data-motivo-desc maxlength="500" placeholder="Motivo del descuento">
                     </div>
                     <div data-box-faltante hidden>
-                        <label>Faltante con monto ya cargado</label>
-                        <select data-faltante></select>
-                        <p class="hint">No se escribe el monto aquí: debe existir en Ajustes → Faltantes.</p>
+                        <p class="hint" data-saldo-faltante style="margin:0 0 8px;font-weight:700;color:#0f172a;">Saldo faltante: $0.00</p>
+                        <label>¿Cuánto vas a descontar?</label>
+                        <input type="number" step="0.01" min="0.01" data-monto-faltante placeholder="Ej. 15.00">
                     </div>
                     <div data-box-prestamo hidden>
-                        <label>Préstamo / cuota con monto ya cargado</label>
-                        <select data-prestamo></select>
-                        <p class="hint">No se escribe el monto aquí: debe existir en Ajustes → Préstamos.</p>
+                        <p class="hint" data-saldo-prestamo style="margin:0 0 8px;font-weight:700;color:#0f172a;">Saldo préstamo: $0.00</p>
+                        <label>¿Cuánto vas a descontar?</label>
+                        <input type="number" step="0.01" min="0.01" data-monto-prestamo placeholder="Ej. 38.00">
                     </div>
                     <div class="acciones">
                         <button type="button" class="btn primary" data-aplicar>Aplicar</button>
@@ -121,8 +121,12 @@
         const boxDesc = wrap.querySelector('[data-box-descuento]');
         const boxFal = wrap.querySelector('[data-box-faltante]');
         const boxPre = wrap.querySelector('[data-box-prestamo]');
-        const selFal = wrap.querySelector('[data-faltante]');
-        const selPre = wrap.querySelector('[data-prestamo]');
+        const saldoFalEl = wrap.querySelector('[data-saldo-faltante]');
+        const saldoPreEl = wrap.querySelector('[data-saldo-prestamo]');
+        const montoFal = wrap.querySelector('[data-monto-faltante]');
+        const montoPre = wrap.querySelector('[data-monto-prestamo]');
+        let saldoFaltante = 0;
+        let saldoPrestamo = 0;
         let celdaActiva = null;
 
         function fmt(n) {
@@ -239,18 +243,28 @@
             })
                 .then(function (r) { return r.json(); })
                 .then(function (data) {
-                    const fals = data.faltantes || [];
-                    const prest = data.prestamos || [];
-                    selFal.innerHTML = fals.length
-                        ? fals.map(function (f) {
-                            return '<option value="' + f.id + '">$' + Number(f.monto).toFixed(2) + ' · ' + (f.motivo || 'Faltante') + (f.aplicado ? ' (en quincena)' : '') + '</option>';
-                        }).join('')
-                        : '<option value="">No hay faltantes pendientes por aplicar</option>';
-                    selPre.innerHTML = prest.length
-                        ? prest.map(function (p) {
-                            return '<option value="' + p.id + '">$' + Number(p.monto).toFixed(2) + ' · ' + (p.motivo || 'Préstamo') + (p.aplicado ? ' (en quincena)' : '') + '</option>';
-                        }).join('')
-                        : '<option value="">No hay préstamos pendientes por aplicar</option>';
+                    saldoFaltante = Number(data.saldo_faltante || 0);
+                    saldoPrestamo = Number(data.saldo_prestamo || 0);
+                    if (saldoFalEl) {
+                        saldoFalEl.textContent = saldoFaltante > 0.009
+                            ? 'Saldo faltante: ' + fmt(saldoFaltante)
+                            : 'Sin saldo de faltante pendiente.';
+                    }
+                    if (saldoPreEl) {
+                        saldoPreEl.textContent = saldoPrestamo > 0.009
+                            ? 'Saldo préstamo: ' + fmt(saldoPrestamo)
+                            : 'Sin saldo de préstamo pendiente.';
+                    }
+                    if (montoFal) {
+                        montoFal.value = '';
+                        montoFal.max = saldoFaltante > 0 ? saldoFaltante.toFixed(2) : '';
+                        montoFal.disabled = saldoFaltante < 0.01;
+                    }
+                    if (montoPre) {
+                        montoPre.value = '';
+                        montoPre.max = saldoPrestamo > 0 ? saldoPrestamo.toFixed(2) : '';
+                        montoPre.disabled = saldoPrestamo < 0.01;
+                    }
                     if (data.lineas) pintarLineas(data.lineas);
                 })
                 .catch(function () {});
@@ -285,11 +299,17 @@
                 payload.monto = wrap.querySelector('[data-monto-desc]').value;
                 payload.motivo = wrap.querySelector('[data-motivo-desc]').value;
             } else if (tipo === 'faltante') {
-                payload.id = selFal.value;
-                if (!payload.id) { alert('No hay faltante con monto. Cárgalo en Ajustes → Faltantes.'); return; }
+                if (saldoFaltante < 0.01) { alert('No hay saldo de faltante pendiente.'); return; }
+                payload.monto = montoFal ? montoFal.value : '';
+                const m = Number(payload.monto || 0);
+                if (m < 0.01) { alert('Indica cuánto vas a descontar del faltante.'); return; }
+                if (m - saldoFaltante > 0.009) { alert('No puede ser mayor al saldo (' + fmt(saldoFaltante) + ').'); return; }
             } else {
-                payload.id = selPre.value;
-                if (!payload.id) { alert('No hay préstamo con monto. Cárgalo en Ajustes → Préstamos.'); return; }
+                if (saldoPrestamo < 0.01) { alert('No hay saldo de préstamo pendiente.'); return; }
+                payload.monto = montoPre ? montoPre.value : '';
+                const m = Number(payload.monto || 0);
+                if (m < 0.01) { alert('Indica cuánto vas a descontar del préstamo.'); return; }
+                if (m - saldoPrestamo > 0.009) { alert('No puede ser mayor al saldo (' + fmt(saldoPrestamo) + ').'); return; }
             }
             const btn = wrap.querySelector('[data-aplicar]');
             btn.disabled = true;
