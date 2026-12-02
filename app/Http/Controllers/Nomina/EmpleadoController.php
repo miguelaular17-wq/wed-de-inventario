@@ -131,6 +131,7 @@ class EmpleadoController extends Controller
             'Sede o área',
             'Cargo',
             'Estado',
+            'Fecha de ingreso',
             'Salario mensual',
         ]];
 
@@ -141,6 +142,7 @@ class EmpleadoController extends Controller
                 $empleado->nombreSede(),
                 $empleado->nombreCargo(),
                 $empleado->estado === 'ACTIVO' ? 'Activo' : ($empleado->estado === 'INACTIVO' ? 'Inactivo' : (string) $empleado->estado),
+                $empleado->fecha_ingreso?->format('d/m/Y') ?: '',
                 round((float) $empleado->salario_base, 2),
             ];
         }
