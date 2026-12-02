@@ -2787,7 +2787,10 @@ class FinanzasController extends Controller
                 } catch (\Throwable $e) {
                     \Log::error('uploadConciliacion PDF Bancaribe: '.$e->getMessage());
 
-                    return redirect()->back()->with('error', 'No se pudo leer el PDF de Bancaribe.');
+                    return redirect()->back()->with('error', 'No se pudo leer el PDF de Bancaribe. Prueba descargar de nuevo el estado o subirlo como Excel/CSV.');
+                }
+                if ($movimientos === []) {
+                    return redirect()->back()->with('error', 'El PDF de Bancaribe se abrió, pero no se detectó ningún movimiento. Revisa que sea el estado de cuenta o la impresión de Movimientos.');
                 }
                 foreach ($movimientos as $mov) {
                     $guardo = $this->guardarLineaExtracto([

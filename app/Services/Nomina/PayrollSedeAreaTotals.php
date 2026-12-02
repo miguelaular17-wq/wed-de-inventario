@@ -239,9 +239,7 @@ class PayrollSedeAreaTotals
             $rows = DB::table('ventas_detalle as vd')
                 ->whereBetween('vd.fecha', [$inicio, $fin])
                 ->when(Schema::hasColumn('ventas_detalle', 'anulado'), function ($q) {
-                    $q->where(function ($inner) {
-                        $inner->whereNull('vd.anulado')->orWhere('vd.anulado', false);
-                    });
+                    $q->whereRaw('(vd.anulado IS NULL OR vd.anulado = false)');
                 })
                 ->selectRaw('UPPER(TRIM(vd.sede)) as sede')
                 ->selectRaw("SUM(CASE WHEN UPPER(vd.tipo_documento)='DEV' THEN -ABS({$campo} * vd.cantidad) ELSE ABS({$campo} * vd.cantidad) END) as venta_neta")
@@ -287,9 +285,7 @@ class PayrollSedeAreaTotals
             ->whereBetween('fecha', [$inicio, $fin])
             ->whereRaw('UPPER(TRIM(vendedor)) IN ('.$placeholders.')', $clavesVendedor)
             ->when(Schema::hasColumn('ventas_detalle', 'anulado'), function ($q) {
-                $q->where(function ($inner) {
-                    $inner->whereNull('anulado')->orWhere('anulado', false);
-                });
+                $q->whereRaw('(anulado IS NULL OR anulado = false)');
             })
             ->selectRaw("SUM(CASE WHEN UPPER(tipo_documento)='DEV' THEN -ABS(cantidad * {$campo}) ELSE ABS(cantidad * {$campo}) END) as venta_neta")
             ->first();

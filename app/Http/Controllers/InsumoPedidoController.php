@@ -208,11 +208,19 @@ class InsumoPedidoController extends Controller
         }
 
         $pedido->load(['user', 'items', 'completadoPor']);
+        $logoFile = public_path('logo.png');
+        $logoPath = is_file($logoFile)
+            ? 'data:image/png;base64,'.base64_encode((string) file_get_contents($logoFile))
+            : null;
+
         $pdf = Pdf::loadView('insumos.nota_traslado', [
             'pedido' => $pedido,
             'enviados' => $pedido->items->where('estado_envio', InsumoPedidoItem::ENVIADO)->values(),
             'noEnviados' => $pedido->items->where('estado_envio', InsumoPedidoItem::NO_ENVIADO)->values(),
-        ])->setPaper('letter');
+            'logoPath' => $logoPath,
+        ])->setPaper('letter', 'portrait');
+        $pdf->setOption('isRemoteEnabled', false);
+        $pdf->setOption('dpi', 96);
 
         return $pdf->stream('nota_traslado_insumos_'.$pedido->id.'.pdf');
     }

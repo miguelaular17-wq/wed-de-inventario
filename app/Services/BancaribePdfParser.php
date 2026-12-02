@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use Smalot\PdfParser\Parser;
-
 /**
  * Extractos Bancaribe en PDF.
  *
@@ -15,6 +13,11 @@ use Smalot\PdfParser\Parser;
  */
 class BancaribePdfParser
 {
+    public function __construct(private ?PdfTextExtractor $extractor = null)
+    {
+        $this->extractor ??= new PdfTextExtractor;
+    }
+
     private const MESES = [
         'ENE' => 1, 'FEB' => 2, 'MAR' => 3, 'ABR' => 4, 'MAY' => 5, 'JUN' => 6,
         'JUL' => 7, 'AGO' => 8, 'SEP' => 9, 'OCT' => 10, 'NOV' => 11, 'DIC' => 12,
@@ -29,7 +32,10 @@ class BancaribePdfParser
      */
     public function parse(string $path): array
     {
-        $texto = (new Parser())->parseFile($path)->getText();
+        $texto = $this->extractor->texto($path);
+        if (trim($texto) === '') {
+            throw new \RuntimeException('No se pudo leer el texto del PDF de Bancaribe.');
+        }
 
         return $this->parseTexto($texto);
     }
@@ -68,7 +74,8 @@ class BancaribePdfParser
      */
     private function parseEstadoCuenta(string $texto): array
     {
-        $inicio = '/^(\d{2})-([A-Z]{3})-(\d{4})\s+(\S+)\s+'.self::MONTO.'\s+'.self::MONTO.'\s+'.self::MONTO.'(.*)$/u';
+        // A veces el PDF pega el saldo a la oficina: 6.543.869,77INTERNET
+        $inicio = '/^(\d{2})-([A-Z]{3})-(\d{4})\s+(\S+)\s+'.self::MONTO.'\s+'.self::MONTO.'\s+'.self::MONTO.'\s*(.*)$/u';
         $fechaLinea = '/^\d{2}-[A-Z]{3}-\d{4}\b/';
 
         $movimientos = [];
