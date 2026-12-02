@@ -192,7 +192,7 @@ class PrestamoController extends Controller
             );
             $mensaje = $n > 0
                 ? "Quedó programado el descuento por {$destino} para {$empleado->nombre()} en {$quincena['etiqueta']}."
-                : 'No se pudo programar el descuento (quizá ya estaba aplicado).';
+                : "No se pudo programar el descuento en {$quincena['etiqueta']}: ya hay uno aplicado en esa quincena o no quedó saldo libre.";
         }
 
         return redirect()
@@ -325,19 +325,15 @@ class PrestamoController extends Controller
             return $this->quincenas->quincenaDe($fecha);
         }
 
+        // Solo usa el período de nómina si cubre esa fecha. Si aún no existe
+        // (p. ej. ya estamos en la quincena siguiente), usa el calendario:
+        // si no, caía a la última CALCULADA y chocaba con planes ya APLICADOS.
         $periodo = NominaPeriodo::query()
             ->whereDate('fecha_inicio', '<=', $fecha)
             ->whereDate('fecha_fin', '>=', $fecha)
             ->where('estado', '!=', NominaPeriodo::CERRADO)
             ->orderByDesc('fecha_inicio')
             ->first();
-
-        if (! $periodo) {
-            $periodo = NominaPeriodo::query()
-                ->whereIn('estado', [NominaPeriodo::CALCULADO, NominaPeriodo::APROBADO])
-                ->orderByDesc('fecha_inicio')
-                ->first();
-        }
 
         if ($periodo) {
             return [

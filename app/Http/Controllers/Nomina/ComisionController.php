@@ -462,8 +462,23 @@ class ComisionController extends Controller
     public function opcionesDeduccion(NominaPeriodo $periodo, NominaEmpleado $empleado): JsonResponse
     {
         $ajustes = $this->ajustesPeriodo($periodo);
-        $faltantes = $ajustes['faltantes']
-            ->where('empleado_id', (int) $empleado->id)
+
+        // Faltantes disponibles: los de esta quincena + cualquier pendiente aún sin aplicar
+        // (aunque la fecha del faltante sea de otra quincena; si no, el modal decía «no hay»).
+        $faltantes = NominaComisionDescuento::query()
+            ->where('empleado_id', $empleado->id)
+            ->where('tipo', 'FALTANTE')
+            ->where('estado', '!=', 'CANCELADO')
+            ->where(function ($q) use ($periodo) {
+                $q->where('periodo_id', $periodo->id)
+                    ->orWhere(function ($pendiente) {
+                        $pendiente->where('estado', 'PENDIENTE')
+                            ->whereNull('periodo_id');
+                    });
+            })
+            ->orderByDesc('fecha')
+            ->orderByDesc('id')
+            ->get()
             ->map(fn ($f) => [
                 'id' => (int) $f->id,
                 'monto' => round((float) $f->monto, 2),
@@ -472,6 +487,7 @@ class ComisionController extends Controller
                 'aplicado' => (int) ($f->periodo_id ?: 0) === (int) $periodo->id,
             ])
             ->values();
+
         $prestamos = $ajustes['prestamos']
             ->where('empleado_id', (int) $empleado->id)
             ->map(fn ($p) => [
@@ -483,6 +499,31 @@ class ComisionController extends Controller
             ])
             ->values();
 
+        // Planes de comisión pendientes de otras etiquetas de quincena también deben poder elegirse.
+        if (Schema::hasTable('nomina_prestamo_planes')) {
+            $extraPlanes = NominaPrestamoPlan::query()
+                ->with('prestamo')
+                ->where('empleado_id', $empleado->id)
+                ->where('destino', NominaPrestamoPlan::DESTINO_COMISION)
+                ->where('estado', NominaPrestamoPlan::PENDIENTE)
+                ->whereNull('nomina_periodo_id')
+                ->orderByDesc('id')
+                ->get();
+            $ya = $prestamos->pluck('id')->all();
+            foreach ($extraPlanes as $p) {
+                if (in_array((int) $p->id, $ya, true)) {
+                    continue;
+                }
+                $prestamos->push([
+                    'id' => (int) $p->id,
+                    'monto' => round((float) $p->monto, 2),
+                    'motivo' => (string) ($p->etiqueta ?: ($p->prestamo->motivo ?? 'Préstamo')),
+                    'estado' => (string) $p->estado,
+                    'aplicado' => false,
+                ]);
+            }
+        }
+
         $liq = NominaLiquidacionComision::query()
             ->where('periodo_id', $periodo->id)
             ->where('empleado_id', $empleado->id)
@@ -491,7 +532,7 @@ class ComisionController extends Controller
         return response()->json([
             'ok' => true,
             'faltantes' => $faltantes,
-            'prestamos' => $prestamos,
+            'prestamos' => $prestamos->values(),
             'lineas' => $liq ? $liq->lineasDescuento() : [],
             'monto' => $liq ? round((float) $liq->descuentos + (float) $liq->prestamos, 2) : 0,
         ]);
@@ -1367,9 +1408,15 @@ class ComisionController extends Controller
                 ->where(function ($query) use ($periodo) {
                     $query->where('periodo_id', $periodo->id)
                         ->orWhere(function ($pendiente) use ($periodo) {
+                            // Pendientes de esta quincena por fecha…
                             $pendiente->where('estado', 'PENDIENTE')
                                 ->whereDate('fecha', '>=', $periodo->fecha_inicio->toDateString())
                                 ->whereDate('fecha', '<=', $periodo->fecha_fin->toDateString());
+                        })
+                        ->orWhere(function ($pendienteSinPeriodo) {
+                            // …o cualquier faltante/descuento aún sin aplicar (fecha de otra quincena).
+                            $pendienteSinPeriodo->where('estado', 'PENDIENTE')
+                                ->whereNull('periodo_id');
                         });
                 })
                 ->orderBy('id')

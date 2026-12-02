@@ -245,12 +245,12 @@
                         ? fals.map(function (f) {
                             return '<option value="' + f.id + '">$' + Number(f.monto).toFixed(2) + ' · ' + (f.motivo || 'Faltante') + (f.aplicado ? ' (en quincena)' : '') + '</option>';
                         }).join('')
-                        : '<option value="">No hay faltantes con monto en Ajustes</option>';
+                        : '<option value="">No hay faltantes pendientes por aplicar</option>';
                     selPre.innerHTML = prest.length
                         ? prest.map(function (p) {
                             return '<option value="' + p.id + '">$' + Number(p.monto).toFixed(2) + ' · ' + (p.motivo || 'Préstamo') + (p.aplicado ? ' (en quincena)' : '') + '</option>';
                         }).join('')
-                        : '<option value="">No hay préstamos con monto en Ajustes</option>';
+                        : '<option value="">No hay préstamos pendientes por aplicar</option>';
                     if (data.lineas) pintarLineas(data.lineas);
                 })
                 .catch(function () {});

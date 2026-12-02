@@ -416,6 +416,7 @@ class LoanDiscountPlanService
                 $existente = NominaPrestamoPlan::query()
                     ->where('prestamo_id', $prestamo->id)
                     ->whereDate('quincena_inicio', $quincena['inicio']->toDateString())
+                    ->where('destino', $destino)
                     ->whereNull('cuota_id')
                     ->first();
 
