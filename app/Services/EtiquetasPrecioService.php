@@ -77,7 +77,7 @@ class EtiquetasPrecioService
 
     /** Logos en public/img/marcas/{clave}.png */
     public const LOGOS_MARCA = [
-        'acer', 'apple', 'asus', 'dell', 'hp', 'lenovo', 'victus',
+        'acer', 'apple', 'asus', 'dell', 'hp', 'lenovo', 'msi', 'victus',
         'samsung', 'xiaomi', 'poco', 'tecno', 'infinix', 'honor', 'blu', 'cubot', 'cubitt', 'gateway', 'chromeos',
     ];
 

@@ -769,7 +769,7 @@ sup.etq-dec { font-size: .5em; vertical-align: top; position: relative; top: .12
                     <div class="etq-pc-pie">Precios en REF<br><span style="font-weight:500;">${FECHA}</span></div>
                 </div>
                 <div class="etq-pc-der">
-                    ${lk ? `<img src="${LOGOS[lk]}" alt="${esc(marca)}" style="height:${['dell', 'apple', 'victus', 'hp', 'xiaomi', 'poco'].includes(lk) ? 30 : 24}px; max-width:120px; object-fit:contain; align-self:center;">` : `<div class="etq-pc-marca" style="text-align:center;">${esc(marca)}</div>`}
+                    ${lk ? `<img src="${LOGOS[lk]}" alt="${esc(marca)}" style="height:${['dell', 'apple', 'victus', 'hp', 'xiaomi', 'poco', 'msi'].includes(lk) ? 30 : 24}px; max-width:120px; object-fit:contain; align-self:center;">` : `<div class="etq-pc-marca" style="text-align:center;">${esc(marca)}</div>`}
                     <div class="etq-pc-cod">COD: ${esc(skuPrincipal(p.codigo))}</div>
                     <div class="etq-pc-grid">${specs || '<span style="font-size:10px; color:#94a3b8;">Completa la ficha técnica en la lista.</span>'}</div>
                     <div class="etq-pc-web">${esc(WEB)}</div>
