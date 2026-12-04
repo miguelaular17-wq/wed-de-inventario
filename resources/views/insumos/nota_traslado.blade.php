@@ -153,7 +153,7 @@
                     <td class="c">{{ $i + 1 }}</td>
                     <td>{{ $item->nombre }}</td>
                     <td class="r">{{ rtrim(rtrim(number_format((float) $item->cantidad, 2, ',', '.'), '0'), ',') }} {{ $item->unidad ?: 'und' }}</td>
-                    <td>{{ $item->nota ?: '—' }}</td>
+                    <td>{{ \App\Models\InsumoPedidoItem::etiquetaMotivoNo($item->nota) ?: ($item->nota ?: '—') }}</td>
                 </tr>
             @endforeach
             </tbody>

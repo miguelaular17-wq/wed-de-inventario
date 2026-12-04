@@ -20,6 +20,7 @@ return [
             'ventas' => ['label' => 'Ventas', 'rutas' => ['ventas.index', 'ventas.sync']],
             'mayor_demanda' => ['label' => 'Mayor demanda', 'rutas' => ['ventas.mayor_demanda']],
             'inventario' => ['label' => 'Inventario tienda', 'rutas' => ['inventario.*']],
+            'vencimientos' => ['label' => 'Vencimientos por lotes', 'rutas' => ['vencimientos.*']],
             'stock_tienda' => ['label' => 'Stock tienda', 'rutas' => ['vendedor.dashboard']],
             'stock_jrz' => ['label' => 'Stock JRZ', 'rutas' => ['vendedor.jrz']],
             'etiquetas' => ['label' => 'Sacar etiquetas', 'rutas' => ['etiquetas.*']],
@@ -48,7 +49,7 @@ return [
             'incentivos' => ['label' => 'Indicadores de incentivo', 'rutas' => ['incentivos.*']],
         ],
         'Finanzas' => [
-            'flujo_caja' => ['label' => 'Flujo de caja', 'rutas' => ['finanzas.flujo_caja*', 'finanzas.reporte_consolidado']],
+            'flujo_caja' => ['label' => 'Flujo de caja', 'rutas' => ['finanzas.flujo_caja*', 'finanzas.reporte_consolidado', 'finanzas.estado_resultados*']],
             'cuentas_por_pagar' => ['label' => 'Cuentas por pagar', 'rutas' => ['finanzas.cuentas_por_pagar*']],
             'my_delivery' => ['label' => 'My Delivery', 'rutas' => ['finanzas.my_delivery*']],
             'gasto_directivos' => ['label' => 'Gasto directivos', 'rutas' => ['finanzas.gasto_directivos*']],

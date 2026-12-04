@@ -677,7 +677,7 @@ class CuadreCajaTest extends TestCase
         $this->assertSame(0, TesoreriaIngreso::query()->count());
     }
 
-    public function test_solo_las_tarjetas_en_cuentas_pv_son_punto_de_venta(): void
+    public function test_las_tarjetas_son_punto_de_venta_aunque_la_cuenta_no_diga_pv(): void
     {
         $s = app(CuadreCajaService::class);
 
@@ -686,9 +686,34 @@ class CuadreCajaTest extends TestCase
         $this->assertFalse($s->esPuntoDeVenta('TRFBS', 'TRANSFERENCIA BS', 'BANESCO P.V. JRZ'));
         $this->assertTrue($s->esPuntoDeVenta('TDD', 'TARJ. DÉBITO', 'BANESCO INV. DORAL (4025)'));
         $this->assertFalse($s->esPuntoDeVenta('TRFBS', 'TRANSFERENCIA BS', 'BANESCO INV. DORAL (4025)'));
-        $this->assertFalse($s->esPuntoDeVenta('TDD', 'TARJ. DÉBITO', 'BANESCO DORAL'));
+        // Suite a veces manda TDD en cuentas sin «P.V.» (p. ej. 3470): igual van a lotes.
+        $this->assertTrue($s->esPuntoDeVenta('TDD', 'TARJ. DÉBITO', 'BANESCO DORAL'));
+        $this->assertTrue($s->esPuntoDeVenta('TDD', 'TARJ. DÉBITO', 'BANESCO GRUPO JRZ-TECH (3470)'));
         $this->assertSame(['BNC', 'JRZ'], $s->bancoTitularPuntoVenta('BNC P.V. JRZ', 'DORAL'));
         $this->assertSame(['BANESCO', 'DORAL'], $s->bancoTitularPuntoVenta('BANESCO P.V. DORAL', 'JRZ'));
+    }
+
+    public function test_tdd_sin_pv_en_el_nombre_se_agrupa_con_los_lotes(): void
+    {
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $this->cierre->id,
+            'codigo_metodo' => 'TDD',
+            'forma_pago' => 'TARJ. DÉBITO',
+            'codigo_cuenta' => '3470',
+            'cuenta' => 'BANESCO GRUPO JRZ-TECH (3470)',
+            'en_dolares' => false,
+            'ingresos' => 213496.89,
+            'ingresos_usd' => 228.51,
+        ]);
+
+        $lineas = collect(app(CuadreCajaService::class)->lineas($this->cierre->fresh()->load(['pagos', 'conteos', 'lotes'])))
+            ->keyBy('clave');
+
+        $this->assertTrue($lineas->has('TDD|PUNTOS'));
+        $this->assertFalse($lineas->has('TDD|3470'));
+        $this->assertTrue($lineas['TDD|PUNTOS']['punto_venta']);
+        $this->assertTrue($lineas['TDD|PUNTOS']['agrupada'] ?? false);
+        $this->assertEqualsWithDelta(213496.89 + 731536.94, $lineas['TDD|PUNTOS']['suite'], 0.02);
     }
 
     /** @return list<array{lote: string, monto: string}> */

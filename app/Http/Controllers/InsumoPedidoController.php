@@ -174,10 +174,27 @@ class InsumoPedidoController extends Controller
             'nota' => ['nullable', 'string', 'max:500'],
         ]);
 
+        $motivosNo = array_keys(InsumoPedidoItem::MOTIVOS_NO_ENVIADO);
+        if ($data['estado_envio'] === InsumoPedidoItem::NO_ENVIADO) {
+            $data = $request->validate([
+                'estado_envio' => ['required', 'in:no_enviado'],
+                'nota' => ['required', 'string', 'in:'.implode(',', $motivosNo)],
+            ]);
+        } elseif ($data['estado_envio'] === InsumoPedidoItem::ENVIADO) {
+            $data['nota'] = null;
+        } elseif ($data['estado_envio'] === InsumoPedidoItem::PENDIENTE) {
+            $data['nota'] = null;
+        }
+
         $item->marcar($data['estado_envio'], $request->user()->id, $data['nota'] ?? null);
         $pedido->refrescarEstado();
 
-        return back()->with('success', $item->nombre.': '.InsumoPedidoItem::etiquetaEstado($data['estado_envio']).'.');
+        $msg = $item->nombre.': '.InsumoPedidoItem::etiquetaEstado($data['estado_envio']);
+        if ($data['estado_envio'] === InsumoPedidoItem::NO_ENVIADO && ! empty($data['nota'])) {
+            $msg .= ' ('.InsumoPedidoItem::etiquetaMotivoNo($data['nota']).')';
+        }
+
+        return back()->with('success', $msg.'.');
     }
 
     public function completar(Request $request, InsumoPedido $pedido): RedirectResponse

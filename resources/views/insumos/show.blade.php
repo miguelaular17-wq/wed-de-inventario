@@ -57,9 +57,11 @@
                         {{ rtrim(rtrim(number_format((float)$item->cantidad, 2, ',', '.'), '0'), ',') }}
                         {{ $item->unidad ?: 'und' }}
                         · {{ \App\Models\InsumoPedidoItem::etiquetaEstado($item->estado_envio) }}
+                        @if($item->estado_envio === 'no_enviado' && $item->nota)
+                            · {{ \App\Models\InsumoPedidoItem::etiquetaMotivoNo($item->nota) }}
+                        @endif
                         @if($item->marcadoPor) · {{ $item->marcadoPor->name }}@endif
                     </div>
-                    @if($item->nota)<div class="muted" style="font-size:.8rem;">Nota: {{ $item->nota }}</div>@endif
                 </div>
                 @if($despacha && $pedido->esDespachable())
                     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -68,11 +70,10 @@
                             <input type="hidden" name="estado_envio" value="enviado">
                             <button type="submit" title="Enviado" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer;">✓ Enviado</button>
                         </form>
-                        <form method="POST" action="{{ route('insumos.marcar', [$pedido, $item]) }}">
-                            @csrf
-                            <input type="hidden" name="estado_envio" value="no_enviado">
-                            <button type="submit" title="No enviado" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer;">✗ No</button>
-                        </form>
+                        <button type="button" class="insumo-btn-no" title="No enviado"
+                                data-url="{{ route('insumos.marcar', [$pedido, $item]) }}"
+                                data-nombre="{{ $item->nombre }}"
+                                style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer;">✗ No</button>
                         @if($item->estado_envio !== 'pendiente')
                             <form method="POST" action="{{ route('insumos.marcar', [$pedido, $item]) }}">
                                 @csrf
@@ -85,6 +86,49 @@
             </div>
         @endforeach
     </div>
+
+    @if($despacha && $pedido->esDespachable())
+    <div id="insumo-no-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:80;align-items:center;justify-content:center;padding:16px;">
+        <div style="background:#fff;border-radius:14px;width:min(420px,100%);box-shadow:0 12px 40px rgba(15,23,42,.2);overflow:hidden;">
+            <div style="padding:16px 18px;background:#fef2f2;border-bottom:1px solid #fecaca;">
+                <h3 style="margin:0 0 4px;color:#991b1b;">¿Por qué no se envía?</h3>
+                <p class="muted" id="insumo-no-nombre" style="margin:0;font-size:.85rem;"></p>
+            </div>
+            <form method="POST" id="insumo-no-form" style="padding:16px 18px;display:flex;flex-direction:column;gap:10px;">
+                @csrf
+                <input type="hidden" name="estado_envio" value="no_enviado">
+                @foreach(\App\Models\InsumoPedidoItem::MOTIVOS_NO_ENVIADO as $valor => $etiqueta)
+                    <label style="display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid #e2e8f0;border-radius:10px;cursor:pointer;font-weight:700;">
+                        <input type="radio" name="nota" value="{{ $valor }}" required style="width:18px;height:18px;">
+                        {{ $etiqueta }}
+                    </label>
+                @endforeach
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+                    <button type="button" class="btn" id="insumo-no-cancelar">Cancelar</button>
+                    <button type="submit" class="btn" style="background:#dc2626;color:#fff;border-color:#dc2626;">Confirmar No</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <script>
+    (function () {
+        const modal = document.getElementById('insumo-no-modal');
+        const form = document.getElementById('insumo-no-form');
+        const nombre = document.getElementById('insumo-no-nombre');
+        const cancelar = document.getElementById('insumo-no-cancelar');
+        const abrir = (btn) => {
+            form.action = btn.dataset.url;
+            nombre.textContent = btn.dataset.nombre || '';
+            form.querySelectorAll('input[name=nota]').forEach(r => { r.checked = false; });
+            modal.style.display = 'flex';
+        };
+        const cerrar = () => { modal.style.display = 'none'; };
+        document.querySelectorAll('.insumo-btn-no').forEach(btn => btn.addEventListener('click', () => abrir(btn)));
+        cancelar.addEventListener('click', cerrar);
+        modal.addEventListener('click', (e) => { if (e.target === modal) cerrar(); });
+    })();
+    </script>
+    @endif
 
     @if($despacha && $pedido->esDespachable())
         <form method="POST" action="{{ route('insumos.completar', $pedido) }}" style="margin-top:18px;"

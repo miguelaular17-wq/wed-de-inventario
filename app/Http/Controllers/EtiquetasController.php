@@ -69,7 +69,8 @@ class EtiquetasController extends Controller
         $tema = $data['tema'] ?? 'ninguno';
         $esTecnoHouse = str_starts_with($tipo, 'th_');
         $esMovistar = $tipo === 'movistar';
-        if ($esMovistar) {
+        $esMovistarPc = $tipo === 'movistar_pc';
+        if ($esMovistar || $esMovistarPc) {
             $tema = 'ninguno';
         }
         if (! in_array($tipo, EtiquetasPrecioService::TIPOS_CON_SPECS, true)) {
@@ -112,18 +113,21 @@ class EtiquetasController extends Controller
             'tipo' => $tipo,
             'tamano' => $tamano,
             'logo' => $this->imagenDataUri(public_path('logo.png')),
-            'fondo' => $esMovistar
-                ? $this->fondoMovistar($tamano['ancho'], $tamano['alto'])
-                : ($esTecnoHouse
-                    ? $this->fondoTecnoHouse($tamano['ancho'], $tamano['alto'], $tema)
-                    : $this->fondoDegradado($tamano['ancho'], $tamano['alto'], $tema)),
+            'fondo' => $esMovistarPc
+                ? null
+                : ($esMovistar
+                    ? $this->fondoMovistar($tamano['ancho'], $tamano['alto'])
+                    : ($esTecnoHouse
+                        ? $this->fondoTecnoHouse($tamano['ancho'], $tamano['alto'], $tema)
+                        : $this->fondoDegradado($tamano['ancho'], $tamano['alto'], $tema))),
+            'fondoMovistarPc' => $esMovistarPc ? $this->fondoMovistarPc($tamano['ancho'], $tamano['alto']) : null,
             'tema' => $tema,
-            'gorro' => $esMovistar ? null : (($g = $this->temporada->gorro($tema)) ? $this->imagenConRatio($g) : null),
+            'gorro' => ($esMovistar || $esMovistarPc) ? null : (($g = $this->temporada->gorro($tema)) ? $this->imagenConRatio($g) : null),
             'fecha' => now()->format('d/m/Y'),
             'web' => EtiquetasPrecioService::WEB,
             'logosMarca' => $tipo !== 'clasica' && $tipo !== 'th_clasica' && ! $esMovistar ? $this->logosMarca($fichas) : [],
             'logoTh' => $esTecnoHouse ? $this->imagenConRatio(public_path('img/tecno_house.png')) : null,
-            'iconosTh' => $esTecnoHouse ? $this->iconosTecnoHouse() : [],
+            'iconosTh' => ($esTecnoHouse || $esMovistarPc) ? $this->iconosTecnoHouse() : [],
             'logoMovistar' => $esMovistar ? $this->logoMovistar() : null,
             'logoCashea' => $esMovistar ? $this->logoCashea() : null,
             'headerLocura' => $tipo === 'locura' ? $this->headerLocura() : null,
@@ -247,6 +251,48 @@ class EtiquetasController extends Controller
         imagedestroy($img);
 
         return $this->imagenDataUri($path);
+    }
+
+    /**
+     * Plantilla Movistar PC/Laptop: se rasteriza a 300 dpi (JPEG alta calidad).
+     * Dompdf escala mal PNG grandes en background-image; el PDF la pone como <img>.
+     *
+     * @return array{src: string, ratio: float}|null
+     */
+    private function fondoMovistarPc(float $anchoMm, float $altoMm): ?array
+    {
+        $srcPath = storage_path('app/etiquetas/movistar_pc/plantilla.png');
+        if (! is_file($srcPath)) {
+            $srcPath = public_path('img/etiquetas/movistar_pc_fondo.png');
+        }
+        if (! is_file($srcPath)) {
+            return null;
+        }
+
+        $dpi = 300;
+        $w = (int) ceil($anchoMm / 25.4 * $dpi);
+        $h = (int) ceil($altoMm / 25.4 * $dpi);
+        $path = storage_path("app/etiquetas/movistar_pc/fondo_v3_{$w}x{$h}.jpg");
+        if (! is_file($path) && function_exists('imagecreatetruecolor')) {
+            $bin = (string) file_get_contents($srcPath);
+            $src = @imagecreatefromstring($bin) ?: @imagecreatefrompng($srcPath);
+            if ($src) {
+                $dst = imagecreatetruecolor($w, $h);
+                imagecopyresampled($dst, $src, 0, 0, 0, 0, $w, $h, imagesx($src), imagesy($src));
+                if (! is_dir(dirname($path))) {
+                    @mkdir(dirname($path), 0775, true);
+                }
+                imagejpeg($dst, $path, 95);
+                imagedestroy($src);
+                imagedestroy($dst);
+            }
+        }
+
+        $final = is_file($path) ? $path : $srcPath;
+        $info = @getimagesize($final);
+        $src = $this->imagenDataUri($final);
+
+        return $info && $src ? ['src' => $src, 'ratio' => $info[0] / max(1, $info[1])] : null;
     }
 
     /**
@@ -430,7 +476,8 @@ class EtiquetasController extends Controller
         $w = (int) ceil($anchoMm / 25.4 * $dpi);
         $h = (int) ceil($altoMm / 25.4 * $dpi);
         $sufijo = $tema === 'ninguno' ? '' : "_{$tema}";
-        $path = storage_path("app/etiquetas/fondo_v2_{$w}x{$h}{$sufijo}.png");
+        // v3: fuerza regenerar si quedó un degradado morado viejo (sin palmeras).
+        $path = storage_path("app/etiquetas/fondo_v3_{$w}x{$h}{$sufijo}.png");
         if (is_file($path)) {
             return $this->imagenDataUri($path);
         }
@@ -440,7 +487,18 @@ class EtiquetasController extends Controller
 
         $img = imagecreatetruecolor($w, $h);
         $base = storage_path('app/etiquetas/fondo_base_v1.png');
-        if ($tema === 'ninguno' && is_file($base) && ($src = @imagecreatefrompng($base))) {
+        if (! is_file($base)) {
+            $publico = public_path('img/etiquetas/fondo_base.png');
+            if (is_file($publico)) {
+                $base = $publico;
+            }
+        }
+        // imagecreatefromstring: el arte a veces llega como JPEG con extensión .png.
+        $src = null;
+        if ($tema === 'ninguno' && is_file($base)) {
+            $src = @imagecreatefromstring((string) file_get_contents($base)) ?: null;
+        }
+        if ($src) {
             imagecopyresampled($img, $src, 0, 0, 0, 0, $w, $h, imagesx($src), imagesy($src));
             imagedestroy($src);
         } else {

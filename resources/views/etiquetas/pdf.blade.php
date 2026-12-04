@@ -159,12 +159,12 @@
         }
         return end($tamanos);
     };
-    $precioSup = function (string $valor, float $fs, float $top, float $anchoCaja, string $color = '#0f172a') use ($partesPrecio, $anchoTextoMm) {
+    $precioSup = function (string $valor, float $fs, float $top, float $anchoCaja, string $color = '#0f172a', float $offsetLeft = 0.0) use ($partesPrecio, $anchoTextoMm) {
         [$ent, $dec] = $partesPrecio($valor);
         $fsDec = round($fs * 0.5, 1);
         $wE = $anchoTextoMm($ent, $fs);
         $wD = $dec !== '' ? $anchoTextoMm($dec, $fsDec) + 0.25 : 0;
-        $left = max(0, ($anchoCaja - $wE - $wD) / 2);
+        $left = $offsetLeft + max(0, ($anchoCaja - $wE - $wD) / 2);
         $html = '<div class="abs sup-num" style="left: ' . $left . 'mm; top: ' . $top . 'mm; font-size: ' . $fs . 'pt; color: ' . $color . ';">' . e($ent) . '</div>';
         if ($dec !== '') {
             // El tope del glifo chico queda alineado con el del grande.
@@ -240,10 +240,13 @@
     .th-txt { white-space: nowrap; color: #0b1f4d; font-weight: normal; }
 
     .etq.mv { background-color: #005596; }
+    .etq.mvpc { background-color: #00a9e0; background-image: none !important; }
     .mv-card { background: #fff; border-radius: {{ $m(5) }}mm; }
     .mv-prod { background: #e8e8e8; border-radius: {{ $m(2.2) }}mm; }
     .mv-precio { background: #fff; border: {{ $m(1.1) }}mm solid #00a9e0; border-radius: {{ $m(2.4) }}mm; }
     .mv-oferta { background: #00a9e0; border-radius: {{ $m(3) }}mm; color: #fff; }
+    .mvpc-blanco { background: #fff; border-radius: {{ $m(1.8) }}mm; overflow: hidden; }
+    .mvpc-txt { white-space: nowrap; color: #0b1f4d; font-weight: normal; }
 
     @if($tema === 'halloween')
         .etq { background-color: #7e22ce; }
@@ -278,7 +281,10 @@
     <div class="hoja {{ $loop->last ? '' : 'salto' }}">
         @foreach($fichas as $i => $e)
             @php [$x, $y] = $pos($i); @endphp
-            <div class="etq {{ $esTh ? 'th' : ($tipo === 'movistar' ? 'mv' : '') }}" style="left: {{ $x }}mm; top: {{ $y }}mm;">
+            <div class="etq {{ $esTh ? 'th' : ($tipo === 'movistar' ? 'mv' : ($tipo === 'movistar_pc' ? 'mvpc' : '')) }}" style="left: {{ $x }}mm; top: {{ $y }}mm;">
+            @if($tipo === 'movistar_pc' && ! empty($fondoMovistarPc['src']))
+                <img class="abs" src="{{ $fondoMovistarPc['src'] }}" alt="" style="left: 0; top: 0; width: {{ $W }}mm; height: {{ $H }}mm;">
+            @endif
             @if($tipo === 'movistar')
                 @php
                     $logoMv = $logoMovistar ?? null;
@@ -336,6 +342,107 @@
                     <div class="abs b centro nw" style="left: 0; width: 100%; top: {{ ($ofertaH - $ptMm(7 * $k)) / 2 + $my(0.15) }}mm; font-size: {{ round(7 * $k, 1) }}pt; letter-spacing: 0.4pt;">OFERTA</div>
                 </div>
                 <div class="abs b centro nw" style="left: 0; width: 100%; top: {{ $H - $my(4.2) }}mm; font-size: {{ $pieFs['fs'] }}pt; color: #fff;">{{ $pieFs['lineas'][0] ?? 'Movistar - Todos los derechos reservados.' }}</div>
+            @elseif($tipo === 'movistar_pc')
+                @php
+                    // Plantilla cuadrada 1004×1004 → base 90×90 mm.
+                    $specs = $e['specs'] ?? [];
+                    $val = fn (string $c) => trim((string) ($specs[$c] ?? ''));
+                    $marca = $val('marca');
+                    $logoM = $logosMarca[$e['logo_marca'] ?? ''] ?? null;
+                    $modelo = $val('modelo');
+                    if ($logoM && $marca !== '' && ($e['logo_marca'] ?? '') === mb_strtolower($marca) && mb_stripos($modelo, $marca . ' ') === 0) {
+                        $modelo = trim(mb_substr($modelo, mb_strlen($marca) + 1));
+                    }
+                    $pantalla = (string) preg_replace('/^pantalla\s+/iu', '', $val('pantalla'));
+                    $ram = (string) preg_replace('/\s+RAM$/iu', '', $val('ram'));
+                    $alm = $val('almacenamiento');
+                    $memoria = trim(($ram !== '' ? 'Ram: ' . $ram : '') . ($ram !== '' && $alm !== '' ? '   ' : '') . ($alm !== '' ? 'Disco: ' . $alm : ''));
+                    $logoSis = $logosMarca[$e['logo_sistema'] ?? ''] ?? null;
+                    $iconoOs = preg_match('/windows/i', $val('sistema')) ? 'windows' : 'sistema';
+                    $filasMv = array_values(array_filter([
+                        ['laptop', 'Modelo', $modelo],
+                        ['chip', 'Procesador', $val('procesador')],
+                        ['pantalla', 'Pantalla', $pantalla !== '' ? $pantalla : $val('grafica')],
+                        ['ram', '', $memoria],
+                        [$iconoOs, 'OS', $val('sistema'), $logoSis],
+                    ], fn ($f) => ($f[2] ?? '') !== '' || ! empty($f[3])));
+                    if ($filasMv === []) {
+                        $filasMv = [['laptop', '', $e['nombre']]];
+                    }
+                    $filasMv = array_slice($filasMv, 0, 6);
+
+                    $panL = $mx(8.78); $panT = $my(36.75); $panW = $mx(75.21); $panH = $my(38.90);
+                    $nF = count($filasMv);
+                    $filaH = min($my(7.2), ($panH - $my(3.5)) / max(1, $nF));
+                    $filasTop = $panT + ($panH - $nF * $filaH) / 2;
+                    $icoD = min($m(6.6), $filaH - $m(0.2));
+                    // A caballo entre el azul y el blanco (mitad fuera del panel).
+                    $icoCx = $panL;
+                    $txtL = $panL + $icoD / 2 + $mx(1.8);
+                    $txtW = $panL + $panW - $mx(2.2) - $txtL;
+
+                    $promoL = $mx(7.17); $promoT = $my(27.25); $promoW = $mx(31.46); $promoH = $my(7.44);
+                    $regL = $mx(39.71); $regT = $my(27.88); $regW = $mx(26.80); $regH = $my(6.10);
+                    $marcaL = $mx(68.0); $marcaT = $promoT; $marcaW = $mx(17.8); $marcaH = $promoH;
+                    if ($logoM) {
+                        $lmW = min($marcaW - $m(2.0), ($marcaH - $m(1.6)) * $logoM['ratio']);
+                        $lmH = $lmW / $logoM['ratio'];
+                    } elseif ($marca !== '') {
+                        $marcaFit = $fit('mvpcmarca' . $marca, mb_strtoupper($marca), $marcaW - $m(1.6), $fs([10, 9, 8, 7, 6]));
+                    }
+                    $promoValor = $e['unidad_usd_fmt'] ?? $e['unidad_entero_fmt'] ?? $e['unidad_fmt'];
+                    $regValor = $e['regular_usd_fmt'] ?? $e['regular_entero_fmt'] ?? $e['unidad_fmt'];
+                    $promoFs = $fitSup([$promoValor], $promoW - $m(5), $fs([19, 17, 15, 14, 13, 12, 11]));
+                    $regFs = $fitSup([$regValor], $regW - $m(4.5), $fs([14, 13, 12, 11, 10, 9]));
+                    // Solo el monto: el REF ya viene en la plantilla (no pintar otro).
+                    $mvpcPrecio = function (float $left, float $top, float $ancho, float $alto, string $valor, float $fsP) use ($precioSup, $ptMm, $m) {
+                        // Un poco más arriba para dejar aire bajo el REF de la plantilla.
+                        return $precioSup($valor, $fsP, $top + ($alto - $ptMm($fsP)) / 2 - $m(0.35), $ancho, '#0b1f4d', $left);
+                    };
+                @endphp
+
+                {!! $mvpcPrecio($promoL, $promoT, $promoW, $promoH, $promoValor, $promoFs) !!}
+                {!! $mvpcPrecio($regL, $regT, $regW, $regH, $regValor, $regFs) !!}
+
+                @if($logoM || $marca !== '')
+                    <div class="abs mvpc-blanco" style="left: {{ $marcaL }}mm; top: {{ $marcaT }}mm; width: {{ $marcaW }}mm; height: {{ $marcaH }}mm;">
+                        @if($logoM)
+                            <img class="abs" src="{{ $logoM['src'] }}" alt="" style="left: {{ ($marcaW - $lmW) / 2 }}mm; top: {{ ($marcaH - $lmH) / 2 }}mm; width: {{ $lmW }}mm; height: {{ $lmH }}mm;">
+                        @else
+                            <div class="abs b centro nw" style="left: 0; width: 100%; top: {{ ($marcaH - $ptMm($marcaFit['fs'])) / 2 - $m(0.15) }}mm; font-size: {{ $marcaFit['fs'] }}pt; color: #0b1f4d; letter-spacing: 0.4pt;">{{ $marcaFit['lineas'][0] ?? '' }}</div>
+                        @endif
+                    </div>
+                @endif
+
+                @foreach($filasMv as $f => $filaMv)
+                    @php
+                        $icono = $filaMv[0];
+                        $etiqueta = $filaMv[1];
+                        $valor = $filaMv[2];
+                        $logoFila = $filaMv[3] ?? null;
+                        $fy = $filasTop + $f * $filaH;
+                        $texto = $etiqueta !== '' ? $etiqueta . ': ' . $valor : $valor;
+                    @endphp
+                    @if(isset($iconosTh[$icono]))
+                        <img class="abs" src="{{ $iconosTh[$icono] }}" alt="" style="left: {{ $icoCx - $icoD / 2 }}mm; top: {{ $fy + ($filaH - $icoD) / 2 }}mm; width: {{ $icoD }}mm; height: {{ $icoD }}mm;">
+                    @endif
+                    @if($logoFila)
+                        @php
+                            $fsOs = min(round(9 * $k, 1), round(($filaH - $m(0.5)) / 0.3528 / 1.2, 1));
+                            $osW = $anchoTextoMm('OS: ', $fsOs);
+                            $lsH = min($filaH - $m(1.0), $m(4.6));
+                            $lsW = min($txtW - $osW, $lsH * $logoFila['ratio']);
+                            $lsH = $lsW / $logoFila['ratio'];
+                        @endphp
+                        <div class="abs mvpc-txt" style="left: {{ $txtL }}mm; top: {{ $fy + ($filaH - $ptMm($fsOs)) / 2 }}mm; font-size: {{ $fsOs }}pt;"><b>OS:</b></div>
+                        <img class="abs" src="{{ $logoFila['src'] }}" alt="" style="left: {{ $txtL + $osW }}mm; top: {{ $fy + ($filaH - $lsH) / 2 }}mm; width: {{ $lsW }}mm; height: {{ $lsH }}mm;">
+                    @else
+                        @php
+                            $sp = $ajustar('mvpc' . $e['id'] . $f . md5($texto), $texto, $txtW, $filaH - $m(0.3), $fs([9.2, 8.8, 8.4, 8, 7.5, 7, 6.5]), 1, false);
+                        @endphp
+                        {!! $thLineas($sp, $txtL, $fy + max(0, ($filaH - $altoLineas($sp)) / 2)) !!}
+                    @endif
+                @endforeach
             @elseif($tipo === 'th_pc' || $tipo === 'th_cel')
                 @php
                     $specs = $e['specs'] ?? [];

@@ -198,7 +198,7 @@ class ReportesSuiteService
         if (($f['solo_devoluciones'] ?? '') === '1') {
             $q->where('d.tipo_documento', 'DEV')->where('d.total_credito_usd', '<>', 0);
         } else {
-            $q->where(fn ($w) => $w->where(fn ($fac) => $fac->where('d.tipo_documento', 'FAC')->where('d.credito', true))
+            $q->where(fn ($w) => $w->where(fn ($fac) => $fac->where('d.tipo_documento', 'FAC')->whereRaw('d.credito IS TRUE'))
                 ->orWhere(fn ($dev) => $dev->where('d.tipo_documento', 'DEV')->where('d.total_credito_usd', '<>', 0)));
         }
         $this->filtrarCliente($q, $f['cliente'] ?? null);

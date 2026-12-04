@@ -41,6 +41,28 @@ class CuadreCajaService
     /** @var array<string, list<array<string, mixed>>> */
     private array $formasPorSede = [];
 
+    /** @var array<string, bool> cache de Schema::hasTable / hasColumn (carísimo en PG remoto) */
+    private array $schemaCache = [];
+
+    /** @var array<string, float|null> sede|fecha|usuario|caja → Bs devoluciones */
+    private array $devolucionesCache = [];
+
+    /** @var array<string, list<string>|null> sede|fecha|caja → estaciones */
+    private array $estacionesCache = [];
+
+    /** @var array<string, bool|null> sede|fecha → si hay mapeo estación↔caja */
+    private array $hayMapeoEstacionCache = [];
+
+    private function tieneTabla(string $tabla): bool
+    {
+        return $this->schemaCache['t:'.$tabla] ??= Schema::hasTable($tabla);
+    }
+
+    private function tieneColumna(string $tabla, string $columna): bool
+    {
+        return $this->schemaCache['c:'.$tabla.'.'.$columna] ??= Schema::hasColumn($tabla, $columna);
+    }
+
     /**
      * Dashboard Tesorería: filas = formas de pago; columnas = sedes (o cajas si hay sede);
      * más «Ingreso tesorería» (global o de la sede) y «Diferencia» (tesorería − Suite).
@@ -60,7 +82,7 @@ class CuadreCajaService
             'filas' => [],
             'totales' => ['por_columna' => [], 'suite' => 0.0, 'tesoreria' => 0.0, 'diferencia' => 0.0],
         ];
-        if (! Schema::hasTable('cuadres_caja')) {
+        if (! $this->tieneTabla('cuadres_caja')) {
             return $vacio;
         }
 
@@ -157,6 +179,9 @@ class CuadreCajaService
             }
         }
 
+        // Por si quedó alguna cuenta TDD suelta con el mismo nombre visible.
+        $filas = $this->fusionarFilasPuntoVentaDashboard($filas);
+
         $filas = $this->ordenarComoSuite(array_values($filas), $sede ?: 'DORAL');
         $filas = array_column($filas, null, 'clave');
 
@@ -244,7 +269,7 @@ class CuadreCajaService
             'filas' => [],
             'totales' => ['suite' => 0.0, 'tesoreria' => 0.0, 'diferencia' => 0.0],
         ];
-        if ($clave === '' || $clave === 'FACCRED|' || ! Schema::hasTable('cuadres_caja')) {
+        if ($clave === '' || $clave === 'FACCRED|' || ! $this->tieneTabla('cuadres_caja')) {
             return $vacio;
         }
 
@@ -322,6 +347,49 @@ class CuadreCajaService
     }
 
     /**
+     * Junta filas sueltas de punto de venta (p. ej. TDD|3470) en TDD|PUNTOS.
+     *
+     * @param  array<string, array<string, mixed>>  $filas
+     * @return array<string, array<string, mixed>>
+     */
+    private function fusionarFilasPuntoVentaDashboard(array $filas): array
+    {
+        $destino = [];
+        foreach ($filas as $clave => $fila) {
+            $metodo = strtoupper((string) ($fila['codigo_metodo'] ?? ''));
+            $forma = mb_strtoupper(trim((string) ($fila['forma'] ?? $fila['forma_pago'] ?? '')), 'UTF-8');
+            $cuenta = strtoupper((string) ($fila['codigo_cuenta'] ?? ''));
+            $esPos = $cuenta === self::CUENTA_PUNTOS
+                || $metodo === 'TDD'
+                || $forma === 'PUNTO DE VENTA'
+                || str_contains($forma, 'TARJ');
+            if (! $esPos) {
+                $destino[$clave] = $fila;
+
+                continue;
+            }
+            $clavePos = $this->clave($metodo !== '' ? $metodo : 'TDD', self::CUENTA_PUNTOS);
+            if (! isset($destino[$clavePos])) {
+                $fila['clave'] = $clavePos;
+                $fila['codigo_cuenta'] = self::CUENTA_PUNTOS;
+                $fila['cuenta'] = 'Todos los puntos de venta';
+                $fila['forma'] = 'PUNTO DE VENTA';
+                $fila['forma_pago'] = 'PUNTO DE VENTA';
+                $destino[$clavePos] = $fila;
+
+                continue;
+            }
+            foreach ($fila['por_columna'] ?? [] as $col => $monto) {
+                $destino[$clavePos]['por_columna'][$col] = round(($destino[$clavePos]['por_columna'][$col] ?? 0) + (float) $monto, 2);
+            }
+            $destino[$clavePos]['suite'] = round(($destino[$clavePos]['suite'] ?? 0) + (float) ($fila['suite'] ?? 0), 2);
+            $destino[$clavePos]['tesoreria'] = round(($destino[$clavePos]['tesoreria'] ?? 0) + (float) ($fila['tesoreria'] ?? 0), 2);
+        }
+
+        return $destino;
+    }
+
+    /**
      * Misma clave / montos que usa matrizDashboard para una línea de arqueo.
      *
      * @param  array<string, mixed>  $linea
@@ -342,8 +410,12 @@ class CuadreCajaService
             return null;
         }
         $formaVisible = $this->etiquetaDashboard($forma);
+        // TDD / etiqueta PUNTO DE VENTA: una sola fila (evita cuentas sueltas tipo TDD|3470).
         $esPos = ! empty($linea['punto_venta']) || ! empty($linea['agrupada'])
-            || (($linea['codigo_cuenta'] ?? '') === self::CUENTA_PUNTOS);
+            || (($linea['codigo_cuenta'] ?? '') === self::CUENTA_PUNTOS)
+            || $metodo === 'TDD'
+            || $formaVisible === 'PUNTO DE VENTA'
+            || $this->esPuntoDeVenta($metodo, $linea['forma_pago'] ?? null, $linea['cuenta'] ?? null);
         $transfDash = $this->cuentaTransferenciaDashboard($metodo);
         if ($esPos) {
             $clave = $this->clave($metodo, self::CUENTA_PUNTOS);
@@ -392,7 +464,7 @@ class CuadreCajaService
         Collection $cierres,
         array $clavesCol
     ): ?array {
-        if (! Schema::hasTable('ventas_documentos') || ! Schema::hasColumn('ventas_documentos', 'credito')) {
+        if (! $this->tieneTabla('ventas_documentos') || ! $this->tieneColumna('ventas_documentos', 'credito')) {
             return null;
         }
 
@@ -401,7 +473,7 @@ class CuadreCajaService
             ->whereBetween('fecha', [$desde->toDateString(), $hasta->toDateString()])
             ->where(fn ($q) => $q->whereNull('estado')->orWhereRaw("LOWER(estado) = 'registrado'"))
             ->where(fn ($q) => $q
-                ->where(fn ($fac) => $fac->where('tipo_documento', 'FAC')->where('credito', true))
+                ->where(fn ($fac) => $fac->where('tipo_documento', 'FAC')->whereRaw('credito IS TRUE'))
                 ->orWhere(fn ($dev) => $dev->where('tipo_documento', 'DEV')->where('total_credito_usd', '<>', 0)))
             ->get(['sede', 'usuario', 'tipo_documento', 'fecha', 'total_credito_usd']);
 
@@ -485,12 +557,19 @@ class CuadreCajaService
      */
     public function consolidado(Carbon $desde, Carbon $hasta, ?string $sede = null, ?string $cajera = null, ?string $estado = null): array
     {
-        if (! Schema::hasTable('cuadres_caja')) {
+        if (! $this->tieneTabla('cuadres_caja')) {
             return ['filas' => [], 'totales' => $this->totales([]), 'ultimaCarga' => []];
         }
 
+        // Calienta el cache de schema una sola vez (evita N viajes a information_schema).
+        $this->tieneTabla('ventas_documentos');
+        $this->tieneColumna('ventas_documentos', 'usuario');
+        $this->tieneColumna('ventas_documentos', 'estacion');
+        $this->tieneTabla('ventas_pagos');
+        $this->tieneColumna('ventas_pagos', 'codigo_caja');
+
         $query = CuadreCaja::query()
-            ->with(['pagos', 'conteos', 'lotes.ingreso', 'conciliador'])
+            ->with(['pagos', 'conteos', 'lotes', 'conciliador'])
             ->whereBetween('fecha_cierre', [$desde->toDateString(), $hasta->toDateString().' 23:59:59']);
         if ($sede) {
             $query->where('sede', strtoupper(trim($sede)));
@@ -514,8 +593,15 @@ class CuadreCajaService
 
         $cierres = $query->orderBy('fecha_cierre')->orderBy('sede')->orderBy('codigo_caja')->orderBy('id_cierre')->get();
         $this->completarNombres($cierres);
+        $this->prefetchDevolucionesParaCierres($cierres);
         $filas = $cierres
-            ->map(fn (CuadreCaja $c) => ['cierre' => $c] + $this->resumen($c))
+            ->map(function (CuadreCaja $c) {
+                $r = $this->resumen($c);
+                // El listado no pinta formas de pago; evita arrastrar arrays enormes.
+                unset($r['lineas']);
+
+                return ['cierre' => $c] + $r;
+            })
             ->all();
 
         return [
@@ -591,7 +677,7 @@ class CuadreCajaService
             ->values()
             ->all();
 
-        if (Schema::hasTable('clientes')) {
+        if ($this->tieneTabla('clientes')) {
             $clientes = Cliente::query()
                 ->whereIn('cedula', $variantes($cedulas))
                 ->get(['cedula', 'nombre']);
@@ -605,7 +691,7 @@ class CuadreCajaService
         }
 
         $faltan = $cedulas->reject(fn ($c) => isset($nombres[$c]))->values();
-        if ($faltan->isNotEmpty() && Schema::hasTable('nomina_empleados')) {
+        if ($faltan->isNotEmpty() && $this->tieneTabla('nomina_empleados')) {
             $empleados = NominaEmpleado::query()
                 ->with(['cliente:id,cedula,nombre', 'user:id,name'])
                 ->whereHas('cliente', fn ($q) => $q->whereIn('cedula', $variantes($faltan)))
@@ -623,7 +709,7 @@ class CuadreCajaService
         }
 
         $faltan = $cedulas->reject(fn ($c) => isset($nombres[$c]))->values();
-        if ($faltan->isNotEmpty() && Schema::hasTable('cuadres_caja')) {
+        if ($faltan->isNotEmpty() && $this->tieneTabla('cuadres_caja')) {
             $previos = CuadreCaja::query()
                 ->whereNotNull('usuario_nombre')
                 ->where('usuario_nombre', '!=', '')
@@ -644,7 +730,7 @@ class CuadreCajaService
 
         // Users de la web: a veces el email (o el name) trae la cédula.
         $faltan = $cedulas->reject(fn ($c) => isset($nombres[$c]))->values();
-        if ($faltan->isNotEmpty() && Schema::hasTable('users')) {
+        if ($faltan->isNotEmpty() && $this->tieneTabla('users')) {
             $users = User::query()
                 ->where(function ($q) use ($faltan) {
                     foreach ($faltan as $ced) {
@@ -806,18 +892,108 @@ class CuadreCajaService
      * a caja vía los pagos del mismo día (así CAJA 01 y CAJA ADMON de la misma cajera
      * no comparten el mismo monto de EFECTIVO DEVOLUCION).
      */
+    /**
+     * Precarga devoluciones/estaciones de todos los cierres del listado (pocas queries
+     * por sede+día en vez de 2–3 por caja).
+     *
+     * @param  Collection<int, CuadreCaja>  $cierres
+     */
+    private function prefetchDevolucionesParaCierres(Collection $cierres): void
+    {
+        if ($cierres->isEmpty()
+            || ! $this->tieneTabla('ventas_documentos')
+            || ! $this->tieneColumna('ventas_documentos', 'usuario')) {
+            return;
+        }
+
+        $porDia = $cierres->filter(fn (CuadreCaja $c) => $c->usuario && $c->fecha_cierre)
+            ->groupBy(fn (CuadreCaja $c) => strtoupper((string) $c->sede).'|'.$c->fecha_cierre->toDateString());
+
+        $puedeEstacion = $this->tieneColumna('ventas_documentos', 'estacion')
+            && $this->tieneTabla('ventas_pagos')
+            && $this->tieneColumna('ventas_pagos', 'codigo_caja');
+
+        foreach ($porDia as $claveDia => $grupo) {
+            [$sede, $fecha] = explode('|', $claveDia, 2);
+            /** @var Collection<int, CuadreCaja> $grupo */
+
+            if ($puedeEstacion && ! array_key_exists($claveDia, $this->hayMapeoEstacionCache)) {
+                $pares = DB::table('ventas_pagos as p')
+                    ->join('ventas_documentos as d', function ($j) {
+                        $j->on('p.sede', '=', 'd.sede')
+                            ->on('p.numero_documento', '=', 'd.numero_documento');
+                    })
+                    ->where('p.sede', $sede)
+                    ->whereBetween('p.fecha', [$fecha, $fecha.' 23:59:59'])
+                    ->whereBetween('d.fecha', [$fecha, $fecha.' 23:59:59'])
+                    ->whereNotNull('d.estacion')->where('d.estacion', '!=', '')
+                    ->whereNotNull('p.codigo_caja')->where('p.codigo_caja', '!=', '')
+                    ->select('d.estacion', 'p.codigo_caja')
+                    ->distinct()
+                    ->get();
+                $this->hayMapeoEstacionCache[$claveDia] = $pares->isNotEmpty();
+                $porCaja = [];
+                foreach ($pares as $p) {
+                    $porCaja[(string) $p->codigo_caja][(string) $p->estacion] = true;
+                }
+                foreach ($grupo as $c) {
+                    $caja = (string) $c->codigo_caja;
+                    $this->estacionesCache[$claveDia.'|'.$caja] = isset($porCaja[$caja])
+                        ? array_keys($porCaja[$caja])
+                        : ($this->hayMapeoEstacionCache[$claveDia] ? [] : null);
+                }
+            }
+
+            $devs = DB::table('ventas_documentos')
+                ->where('sede', $sede)
+                ->whereBetween('fecha', [$fecha, $fecha.' 23:59:59'])
+                ->where('tipo_documento', 'DEV')
+                ->where(fn ($q) => $q->whereNull('estado')->orWhereRaw("LOWER(estado) = 'registrado'"))
+                ->get(['usuario', 'estacion', 'total_neto_bs']);
+
+            foreach ($grupo as $c) {
+                $ced = $this->cedula((string) $c->usuario);
+                $usuarios = array_flip(array_filter([(string) $c->usuario, $ced, 'V'.$ced, 'E'.$ced]));
+                $cacheKey = $claveDia.'|'.$ced.'|'.(string) $c->codigo_caja;
+                if (array_key_exists($cacheKey, $this->devolucionesCache)) {
+                    continue;
+                }
+
+                $estaciones = $this->estacionesDeLaCaja($c, $fecha);
+                $suma = 0.0;
+                foreach ($devs as $d) {
+                    if (! isset($usuarios[(string) $d->usuario])) {
+                        continue;
+                    }
+                    if ($estaciones !== null) {
+                        if ($estaciones === [] || ! in_array((string) $d->estacion, $estaciones, true)) {
+                            continue;
+                        }
+                    }
+                    $suma += (float) $d->total_neto_bs;
+                }
+                $this->devolucionesCache[$cacheKey] = $suma;
+            }
+        }
+    }
+
     private function devolucionesBs(CuadreCaja $cuadre): ?float
     {
-        if (! Schema::hasTable('ventas_documentos') || ! Schema::hasColumn('ventas_documentos', 'usuario') || ! $cuadre->usuario || ! $cuadre->fecha_cierre) {
+        if (! $this->tieneTabla('ventas_documentos') || ! $this->tieneColumna('ventas_documentos', 'usuario') || ! $cuadre->usuario || ! $cuadre->fecha_cierre) {
             return null;
         }
+        $fecha = $cuadre->fecha_cierre->toDateString();
+        $cacheKey = strtoupper((string) $cuadre->sede).'|'.$fecha.'|'.$this->cedula((string) $cuadre->usuario).'|'.(string) $cuadre->codigo_caja;
+        if (array_key_exists($cacheKey, $this->devolucionesCache)) {
+            return $this->devolucionesCache[$cacheKey];
+        }
+
         $cedula = $this->cedula((string) $cuadre->usuario);
         $usuarios = array_values(array_unique(array_filter([(string) $cuadre->usuario, $cedula, 'V'.$cedula, 'E'.$cedula])));
-        $fecha = $cuadre->fecha_cierre->toDateString();
 
         $q = DB::table('ventas_documentos')
             ->where('sede', $cuadre->sede)
-            ->whereDate('fecha', $fecha)
+            ->whereBetween('fecha', [$fecha, $fecha.' 23:59:59'])
             ->where('tipo_documento', 'DEV')
             ->where(fn ($q) => $q->whereNull('estado')->orWhereRaw("LOWER(estado) = 'registrado'"))
             ->whereIn('usuario', $usuarios);
@@ -825,12 +1001,12 @@ class CuadreCajaService
         $estaciones = $this->estacionesDeLaCaja($cuadre, $fecha);
         if ($estaciones !== null) {
             if ($estaciones === []) {
-                return 0.0;
+                return $this->devolucionesCache[$cacheKey] = 0.0;
             }
             $q->whereIn('estacion', $estaciones);
         }
 
-        return (float) $q->sum('total_neto_bs');
+        return $this->devolucionesCache[$cacheKey] = (float) $q->sum('total_neto_bs');
     }
 
     /**
@@ -841,40 +1017,50 @@ class CuadreCajaService
      */
     private function estacionesDeLaCaja(CuadreCaja $cuadre, string $fecha): ?array
     {
-        if (! Schema::hasColumn('ventas_documentos', 'estacion')
-            || ! Schema::hasTable('ventas_pagos')
-            || ! Schema::hasColumn('ventas_pagos', 'codigo_caja')
+        if (! $this->tieneColumna('ventas_documentos', 'estacion')
+            || ! $this->tieneTabla('ventas_pagos')
+            || ! $this->tieneColumna('ventas_pagos', 'codigo_caja')
             || ! $cuadre->codigo_caja) {
             return null;
         }
 
-        $hayMapeo = DB::table('ventas_pagos as p')
-            ->join('ventas_documentos as d', function ($j) {
-                $j->on('p.sede', '=', 'd.sede')
-                    ->on('p.numero_documento', '=', 'd.numero_documento');
-            })
-            ->where('p.sede', $cuadre->sede)
-            ->whereDate('p.fecha', $fecha)
-            ->whereDate('d.fecha', $fecha)
-            ->whereNotNull('d.estacion')
-            ->where('d.estacion', '!=', '')
-            ->whereNotNull('p.codigo_caja')
-            ->where('p.codigo_caja', '!=', '')
-            ->exists();
-
-        if (! $hayMapeo) {
-            return null;
+        $sede = (string) $cuadre->sede;
+        $caja = (string) $cuadre->codigo_caja;
+        $cacheKey = strtoupper($sede).'|'.$fecha.'|'.$caja;
+        if (array_key_exists($cacheKey, $this->estacionesCache)) {
+            return $this->estacionesCache[$cacheKey];
         }
 
-        return DB::table('ventas_pagos as p')
+        $mapeoKey = strtoupper($sede).'|'.$fecha;
+        if (! array_key_exists($mapeoKey, $this->hayMapeoEstacionCache)) {
+            $this->hayMapeoEstacionCache[$mapeoKey] = DB::table('ventas_pagos as p')
+                ->join('ventas_documentos as d', function ($j) {
+                    $j->on('p.sede', '=', 'd.sede')
+                        ->on('p.numero_documento', '=', 'd.numero_documento');
+                })
+                ->where('p.sede', $sede)
+                ->whereBetween('p.fecha', [$fecha, $fecha.' 23:59:59'])
+                ->whereBetween('d.fecha', [$fecha, $fecha.' 23:59:59'])
+                ->whereNotNull('d.estacion')
+                ->where('d.estacion', '!=', '')
+                ->whereNotNull('p.codigo_caja')
+                ->where('p.codigo_caja', '!=', '')
+                ->exists();
+        }
+
+        if (! $this->hayMapeoEstacionCache[$mapeoKey]) {
+            return $this->estacionesCache[$cacheKey] = null;
+        }
+
+        return $this->estacionesCache[$cacheKey] = DB::table('ventas_pagos as p')
             ->join('ventas_documentos as d', function ($j) {
                 $j->on('p.sede', '=', 'd.sede')
                     ->on('p.numero_documento', '=', 'd.numero_documento');
             })
-            ->where('p.sede', $cuadre->sede)
-            ->whereDate('p.fecha', $fecha)
-            ->whereDate('d.fecha', $fecha)
-            ->where('p.codigo_caja', $cuadre->codigo_caja)
+            ->where('p.sede', $sede)
+            ->whereBetween('p.fecha', [$fecha, $fecha.' 23:59:59'])
+            ->whereBetween('d.fecha', [$fecha, $fecha.' 23:59:59'])
+            ->where('p.codigo_caja', $caja)
             ->whereNotNull('d.estacion')
             ->where('d.estacion', '!=', '')
             ->distinct()
@@ -1646,21 +1832,30 @@ class CuadreCajaService
     }
 
     /**
-     * Cobro con tarjeta en una cuenta de punto de venta ("BANESCO P.V. JRZ"). Lo que Suite manda por
-     * transferencia a esa misma cuenta no es un lote del punto.
+     * Cobro con tarjeta = lote de punto de venta. Incluye cuentas sin «P.V.» en el nombre
+     * (p. ej. BANESCO GRUPO JRZ-TECH (3470)) para que Suite y los lotes cuadren en una sola línea.
+     * Una transferencia a la misma cuenta no es lote del punto.
      */
     public function esPuntoDeVenta(?string $metodo, ?string $formaPago, ?string $cuenta): bool
     {
-        $extra = array_map(fn ($c) => mb_strtoupper(trim((string) $c), 'UTF-8'), config('cuadre_caja.cuentas_punto_venta', []));
-        if (! preg_match('/\bP\s*\.\s*V\b\.?|\bPUNTO DE VENTA\b/iu', (string) $cuenta)
-            && ! in_array(mb_strtoupper(trim((string) $cuenta), 'UTF-8'), $extra, true)) {
-            return false;
-        }
+        $metodoUp = strtoupper(trim((string) $metodo));
         $forma = mb_strtoupper((string) $formaPago, 'UTF-8');
 
-        return ! str_starts_with(strtoupper(trim((string) $metodo)), 'TRF')
-            && ! str_contains($forma, 'TRANSF')
-            && ! str_contains($forma, 'PAGO M');
+        if (str_starts_with($metodoUp, 'TRF')
+            || str_contains($forma, 'TRANSF')
+            || str_contains($forma, 'PAGO M')) {
+            return false;
+        }
+
+        // Débito/crédito de Suite: siempre punto de venta, aunque el nombre de cuenta no diga P.V.
+        if (in_array($metodoUp, ['TDD', 'TDC'], true) || str_contains($forma, 'TARJ')) {
+            return true;
+        }
+
+        $extra = array_map(fn ($c) => mb_strtoupper(trim((string) $c), 'UTF-8'), config('cuadre_caja.cuentas_punto_venta', []));
+
+        return (bool) preg_match('/\bP\s*\.\s*V\b\.?|\bPUNTO DE VENTA\b/iu', (string) $cuenta)
+            || in_array(mb_strtoupper(trim((string) $cuenta), 'UTF-8'), $extra, true);
     }
 
     /**

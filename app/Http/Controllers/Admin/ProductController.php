@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\V2\Producto;
 use App\Services\ProductoEdicionService;
+use App\Services\ProductoLoteService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -16,6 +17,7 @@ class ProductController extends Controller
 {
     public function __construct(
         private ProductoEdicionService $ediciones,
+        private ProductoLoteService $lotes,
     ) {
     }
 
@@ -170,6 +172,14 @@ class ProductController extends Controller
             ->orderBy('sede')
             ->get(['sede', 'existencia']);
 
+        $existenciaSede = (int) ($stocks->firstWhere('sede', $sede)?->existencia ?? 0);
+        $loteConfig = $this->lotes->config($producto->id, $sede);
+        $cantidadPorLote = (int) ($loteConfig?->cantidad_por_lote ?: ($efectivo['lote_inicial'] ?? 0));
+        $lotesGuardados = $this->lotes->lotes($producto->id, $sede);
+        $lotesPrevistos = $cantidadPorLote > 0
+            ? $this->lotes->calcularLotes($existenciaSede, $cantidadPorLote)
+            : [];
+
         return view('admin.productos.show', [
             'producto' => $producto,
             'efectivo' => $efectivo,
@@ -177,7 +187,45 @@ class ProductController extends Controller
             'sedes' => config('inventario.sedes_stock'),
             'stocks' => $stocks,
             'editando' => $request->boolean('editar'),
+            'lotesDisponibles' => $this->lotes->tablasListas(),
+            'existenciaSede' => $existenciaSede,
+            'cantidadPorLote' => $cantidadPorLote,
+            'lotesGuardados' => $lotesGuardados,
+            'lotesPrevistos' => $lotesPrevistos,
         ]);
+    }
+
+    public function guardarLotes(Request $request, int $id): RedirectResponse
+    {
+        if (config('database.default') !== 'pgsql') {
+            return redirect()->route('admin.productos.index')->with('error', 'Producto no disponible.');
+        }
+
+        $producto = Producto::query()->find($id);
+        if (! $producto) {
+            return redirect()->route('admin.productos.index')->with('error', 'Producto no encontrado.');
+        }
+
+        $data = $request->validate([
+            'sede' => ['required', 'string', 'max:32'],
+            'cantidad_por_lote' => ['required', 'integer', 'min:1', 'max:100000'],
+            'lotes' => ['nullable', 'array'],
+            'lotes.*.numero' => ['required', 'integer', 'min:1'],
+            'lotes.*.fecha_vencimiento' => ['nullable', 'date'],
+            'lotes.*.notas' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $this->lotes->guardar(
+            $producto->id,
+            $data['sede'],
+            (int) $data['cantidad_por_lote'],
+            $data['lotes'] ?? [],
+            auth()->id()
+        );
+
+        return redirect()
+            ->route('admin.productos.show', ['id' => $producto->id, 'sede' => $data['sede']])
+            ->with('success', 'Lotes y fechas de vencimiento guardados.');
     }
 
     public function update(Request $request, int $id): RedirectResponse

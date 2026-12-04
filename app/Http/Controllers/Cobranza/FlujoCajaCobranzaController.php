@@ -38,6 +38,20 @@ class FlujoCajaCobranzaController extends Controller
                 ->when(Schema::hasColumn('cobranza_asientos', 'movimiento_id'), fn ($q) => $q->with('movimiento'))
                 ->whereBetween('fecha', [$desde, $hasta])
                 ->when($filtros['ambito'], fn ($q, $a) => $q->where('ambito', $a))
+                ->when($filtros['q'] !== '', function ($q) use ($filtros) {
+                    $term = '%'.mb_strtolower($filtros['q'], 'UTF-8').'%';
+                    $q->where(function ($w) use ($term) {
+                        $w->whereRaw('LOWER(COALESCE(descripcion, \'\')) LIKE ?', [$term])
+                            ->orWhereHas('lineas', function ($l) use ($term) {
+                                $l->whereRaw('LOWER(COALESCE(cuenta, \'\')) LIKE ?', [$term])
+                                    ->orWhereRaw('LOWER(COALESCE(detalle, \'\')) LIKE ?', [$term])
+                                    ->orWhereRaw('CAST(debe_usd AS TEXT) LIKE ?', [$term])
+                                    ->orWhereRaw('CAST(haber_usd AS TEXT) LIKE ?', [$term])
+                                    ->orWhereRaw('CAST(debe_bs AS TEXT) LIKE ?', [$term])
+                                    ->orWhereRaw('CAST(haber_bs AS TEXT) LIKE ?', [$term]);
+                            });
+                    });
+                })
                 ->orderByDesc('fecha')->orderByDesc('id')->get()
             : collect();
         $cuentas = $this->flujo->cuentasParaElegir();
@@ -462,10 +476,11 @@ class FlujoCajaCobranzaController extends Controller
             'ambito' => array_key_exists((string) $request->query('ambito'), CobranzaMovimiento::AMBITOS) ? (string) $request->query('ambito') : '',
             'cuenta' => (string) $request->query('cuenta', ''),
             'solo_cruces' => $request->boolean('solo_cruces'),
+            'q' => trim((string) $request->query('q', '')),
         ];
     }
 
-    /** @param  array{desde: string, hasta: string, tipo: string, ambito: string, cuenta: string, solo_cruces: bool}  $filtros */
+    /** @param  array{desde: string, hasta: string, tipo: string, ambito: string, cuenta: string, solo_cruces: bool, q: string}  $filtros */
     private function movimientos(array $filtros): \Illuminate\Support\Collection
     {
         return CobranzaMovimiento::query()
@@ -480,6 +495,21 @@ class FlujoCajaCobranzaController extends Controller
                 if (trim($titular) !== '') {
                     $q->whereRaw("UPPER(TRIM(COALESCE(titular, ''))) = ?", [mb_strtoupper(trim($titular), 'UTF-8')]);
                 }
+            })
+            ->when($filtros['q'] !== '', function ($q) use ($filtros) {
+                $term = '%'.mb_strtolower($filtros['q'], 'UTF-8').'%';
+                $q->where(function ($w) use ($term) {
+                    $w->whereRaw('LOWER(COALESCE(banco, \'\')) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(COALESCE(titular, \'\')) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(COALESCE(concepto, \'\')) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(COALESCE(referencia, \'\')) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(COALESCE(contraparte, \'\')) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(COALESCE(tipo_gasto, \'\')) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(COALESCE(observaciones, \'\')) LIKE ?', [$term])
+                        ->orWhereRaw('LOWER(COALESCE(ambito, \'\')) LIKE ?', [$term])
+                        ->orWhereRaw('CAST(monto_usd AS TEXT) LIKE ?', [$term])
+                        ->orWhereRaw('CAST(monto_bs AS TEXT) LIKE ?', [$term]);
+                });
             })
             ->orderByDesc('fecha')
             ->orderByDesc('id')
@@ -500,6 +530,7 @@ class FlujoCajaCobranzaController extends Controller
             'tipo' => $request->input('f_tipo'),
             'ambito' => $request->input('f_ambito'),
             'cuenta' => $request->input('f_cuenta'),
+            'q' => $request->input('f_q'),
         ], fn ($v) => $v !== null && $v !== '');
     }
 }

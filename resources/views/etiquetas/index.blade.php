@@ -302,6 +302,20 @@ sup.etq-dec { font-size: .5em; vertical-align: top; position: relative; top: .12
     display: flex; align-items: center; justify-content: center; letter-spacing: .06em; box-shadow: 0 2px 6px rgba(0, 90, 140, .35); }
 .etq-mv .pie { left: 0; width: 100%; text-align: center; color: #fff; font-weight: 600; white-space: nowrap; }
 
+/* Vista previa: Movistar · PC / Laptop (plantilla EURONISSI) */
+.etq-mvpc { position: relative; container-type: size; border-radius: 14px; overflow: hidden; font-family: inherit; color: #0b1f4d;
+    background: url('{{ asset('img/etiquetas/movistar_pc_fondo.png') }}') center / 100% 100% no-repeat #005596; }
+.etq-mvpc > div, .etq-mvpc > img { position: absolute; box-sizing: border-box; }
+.etq-mvpc .blanco { background: #fff; border-radius: 7px; overflow: hidden; }
+.etq-mvpc .precio { display: flex; align-items: center; justify-content: center; font-weight: 900; white-space: nowrap; color: #0b1f4d; padding-bottom: 8%; }
+.etq-mvpc .precio small { position: absolute; left: 5%; top: 6%; font-weight: 800; color: #64748b; }
+.etq-mvpc .marca { display: flex; align-items: center; justify-content: center; font-weight: 900; letter-spacing: .05em; }
+.etq-mvpc .marca img { max-width: 86%; max-height: 74%; object-fit: contain; }
+.etq-mvpc .filas { display: flex; flex-direction: column; justify-content: center; color: #0b1f4d; }
+.etq-mvpc .fila { display: flex; align-items: center; min-height: 0; }
+.etq-mvpc .fila img { flex: none; margin-left: -7.5cqw; }
+.etq-mvpc .fila span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* Temporada en la vista previa (mismos colores que el PDF) */
 .etq-preview-wrap { position: relative; }
 .etq-gorro { position: absolute; pointer-events: none; }
@@ -611,7 +625,7 @@ sup.etq-dec { font-size: .5em; vertical-align: top; position: relative; top: .12
         const esPc = conSpecs(tipo);
         document.getElementById('etq-count').textContent = lista.length;
         document.getElementById('etq-cant-mayor-wrap').style.display = esPc ? 'none' : '';
-        document.getElementById('etq-recargo-wrap').style.display = tipo === 'th_pc' || tipo === 'th_cel' ? '' : 'none';
+        document.getElementById('etq-recargo-wrap').style.display = tipo === 'th_pc' || tipo === 'th_cel' || tipo === 'movistar_pc' ? '' : 'none';
         document.getElementById('etq-tipo-nota').textContent = 'Medida: ' + textoMedida(tipo);
         document.getElementById('etq-ancho-mm').value = medidaDe(tipo).ancho;
         document.getElementById('etq-alto-mm').value = medidaDe(tipo).alto;
@@ -833,6 +847,44 @@ sup.etq-dec { font-size: .5em; vertical-align: top; position: relative; top: .12
             </div>`;
     }
 
+    function previewMovistarPc(p) {
+        const base = MEDIDAS_DEFECTO.movistar_pc;
+        const s = p.specs || {};
+        const v = c => (s[c] || '').trim();
+        const marca = v('marca');
+        const lk = logoKey(p);
+        let modelo = v('modelo');
+        if (lk && marca && lk === marca.toLowerCase() && modelo.toUpperCase().startsWith(marca.toUpperCase() + ' ')) modelo = modelo.slice(marca.length + 1);
+        const ram = v('ram').replace(/\s+RAM$/i, '');
+        const alm = v('almacenamiento');
+        const memoria = [ram ? `<b>Ram:</b> ${esc(ram)}` : '', alm ? `<b>Disco:</b> ${esc(alm)}` : ''].filter(Boolean).join('&nbsp;&nbsp; ');
+        const pantalla = v('pantalla').replace(/^pantalla\s+/i, '') || v('grafica');
+        const fila = (icono, etiqueta, valor) => valor ? { icono, html: etiqueta ? `<b>${etiqueta}:</b> ${esc(valor)}` : valor } : null;
+        const filaOs = () => osHtml(p, true) ? { icono: /windows/i.test(v('sistema')) ? 'windows' : 'sistema', html: osHtml(p, true) } : fila(/windows/i.test(v('sistema')) ? 'windows' : 'sistema', 'OS', v('sistema'));
+        let filas = [
+            fila('laptop', 'Modelo', modelo),
+            fila('chip', 'Procesador', v('procesador')),
+            fila('pantalla', 'Pantalla', pantalla),
+            memoria ? { icono: 'ram', html: memoria } : null,
+            filaOs(),
+        ].filter(Boolean).slice(0, 6);
+        if (!filas.length) filas = [{ icono: 'laptop', html: esc(p.nombre) }];
+        const panH = 38.9;
+        const filaH = Math.min(7.2, (panH - 3.5) / filas.length);
+        const icoPct = Math.min(6.2, filaH - 0.4) / base.ancho * 100;
+        const filasHtml = filas.map(f => `<div class="fila" style="height:${filaH / panH * 100}%;"><img src="${ICONO_TH(f.icono)}" alt="" style="width:${icoPct}cqw; height:${icoPct}cqw;"><span style="padding-left:1.6cqw;">${f.html}</span></div>`).join('');
+        const promo = pu(p);
+        const regular = ceilPrecio(pu(p) * (1 + recargo() / 100));
+        const marcaHtml = lk ? `<img src="${LOGOS[lk]}" alt="${esc(marca)}">` : (marca ? `<span style="font-size:${thFs(base, 9)};">${esc(marca.toUpperCase())}</span>` : '');
+        return `
+            <div class="etq-mvpc" style="${tamanoPreview('movistar_pc')}">
+                ${thCaja(base, 7.17, 27.25, 31.46, 7.44, 'precio', `font-size:${thFs(base, promo >= 1000 ? 15 : 18)}; background:transparent;`, dolar(promo))}
+                ${thCaja(base, 39.71, 27.88, 26.8, 6.1, 'precio', `font-size:${thFs(base, regular >= 1000 ? 12 : 14)}; background:transparent;`, dolar(regular))}
+                ${marcaHtml ? thCaja(base, 68, 27.25, 17.8, 7.44, 'blanco marca', 'color:#0b1f4d;', marcaHtml) : ''}
+                ${thCaja(base, 8.78, 36.75, 75.21, 38.9, 'blanco filas', `font-size:${thFs(base, filas.length > 5 ? 8 : 9)}; border-radius:12px; overflow:visible; padding:0 2cqw 0 1cqw;`, filasHtml)}
+            </div>`;
+    }
+
     function previewThClasica(p) {
         const base = MEDIDAS_DEFECTO.th_clasica;
         const cant = cantDe(p);
@@ -909,6 +961,7 @@ sup.etq-dec { font-size: .5em; vertical-align: top; position: relative; top: .12
         if (tipo === 'th_pc' || tipo === 'th_cel') { cont.innerHTML = previewTh(p, tipo); return; }
         if (tipo === 'th_clasica') { cont.innerHTML = previewThClasica(p); return; }
         if (tipo === 'movistar') { cont.innerHTML = previewMovistar(p); return; }
+        if (tipo === 'movistar_pc') { cont.innerHTML = previewMovistarPc(p); return; }
         const cant = cantDe(p);
         const unidad = pu(p);
         const mayor = pm(p);

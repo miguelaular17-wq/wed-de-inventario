@@ -278,6 +278,7 @@ Route::middleware(['auth', 'permission:productos.ocultar'])->prefix('admin')->na
     Route::post('/productos/export-json', [\App\Http\Controllers\Admin\ProductController::class, 'exportJson'])->name('productos.export_json');
     Route::get('/productos/{id}', [\App\Http\Controllers\Admin\ProductController::class, 'show'])->whereNumber('id')->name('productos.show');
     Route::post('/productos/{id}', [\App\Http\Controllers\Admin\ProductController::class, 'update'])->whereNumber('id')->name('productos.update');
+    Route::post('/productos/{id}/lotes', [\App\Http\Controllers\Admin\ProductController::class, 'guardarLotes'])->whereNumber('id')->name('productos.lotes');
     Route::post('/productos/{id}/restaurar-sync', [\App\Http\Controllers\Admin\ProductController::class, 'restaurarSync'])->whereNumber('id')->name('productos.restaurar_sync');
     Route::post('/productos/{id}/toggle-oculto', [\App\Http\Controllers\Admin\ProductController::class, 'toggleOculto'])->whereNumber('id')->name('productos.toggle_oculto');
 });
@@ -307,6 +308,9 @@ Route::middleware(['auth', EnsureSedeSelected::class, 'permission:operacion'])->
     Route::delete('/inventario/requisicion-manual', [InventarioController::class, 'destroyManual'])->name('inventario.manual.destroy');
     Route::get('/inventario/metricas-manual', [InventarioController::class, 'metricasManual'])->name('inventario.manual.metricas');
     Route::get('/inventario/sync', [InventarioController::class, 'sync'])->name('inventario.sync');
+    Route::get('/vencimientos', [\App\Http\Controllers\ProductoVencimientoController::class, 'index'])->name('vencimientos.index');
+    Route::get('/vencimientos/{id}', [\App\Http\Controllers\ProductoVencimientoController::class, 'show'])->whereNumber('id')->name('vencimientos.show');
+    Route::post('/vencimientos/{id}', [\App\Http\Controllers\ProductoVencimientoController::class, 'store'])->whereNumber('id')->name('vencimientos.store');
     Route::get('/requisicion', [RequisicionController::class, 'form'])->name('requisicion.form');
     Route::post('/requisicion/exportar', [RequisicionController::class, 'export'])->name('requisicion.export');
     Route::post('/requisicion/exportar-hecha', [RequisicionController::class, 'exportHecha'])->name('requisicion.export_hecha');
@@ -760,6 +764,8 @@ Route::middleware(['auth', 'permission:finanzas.ver'])->prefix('finanzas')->grou
     Route::get('/my-delivery', [\App\Http\Controllers\MyDeliveryController::class, 'index'])->name('finanzas.my_delivery');
     Route::get('/gasto-directivos', [\App\Http\Controllers\GastoDirectivosController::class, 'index'])->name('finanzas.gasto_directivos');
     Route::get('/gasto-directivos/reporte', [\App\Http\Controllers\GastoDirectivosController::class, 'reporte'])->name('finanzas.gasto_directivos.reporte');
+    Route::get('/estado-resultados', [\App\Http\Controllers\EstadoResultadosController::class, 'index'])->name('finanzas.estado_resultados');
+    Route::get('/estado-resultados/export', [\App\Http\Controllers\EstadoResultadosController::class, 'export'])->name('finanzas.estado_resultados.export');
     Route::get('/gastos-fijos', [FinanzasController::class, 'gastosFijos'])->name('finanzas.gastos_fijos');
     Route::get('/gastos-fijos/pendientes', [FinanzasController::class, 'getGastosFijosParaVincular'])->name('finanzas.gastos_fijos.pendientes');
     Route::get('/flujo-caja/cobranza-facturas', [FinanzasController::class, 'buscarFacturasCobranza'])->name('finanzas.cobranza_facturas');

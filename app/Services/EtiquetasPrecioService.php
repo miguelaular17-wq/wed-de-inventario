@@ -21,10 +21,11 @@ class EtiquetasPrecioService
         'th_pc' => ['ancho' => 90, 'alto' => 83],
         'th_cel' => ['ancho' => 90, 'alto' => 83],
         'movistar' => ['ancho' => 90, 'alto' => 60],
+        'movistar_pc' => ['ancho' => 90, 'alto' => 90],
     ];
 
     /** Tipos que llevan ficha técnica editable. */
-    public const TIPOS_CON_SPECS = ['pc', 'th_pc', 'th_cel'];
+    public const TIPOS_CON_SPECS = ['pc', 'th_pc', 'th_cel', 'movistar_pc'];
 
     /** Tecno House: el precio del sistema es la promo en divisa; el regular lleva este recargo (%). */
     public const RECARGO_REGULAR = 10;
@@ -67,6 +68,7 @@ class EtiquetasPrecioService
         'th_pc' => 'Tecno House · PC / Laptop',
         'th_cel' => 'Tecno House · Celular',
         'movistar' => 'Movistar · Cashea',
+        'movistar_pc' => 'Movistar · PC / Laptop',
     ];
 
     public const WEB = 'www.elpalaciodelosdetalles.com';

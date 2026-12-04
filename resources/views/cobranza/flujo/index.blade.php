@@ -8,7 +8,7 @@
     $fmtBs = fn ($v) => 'Bs. '.number_format((float) $v, 2);
     $filtrosOcultos = [
         'f_desde' => $filtros['desde'], 'f_hasta' => $filtros['hasta'], 'f_tipo' => $filtros['tipo'],
-        'f_ambito' => $filtros['ambito'], 'f_cuenta' => $filtros['cuenta'],
+        'f_ambito' => $filtros['ambito'], 'f_cuenta' => $filtros['cuenta'], 'f_q' => $filtros['q'] ?? '',
     ];
     $netoUsd = $totales['ingresos_usd'] - $totales['egresos_usd'];
     $ingresos = $movimientos->where('tipo', 'ingreso');
@@ -151,9 +151,15 @@
     @endif
 
     {{-- FILTROS --}}
-    <form method="GET" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:18px;">
+    <form method="GET" id="cf-filtros-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:18px;">
         <input type="hidden" name="desde" value="{{ $filtros['desde'] }}">
         <input type="hidden" name="hasta" value="{{ $filtros['hasta'] }}">
+        <div style="flex:1;min-width:260px;">
+            <label class="cf-label">Buscar</label>
+            <input type="search" name="q" id="cf-filtro-q" value="{{ $filtros['q'] ?? '' }}" class="cf-input"
+                   placeholder="Concepto, banco, referencia, tipo de pago, monto…"
+                   autocomplete="off" style="min-width:260px;">
+        </div>
         <div>
             <label class="cf-label">Apartado</label>
             <select name="ambito" class="cf-input" onchange="this.form.submit()">
@@ -180,6 +186,8 @@
         <label style="font-weight:500;font-size:.88rem;display:flex;gap:6px;align-items:center;padding-bottom:8px;">
             <input type="checkbox" name="solo_cruces" value="1" @checked($filtros['solo_cruces']) onchange="this.form.submit()"> Solo cruces
         </label>
+        <button type="submit" class="cf-btn cf-btn-gris" style="padding:8px 14px;">Filtrar</button>
+        <span id="cf-filtro-contador" class="muted" style="font-size:.8rem;padding-bottom:8px;"></span>
         @php $filtrosReporte = array_filter($filtros, fn ($v) => $v !== '' && $v !== false); @endphp
         <a href="{{ route('cobranza.flujo.pdf', $filtrosReporte) }}" target="_blank" rel="noopener" class="cf-btn cf-btn-egreso"
            style="text-decoration:none;margin-left:auto;">📄 Reporte PDF</a>
@@ -233,7 +241,7 @@
                     @endif
                     {{ $tituloTabla }}
                 </h3>
-                <div class="panel" style="padding:0;overflow:visible;margin-bottom:28px;border:1.5px solid {{ $borde }};">
+                <div class="panel cf-panel-movs" data-cf-tipo="{{ $tipoTabla }}" style="padding:0;overflow:visible;margin-bottom:28px;border:1.5px solid {{ $borde }};">
                     <div class="table-wrap cf-tabla-completa">
                         <table class="data-table">
                             <thead>
@@ -265,8 +273,17 @@
                                         $estadoBanco = \App\Models\CobranzaMovimiento::esBancoCruce($m->banco)
                                             ? 'Cruce'
                                             : (! $m->flujo_caja_id ? 'Sin banco' : ($m->estaConciliado() ? '✓ banco' : 'En tránsito'));
+                                        $textoBusca = mb_strtolower(trim(implode(' ', array_filter([
+                                            $m->banco, $m->titular, $m->concepto, $m->referencia, $m->contraparte,
+                                            $m->tipo_gasto, $m->observaciones, $m->nombreAmbito(),
+                                            $pago['titulo'] ?? null, $pago['detalle'] ?? null,
+                                            (string) $m->monto_usd, (string) $m->monto_bs,
+                                            number_format((float) $m->monto_usd, 2, '.', ''),
+                                            number_format((float) $m->monto_usd, 2, ',', ''),
+                                            number_format((float) $m->monto_bs, 2, '.', ''),
+                                        ]))), 'UTF-8');
                                     @endphp
-                                    <tr>
+                                    <tr class="cf-fila-mov" data-cf-busca="{{ e($textoBusca) }}" data-monto-usd="{{ (float) $m->monto_usd }}" data-monto-bs="{{ (float) $m->monto_bs }}">
                                         <td class="col-fecha">{{ $m->fecha->format('d/m/Y') }}</td>
                                         <td class="col-cuenta">
                                             <strong style="color:{{ $color }};">{{ $m->banco }}</strong><br>
@@ -322,11 +339,12 @@
                                 @endforelse
                             </tbody>
                             <tfoot>
-                                <tr style="background:{{ $fondo }};border-top:2px solid {{ $borde }};font-weight:bold;">
+                                <tr class="cf-total-mov" style="background:{{ $fondo }};border-top:2px solid {{ $borde }};font-weight:bold;">
                                     <td colspan="4" style="text-align:right;color:{{ $color }};">TOTAL {{ $tituloTabla }}</td>
-                                    <td class="col-monto" style="color:{{ $color }};">
-                                        {{ $fmtUsd($lista->sum('monto_usd')) }}
-                                        <div style="font-size:.78rem;font-weight:600;">{{ $fmtBs($lista->sum('monto_bs')) }}</div>
+                                    <td class="col-monto cf-total-valores" style="color:{{ $color }};"
+                                        data-label-usd="TOTAL {{ $tituloTabla }}">
+                                        <span class="cf-tot-usd">{{ $fmtUsd($lista->sum('monto_usd')) }}</span>
+                                        <div class="cf-tot-bs" style="font-size:.78rem;font-weight:600;">{{ $fmtBs($lista->sum('monto_bs')) }}</div>
                                     </td>
                                     <td></td>
                                 </tr>
@@ -376,7 +394,7 @@
             </h3>
             <div class="panel" style="padding:0;overflow:hidden;margin-bottom:28px;border:1.5px solid #fde68a;">
                 <div class="table-wrap">
-                    <table class="data-table" style="width:100%;">
+                    <table class="data-table" style="width:100%;" id="cf-tabla-asientos">
                         <thead>
                             <tr style="background:#fffbeb;">
                                 <th style="width:90px;">Fecha</th><th>Asiento</th><th>Cuenta</th>
@@ -385,8 +403,18 @@
                         </thead>
                         <tbody>
                             @forelse($asientos as $a)
+                                @php
+                                    $textoAsiento = mb_strtolower(trim(implode(' ', array_filter(array_merge(
+                                        [$a->descripcion, $ambitos[$a->ambito] ?? $a->ambito, optional($a->usuario)->name, optional($a->movimiento)->concepto],
+                                        $a->lineas->flatMap(fn ($l) => [
+                                            $l->cuenta, $l->detalle,
+                                            (string) $l->debe_usd, (string) $l->haber_usd,
+                                            (string) $l->debe_bs, (string) $l->haber_bs,
+                                        ])->all()
+                                    )))), 'UTF-8');
+                                @endphp
                                 @foreach($a->lineas as $i => $l)
-                                    <tr>
+                                    <tr class="cf-fila-asiento" data-asiento-id="{{ $a->id }}" data-cf-busca="{{ e($textoAsiento) }}">
                                         @if($i === 0)
                                             <td rowspan="{{ $a->lineas->count() }}">{{ $a->fecha->format('d/m/Y') }}</td>
                                             <td rowspan="{{ $a->lineas->count() }}">
@@ -1570,6 +1598,70 @@
     };
     $('cf-debe-monto').addEventListener('input', cfTotalesAsiento);
     cfAgregarHaber();
+
+    // Filtro en vivo: concepto, banco, referencia, tipo de pago, monto
+    const fmtUsdLive = n => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtBsLive = n => 'Bs. ' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function cfAplicarBusqueda() {
+        const q = (($('cf-filtro-q')?.value) || '').trim().toLowerCase();
+        let visibles = 0;
+        let totalFilas = 0;
+
+        document.querySelectorAll('.cf-panel-movs').forEach(panel => {
+            let usd = 0, bs = 0, shown = 0;
+            panel.querySelectorAll('tr.cf-fila-mov').forEach(tr => {
+                totalFilas++;
+                const hay = !q || (tr.dataset.cfBusca || '').includes(q);
+                tr.style.display = hay ? '' : 'none';
+                if (hay) {
+                    shown++;
+                    visibles++;
+                    usd += parseFloat(tr.dataset.montoUsd || '0') || 0;
+                    bs += parseFloat(tr.dataset.montoBs || '0') || 0;
+                }
+            });
+            const totUsd = panel.querySelector('.cf-tot-usd');
+            const totBs = panel.querySelector('.cf-tot-bs');
+            if (totUsd) totUsd.textContent = fmtUsdLive(usd);
+            if (totBs) totBs.textContent = fmtBsLive(bs);
+        });
+
+        const asientosVisibles = new Set();
+        document.querySelectorAll('tr.cf-fila-asiento').forEach(tr => {
+            totalFilas++;
+            const hay = !q || (tr.dataset.cfBusca || '').includes(q);
+            tr.style.display = hay ? '' : 'none';
+            if (hay) {
+                visibles++;
+                if (tr.dataset.asientoId) asientosVisibles.add(tr.dataset.asientoId);
+            }
+        });
+        // Si una línea del asiento coincide, mostrar todo el asiento
+        if (q) {
+            asientosVisibles.forEach(id => {
+                document.querySelectorAll(`tr.cf-fila-asiento[data-asiento-id="${id}"]`).forEach(tr => {
+                    if (tr.style.display === 'none') {
+                        tr.style.display = '';
+                        visibles++;
+                    }
+                });
+            });
+        }
+
+        const cont = $('cf-filtro-contador');
+        if (cont) {
+            cont.textContent = q
+                ? `${visibles} coincidencia${visibles === 1 ? '' : 's'}`
+                : '';
+        }
+    }
+
+    const inputQ = $('cf-filtro-q');
+    if (inputQ) {
+        inputQ.addEventListener('input', cfAplicarBusqueda);
+        if (inputQ.value.trim()) cfAplicarBusqueda();
+    }
 })();
 </script>
 @endsection

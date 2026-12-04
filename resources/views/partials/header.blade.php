@@ -70,6 +70,9 @@
         $sedeItems[] = $link('Ventas', route('ventas.index'), request()->routeIs('ventas.index'), 'nav-ventas');
         $sedeItems[] = $link('Mayor Demanda', route('ventas.mayor_demanda'), request()->routeIs('ventas.mayor_demanda'));
         $sedeItems[] = $link('Inventario tienda', route('inventario.index'), request()->routeIs('inventario.*'), 'nav-inventario');
+        if ($u->canAccess('operacion') && ! $u->isVendedor()) {
+            $sedeItems[] = $link('Vencimientos', route('vencimientos.index'), request()->routeIs('vencimientos.*'), 'nav-vencimientos');
+        }
         if ($u->canSeeCatalogoExistencias() && ! $u->isVendedor()) {
             $sedeItems[] = $link('Stock tienda', route('vendedor.dashboard'), request()->routeIs('vendedor.dashboard') && ! request()->routeIs('vendedor.jrz'));
             if ($u->canAccess('vendedor.jrz')) {

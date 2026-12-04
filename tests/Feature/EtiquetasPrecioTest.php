@@ -346,6 +346,31 @@ class EtiquetasPrecioTest extends TestCase
         $this->assertFileExists(storage_path('app/etiquetas/logo_cashea_v1.png'));
     }
 
+    public function test_genera_pdf_movistar_pc_laptop_con_logo_al_lado_del_regular(): void
+    {
+        $tamano = (new EtiquetasPrecioService())->tamano('movistar_pc');
+        $this->assertSame([90.0, 90.0], [(float) $tamano['ancho'], (float) $tamano['alto']]);
+        $this->assertContains('movistar_pc', EtiquetasPrecioService::TIPOS_CON_SPECS);
+
+        $specs = [
+            'marca' => 'LENOVO',
+            'modelo' => 'IDEAPAD SLIM 3',
+            'procesador' => 'INTEL I7-1255U',
+            'pantalla' => '16" WUXGA',
+            'ram' => '16GB DDR4',
+            'almacenamiento' => '512GB SSD',
+            'sistema' => 'Windows 11 Home',
+        ];
+        $this->post(route('etiquetas.pdf'), [
+            'items' => [['id' => 1, 'copias' => 1, 'specs' => $specs]],
+            'tipo' => 'movistar_pc',
+            'recargo_regular' => 10,
+        ])->assertOk()->assertHeader('content-type', 'application/pdf');
+
+        $this->assertFileExists(storage_path('app/etiquetas/movistar_pc/plantilla.png'));
+        $this->assertNotEmpty(glob(storage_path('app/etiquetas/movistar_pc/fondo_v3_*.jpg')));
+    }
+
     public function test_precios_y_piezas_ajustados_en_la_lista_reemplazan_los_del_sistema(): void
     {
         $svc = new EtiquetasPrecioService();
@@ -426,7 +451,7 @@ class EtiquetasPrecioTest extends TestCase
             ->assertOk()
             ->assertHeader('content-type', 'application/pdf');
         $this->assertFileExists(storage_path('app/etiquetas/fondo_base_v1.png'));
-        $this->assertNotEmpty(glob(storage_path('app/etiquetas/fondo_v2_*.png')));
+        $this->assertNotEmpty(glob(storage_path('app/etiquetas/fondo_v3_*.png')));
 
         $this->actingAs($this->makeUser(User::ROLE_SUPERVISOR))
             ->get(route('etiquetas.index'))

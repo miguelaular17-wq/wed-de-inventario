@@ -13,6 +13,12 @@ class InsumoPedidoItem extends Model
 
     public const NO_ENVIADO = 'no_enviado';
 
+    /** Motivos al marcar «No» en despacho (se guardan en nota). */
+    public const MOTIVOS_NO_ENVIADO = [
+        'por_comprar' => 'Por comprar',
+        'no_aplica' => 'No aplica',
+    ];
+
     protected $table = 'insumo_pedido_items';
 
     protected $fillable = [
@@ -53,9 +59,15 @@ class InsumoPedidoItem extends Model
             return;
         }
 
+        if ($estado === self::NO_ENVIADO) {
+            $nota = $nota !== null && $nota !== '' ? $nota : $this->nota;
+        } elseif ($estado === self::ENVIADO || $estado === self::PENDIENTE) {
+            $nota = null;
+        }
+
         $this->update([
             'estado_envio' => $estado,
-            'nota' => $nota !== null ? $nota : $this->nota,
+            'nota' => $nota,
             'marcado_por' => $estado === self::PENDIENTE ? null : $userId,
             'marcado_at' => $estado === self::PENDIENTE ? null : now(),
         ]);
@@ -69,5 +81,14 @@ class InsumoPedidoItem extends Model
             self::NO_ENVIADO => 'No enviado',
             default => $estado,
         };
+    }
+
+    public static function etiquetaMotivoNo(?string $nota): string
+    {
+        if ($nota === null || $nota === '') {
+            return '';
+        }
+
+        return self::MOTIVOS_NO_ENVIADO[$nota] ?? $nota;
     }
 }

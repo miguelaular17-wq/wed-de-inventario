@@ -46,6 +46,18 @@
         Lo editado se guarda en una tabla aparte. El sincronizador sigue actualizando el original; en pantallas se muestra primero la edición y, si no hay, el dato sync.
     </p>
 
+    @if(session('success'))
+        <div style="margin-top:12px;padding:10px 14px;border-radius:8px;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;">{{ session('success') }}</div>
+    @endif
+    @if(session('error'))
+        <div style="margin-top:12px;padding:10px 14px;border-radius:8px;background:#fef2f2;color:#991b1b;border:1px solid #fecaca;">{{ session('error') }}</div>
+    @endif
+    @if($errors->any())
+        <div style="margin-top:12px;padding:10px 14px;border-radius:8px;background:#fef2f2;color:#991b1b;border:1px solid #fecaca;">
+            @foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach
+        </div>
+    @endif
+
     @if($editando)
         <form method="POST" action="{{ route('admin.productos.update', $producto->id) }}" class="nomina-card" style="margin-top:16px;">
             @csrf
@@ -199,6 +211,7 @@
 
     <div class="nomina-card" style="margin-top:16px;">
         <h3 style="margin-top:0;">Stock por sede</h3>
+        <p class="muted" style="margin-top:0;">Haz clic en una sede para trabajar sus lotes / vencimientos.</p>
         <table class="data-table">
             <thead>
                 <tr>
@@ -209,7 +222,11 @@
             <tbody>
                 @forelse($stocks as $fila)
                     <tr @if(strtoupper($fila->sede) === strtoupper($sede)) style="background:#f0f9ff;" @endif>
-                        <td>{{ config('inventario.display.'.$fila->sede, $fila->sede) }}</td>
+                        <td>
+                            <a href="{{ route('admin.productos.show', ['id' => $producto->id, 'sede' => $fila->sede]) }}" style="font-weight:600;text-decoration:none;">
+                                {{ config('inventario.display.'.$fila->sede, $fila->sede) }}
+                            </a>
+                        </td>
                         <td>{{ number_format((float) $fila->existencia, 0) }}</td>
                     </tr>
                 @empty
@@ -218,5 +235,156 @@
             </tbody>
         </table>
     </div>
+
+    @if($lotesDisponibles ?? false)
+        @php
+            $fechasPorNumero = collect($lotesGuardados ?? [])->keyBy('numero');
+            $preview = collect($lotesPrevistos ?? []);
+            if ($preview->isEmpty() && $fechasPorNumero->isNotEmpty()) {
+                $preview = $fechasPorNumero->map(fn ($l) => ['numero' => $l->numero, 'cantidad' => $l->cantidad])->values();
+            }
+        @endphp
+        <div class="nomina-card" style="margin-top:16px;" id="lotes-vencimiento">
+            <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;">
+                <div>
+                    <h3 style="margin-top:0;">Lotes y fecha de vencimiento</h3>
+                    <p class="muted" style="margin-top:0;">
+                        Sede: <strong>{{ config('inventario.display.'.$sede, $sede) }}</strong>
+                        · Existencia: <strong id="lote-existencia">{{ number_format($existenciaSede ?? 0, 0) }}</strong>
+                    </p>
+                </div>
+                @if(session('sede_local'))
+                    <a class="btn secondary" href="{{ route('vencimientos.show', $producto->id) }}">Abrir módulo de supervisores</a>
+                @endif
+            </div>
+            <p style="font-size:.9rem;color:#334155;">
+                Primero indica cuántas unidades maneja un lote. Si el lote es de 5 y hay 15, salen 3 lotes.
+                Si hay 14, quedan 2 lotes de 5 y uno de 4 (las unidades que “faltan” se entienden vendidas).
+            </p>
+
+            <form method="POST" action="{{ route('admin.productos.lotes', $producto->id) }}" id="form-lotes">
+                @csrf
+                <input type="hidden" name="sede" value="{{ $sede }}">
+                <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:14px;">
+                    <div>
+                        <label style="display:block;font-size:.85rem;font-weight:600;margin-bottom:4px;">Cantidad por lote</label>
+                        <input type="number" name="cantidad_por_lote" id="cantidad-por-lote" min="1" max="100000"
+                               value="{{ old('cantidad_por_lote', $cantidadPorLote ?: '') }}"
+                               required placeholder="Ej. 5"
+                               style="width:140px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;">
+                    </div>
+                    <button type="button" class="btn secondary" id="btn-preview-lotes">Calcular lotes</button>
+                    <button type="submit" class="btn primary">Guardar vencimientos</button>
+                </div>
+
+                <div class="table-wrap">
+                    <table class="data-table" id="tabla-lotes">
+                        <thead>
+                            <tr>
+                                <th>Lote</th>
+                                <th>Cantidad</th>
+                                <th>Fecha de vencimiento</th>
+                                <th>Notas</th>
+                            </tr>
+                        </thead>
+                        <tbody id="lotes-body">
+                            @forelse($preview as $lote)
+                                @php
+                                    $num = (int) ($lote['numero'] ?? $lote->numero ?? 0);
+                                    $cant = (int) ($lote['cantidad'] ?? $lote->cantidad ?? 0);
+                                    $guardado = $fechasPorNumero->get($num);
+                                    $esSobrante = ($cantidadPorLote ?? 0) > 0 && $cant < (int) $cantidadPorLote;
+                                @endphp
+                                <tr>
+                                    <td>
+                                        <strong>Lote {{ $num }}</strong>
+                                        @if($esSobrante)
+                                            <div class="muted" style="font-size:.75rem;">Parcial (sobrante)</div>
+                                        @endif
+                                        <input type="hidden" name="lotes[{{ $num }}][numero]" value="{{ $num }}">
+                                    </td>
+                                    <td>{{ $cant }} und.</td>
+                                    <td>
+                                        <input type="date" name="lotes[{{ $num }}][fecha_vencimiento]"
+                                               value="{{ old('lotes.'.$num.'.fecha_vencimiento', optional($guardado?->fecha_vencimiento)->format('Y-m-d')) }}"
+                                               style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;">
+                                    </td>
+                                    <td>
+                                        <input type="text" name="lotes[{{ $num }}][notas]" maxlength="500"
+                                               value="{{ old('lotes.'.$num.'.notas', $guardado?->notas) }}"
+                                               placeholder="Opcional"
+                                               style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;">
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr id="lotes-vacio">
+                                    <td colspan="4" class="muted">Indica la cantidad por lote y pulsa «Calcular lotes».</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </form>
+        </div>
+
+        @php
+            $fechasPreviasJs = collect($lotesGuardados ?? [])->mapWithKeys(function ($l) {
+                return [
+                    (string) $l->numero => [
+                        'fecha' => optional($l->fecha_vencimiento)->format('Y-m-d'),
+                        'notas' => $l->notas,
+                    ],
+                ];
+            });
+        @endphp
+        <script>
+        (function () {
+            const existencia = {{ (int) ($existenciaSede ?? 0) }};
+            const fechasPrevias = @json($fechasPreviasJs);
+
+            function calcular(existencia, tam) {
+                tam = parseInt(tam, 10) || 0;
+                if (tam < 1 || existencia < 1) return [];
+                const out = [];
+                let n = 1;
+                const completos = Math.floor(existencia / tam);
+                const sobrante = existencia % tam;
+                for (let i = 0; i < completos; i++) out.push({ numero: n++, cantidad: tam });
+                if (sobrante > 0) out.push({ numero: n, cantidad: sobrante });
+                return out;
+            }
+
+            function render() {
+                const tam = document.getElementById('cantidad-por-lote').value;
+                const lotes = calcular(existencia, tam);
+                const body = document.getElementById('lotes-body');
+                if (!lotes.length) {
+                    body.innerHTML = '<tr><td colspan="4" class="muted">Indica la cantidad por lote y pulsa «Calcular lotes».</td></tr>';
+                    return;
+                }
+                body.innerHTML = lotes.map(l => {
+                    const prev = fechasPrevias[String(l.numero)] || {};
+                    const parcial = l.cantidad < parseInt(tam, 10);
+                    return `<tr>
+                        <td><strong>Lote ${l.numero}</strong>${parcial ? '<div class="muted" style="font-size:.75rem;">Parcial (sobrante)</div>' : ''}
+                            <input type="hidden" name="lotes[${l.numero}][numero]" value="${l.numero}">
+                        </td>
+                        <td>${l.cantidad} und.</td>
+                        <td><input type="date" name="lotes[${l.numero}][fecha_vencimiento]" value="${prev.fecha || ''}" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;"></td>
+                        <td><input type="text" name="lotes[${l.numero}][notas]" maxlength="500" value="${(prev.notas || '').replace(/"/g, '&quot;')}" placeholder="Opcional" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;"></td>
+                    </tr>`;
+                }).join('');
+            }
+
+            document.getElementById('btn-preview-lotes')?.addEventListener('click', render);
+            document.getElementById('cantidad-por-lote')?.addEventListener('change', render);
+        })();
+        </script>
+    @else
+        <div class="nomina-card" style="margin-top:16px;">
+            <h3 style="margin-top:0;">Lotes y fecha de vencimiento</h3>
+            <p class="muted">Falta crear las tablas. Ejecuta <code>php artisan migrate</code>.</p>
+        </div>
+    @endif
 </div>
 @endsection
