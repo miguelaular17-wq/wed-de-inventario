@@ -3,7 +3,7 @@
 Un cuadre es un día de una caja con una cajera. No espera al cierre de Suite, que en las sedes se registra
 uno a tres días después: sale de los cobros del día. El día en curso se sube a partir del día siguiente.
 """
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from psycopg2.extras import execute_values
 
@@ -313,7 +313,7 @@ class CuadresCajaService:
         web_conn.commit()
 
     @staticmethod
-    def execute(dias=None, ui_callback=None):
+    def execute(dias=None, ui_callback=None, desde_fecha=None, exacto=False):
         logger = AppLogger.get_logger()
         config = ConfigManager()
         billing_conn = None
@@ -322,12 +322,25 @@ class CuadresCajaService:
 
         try:
             sede = config.get("sede", "JRZ")
-            dias = int(dias or config.get("dias_cuadres_caja", DIAS_POR_DEFECTO) or DIAS_POR_DEFECTO)
             hoy = datetime.now().date()
-            desde = (hoy - timedelta(days=dias)).isoformat()
-            hasta = hoy.isoformat()
+            if exacto and desde_fecha is not None:
+                if isinstance(desde_fecha, datetime):
+                    dia = desde_fecha.date()
+                elif isinstance(desde_fecha, date):
+                    dia = desde_fecha
+                else:
+                    dia = datetime.strptime(str(desde_fecha)[:10], "%Y-%m-%d").date()
+                # Igual que ventas/ajustes: desde la fecha elegida hasta el día actual (inclusive).
+                desde = dia.isoformat()
+                hasta = (hoy + timedelta(days=1)).isoformat()
+                modo = f"MANUAL desde {desde} hasta {hoy.isoformat()}"
+            else:
+                dias = int(dias or config.get("dias_cuadres_caja", DIAS_POR_DEFECTO) or DIAS_POR_DEFECTO)
+                desde = (hoy - timedelta(days=dias)).isoformat()
+                hasta = hoy.isoformat()
+                modo = f"desde {desde} hasta ayer"
 
-            logger.info(f"[Cuadres] 1. Leyendo cobros de cada caja desde {desde} hasta ayer en SQL Server...")
+            logger.info(f"[Cuadres] 1. Leyendo cobros de cada caja {modo} en SQL Server...")
             billing_conn = SQLServerConnection.get_connection()
             cursor = billing_conn.cursor()
             cursor.execute(MOVIMIENTOS_QUERY, (desde, hasta))
@@ -393,7 +406,13 @@ class CuadresCajaService:
                 web_conn.rollback()
                 logger.warning(f"[Cuadres] No se pudo subir el resumen del cierre de Suite: {e}")
 
-            mensaje = f"{len(cuadres)} días de caja y {len(pagos)} formas de pago subidos (desde {desde})."
+            if exacto:
+                mensaje = (
+                    f"{len(cuadres)} días de caja y {len(pagos)} formas de pago "
+                    f"re-subidos (desde {desde} hasta {hoy.isoformat()})."
+                )
+            else:
+                mensaje = f"{len(cuadres)} días de caja y {len(pagos)} formas de pago subidos (desde {desde})."
             logger.info(f"[Cuadres] ✓ {mensaje}")
             CuadresCajaService.last_result = {"ok": True, "mensaje": mensaje}
             return True

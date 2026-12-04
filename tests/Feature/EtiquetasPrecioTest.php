@@ -301,6 +301,23 @@ class EtiquetasPrecioTest extends TestCase
         $this->assertSame('1,450.75', $svc->formatoPrecio(1450.75));
     }
 
+    public function test_movistar_pc_regular_es_unidad_y_promo_resta_25_ceil(): void
+    {
+        $svc = new EtiquetasPrecioService();
+        $base = ['id' => 9, 'codigo' => 'X', 'nombre' => 'LAPTOP', 'categoria' => '', 'precio_mayor' => 0];
+
+        // 852 → regular 852; promo = ceil(852 * 0.75) = 639
+        $ficha = $svc->ficha($base + ['precio_unidad' => 852], 3, EtiquetasPrecioService::RECARGO_REGULAR, [], 'movistar_pc');
+        $this->assertSame(852.0, $ficha['precio_regular']);
+        $this->assertSame(639.0, $ficha['precio_promo_divisa']);
+        $this->assertSame(['$639.00', '$852.00'], [$ficha['promo_usd_fmt'], $ficha['regular_usd_fmt']]);
+
+        // 774.01 → ceil a 775 unidad; promo ceil(775*0.75)=582
+        $ficha2 = $svc->ficha($base + ['precio_unidad' => 774.01], 3, 10, [], 'movistar_pc');
+        $this->assertSame(775.0, $ficha2['precio_regular']);
+        $this->assertSame(582.0, $ficha2['precio_promo_divisa']);
+    }
+
     public function test_celular_lee_pantalla_camara_y_bateria(): void
     {
         $specs = (new EtiquetasPrecioService())->sugerirSpecsPc('REDMI 15 8/256GB 6.9" 50MP 7000MAH MIDNIGHT BLACK');

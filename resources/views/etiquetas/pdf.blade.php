@@ -390,8 +390,9 @@
                     } elseif ($marca !== '') {
                         $marcaFit = $fit('mvpcmarca' . $marca, mb_strtoupper($marca), $marcaW - $m(1.6), $fs([10, 9, 8, 7, 6]));
                     }
-                    $promoValor = $e['unidad_usd_fmt'] ?? $e['unidad_entero_fmt'] ?? $e['unidad_fmt'];
-                    $regValor = $e['regular_usd_fmt'] ?? $e['regular_entero_fmt'] ?? $e['unidad_fmt'];
+                    // Regular = precio unidad; promo = regular − 25% (ceil). Campos promo_* / regular_*.
+                    $promoValor = $e['promo_usd_fmt'] ?? $e['promo_entero_fmt'] ?? $e['unidad_usd_fmt'] ?? $e['unidad_fmt'];
+                    $regValor = $e['regular_usd_fmt'] ?? $e['regular_entero_fmt'] ?? $e['unidad_usd_fmt'] ?? $e['unidad_fmt'];
                     $promoFs = $fitSup([$promoValor], $promoW - $m(5), $fs([19, 17, 15, 14, 13, 12, 11]));
                     $regFs = $fitSup([$regValor], $regW - $m(4.5), $fs([14, 13, 12, 11, 10, 9]));
                     // Solo el monto: el REF ya viene en la plantilla (no pintar otro).

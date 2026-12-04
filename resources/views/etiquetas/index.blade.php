@@ -105,6 +105,9 @@
                         <span style="font-weight:500; text-transform:none;">%</span>
                     </span>
                 </label>
+                <div id="etq-mvpc-promo-wrap" class="etq-hint" style="display:none;">
+                    Precio regular = precio unidad · Promo en divisa = regular − {{ \App\Services\EtiquetasPrecioService::DESCUENTO_PROMO_MOVISTAR_PC }}% (↑)
+                </div>
                 <label id="etq-cant-mayor-wrap">
                     Precio mayor desde
                     <span style="display:flex; align-items:center; gap:6px;">
@@ -625,7 +628,8 @@ sup.etq-dec { font-size: .5em; vertical-align: top; position: relative; top: .12
         const esPc = conSpecs(tipo);
         document.getElementById('etq-count').textContent = lista.length;
         document.getElementById('etq-cant-mayor-wrap').style.display = esPc ? 'none' : '';
-        document.getElementById('etq-recargo-wrap').style.display = tipo === 'th_pc' || tipo === 'th_cel' || tipo === 'movistar_pc' ? '' : 'none';
+        document.getElementById('etq-recargo-wrap').style.display = tipo === 'th_pc' || tipo === 'th_cel' ? '' : 'none';
+        document.getElementById('etq-mvpc-promo-wrap').style.display = tipo === 'movistar_pc' ? '' : 'none';
         document.getElementById('etq-tipo-nota').textContent = 'Medida: ' + textoMedida(tipo);
         document.getElementById('etq-ancho-mm').value = medidaDe(tipo).ancho;
         document.getElementById('etq-alto-mm').value = medidaDe(tipo).alto;
@@ -873,8 +877,8 @@ sup.etq-dec { font-size: .5em; vertical-align: top; position: relative; top: .12
         const filaH = Math.min(7.2, (panH - 3.5) / filas.length);
         const icoPct = Math.min(6.2, filaH - 0.4) / base.ancho * 100;
         const filasHtml = filas.map(f => `<div class="fila" style="height:${filaH / panH * 100}%;"><img src="${ICONO_TH(f.icono)}" alt="" style="width:${icoPct}cqw; height:${icoPct}cqw;"><span style="padding-left:1.6cqw;">${f.html}</span></div>`).join('');
-        const promo = pu(p);
-        const regular = ceilPrecio(pu(p) * (1 + recargo() / 100));
+        const regular = pu(p);
+        const promo = ceilPrecio(pu(p) * 0.75);
         const marcaHtml = lk ? `<img src="${LOGOS[lk]}" alt="${esc(marca)}">` : (marca ? `<span style="font-size:${thFs(base, 9)};">${esc(marca.toUpperCase())}</span>` : '');
         return `
             <div class="etq-mvpc" style="${tamanoPreview('movistar_pc')}">

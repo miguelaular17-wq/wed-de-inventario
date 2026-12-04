@@ -84,6 +84,7 @@ class EtiquetasController extends Controller
             $data['items'],
             (int) ($data['cantidad_mayor'] ?? 3),
             (float) ($data['recargo_regular'] ?? EtiquetasPrecioService::RECARGO_REGULAR),
+            $tipo,
         );
         if ($fichas === []) {
             return back()->with('error', 'Ninguno de los productos de la lista está activo.');

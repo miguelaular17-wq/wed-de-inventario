@@ -30,6 +30,9 @@ class EtiquetasPrecioService
     /** Tecno House: el precio del sistema es la promo en divisa; el regular lleva este recargo (%). */
     public const RECARGO_REGULAR = 10;
 
+    /** Movistar PC: regular = precio unidad; promo en divisa = regular − este % (ceil). */
+    public const DESCUENTO_PROMO_MOVISTAR_PC = 25;
+
     public const TEXTO_UNIDAD = '1 PZA';
 
     public const TEXTO_UNIDAD_MAX = 14;
@@ -136,7 +139,7 @@ class EtiquetasPrecioService
      * @param  list<array{id: int, copias: int, specs?: array<string, ?string>, precio_unidad?: ?float, precio_mayor?: ?float, cantidad_mayor?: ?int}>  $items
      * @return list<array<string, mixed>>  Una entrada por etiqueta a imprimir, en el orden de la lista.
      */
-    public function armarEtiquetas(array $items, int $cantidadMayor, float $recargoRegular = self::RECARGO_REGULAR): array
+    public function armarEtiquetas(array $items, int $cantidadMayor, float $recargoRegular = self::RECARGO_REGULAR, string $tipo = 'clasica'): array
     {
         $ids = array_values(array_unique(array_map(fn ($i) => (int) $i['id'], $items)));
         if ($ids === []) {
@@ -161,7 +164,7 @@ class EtiquetasPrecioService
                 }
             }
             $cantidad = isset($item['cantidad_mayor']) && (int) $item['cantidad_mayor'] >= 2 ? (int) $item['cantidad_mayor'] : $cantidadMayor;
-            $ficha = $this->ficha($producto, $cantidad, $recargoRegular, $manual);
+            $ficha = $this->ficha($producto, $cantidad, $recargoRegular, $manual, $tipo);
             $ficha['texto_unidad'] = $this->textoUnidad($item['texto_unidad'] ?? null);
             $ficha['specs'] = $this->specsFinales($producto['nombre'], $item['specs'] ?? null);
             $ficha['logo_marca'] = $this->logoMarca($ficha['specs'], $producto['nombre']);
@@ -183,11 +186,19 @@ class EtiquetasPrecioService
      * @param  array{precio_unidad?: float, precio_mayor?: float}  $manual  precios escritos a mano: van tal cual, sin redondear
      * @return array<string, mixed>
      */
-    public function ficha(array $producto, int $cantidadMayor, float $recargoRegular = self::RECARGO_REGULAR, array $manual = []): array
+    public function ficha(array $producto, int $cantidadMayor, float $recargoRegular = self::RECARGO_REGULAR, array $manual = [], string $tipo = 'clasica'): array
     {
         $unidad = $manual['precio_unidad'] ?? $this->redondearArriba((float) $producto['precio_unidad']);
         $mayor = $manual['precio_mayor'] ?? $this->redondearArriba((float) $producto['precio_mayor']);
-        $regular = $this->redondearArriba($unidad * (1 + max(0, $recargoRegular) / 100));
+        if ($tipo === 'movistar_pc') {
+            // Regular = precio unidad; promo en divisa = regular − 25% (ceil).
+            $regular = $unidad;
+            $promoDivisa = $this->redondearArriba($unidad * (1 - self::DESCUENTO_PROMO_MOVISTAR_PC / 100));
+        } else {
+            // Tecno House: sistema = promo; regular = promo + recargo %.
+            $promoDivisa = $unidad;
+            $regular = $this->redondearArriba($unidad * (1 + max(0, $recargoRegular) / 100));
+        }
         $conMayor = $mayor > 0 && ($unidad <= 0 || $mayor < $unidad || array_key_exists('precio_mayor', $manual));
         $esPaquete = $conMayor && $unidad > 0 && $mayor >= $unidad && $cantidadMayor > 1;
         $porPieza = $esPaquete ? round($mayor / $cantidadMayor, 2) : $mayor;
@@ -211,6 +222,9 @@ class EtiquetasPrecioService
             'mayor_fmt' => $this->formatoPrecio($mayor),
             'unidad_entero_fmt' => $this->formatoPrecioEntero($unidad),
             'texto_unidad' => self::TEXTO_UNIDAD,
+            'precio_promo_divisa' => $promoDivisa,
+            'promo_entero_fmt' => $this->formatoPrecioEntero($promoDivisa),
+            'promo_usd_fmt' => $this->formatoPrecioDolar($promoDivisa),
             'precio_regular' => $regular,
             'regular_entero_fmt' => $this->formatoPrecioEntero($regular),
             'unidad_usd_fmt' => $this->formatoPrecioDolar($unidad),
