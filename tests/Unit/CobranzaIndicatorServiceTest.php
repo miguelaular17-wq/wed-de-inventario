@@ -46,4 +46,36 @@ class CobranzaIndicatorServiceTest extends TestCase
         $this->assertSame(150.0, $porEstatus['CRITICO']->total_saldo);
         $this->assertSame(1, $porEstatus['RECIENTE']->total_clientes);
     }
+
+    public function test_deuda_marcada_apartado_va_al_bucket_apartado(): void
+    {
+        $registros = collect([
+            (object) [
+                'id' => 1,
+                'sede_nombre' => 'DORAL',
+                'codigo_cliente' => 'C-001',
+                'id_documento' => 'FAC-1',
+                'saldo' => 100,
+                'estatus' => 'CRITICO',
+                'es_apartado' => true,
+            ],
+            (object) [
+                'id' => 2,
+                'sede_nombre' => 'DORAL',
+                'codigo_cliente' => 'C-001',
+                'id_documento' => 'FAC-2',
+                'saldo' => 40,
+                'estatus' => 'MOROSO',
+                'es_apartado' => false,
+            ],
+        ]);
+
+        $porEstatus = collect((new CobranzaIndicatorService())->calcular($registros)['por_estatus'])->keyBy('estatus');
+
+        $this->assertSame(1, $porEstatus['APARTADO']->total_clientes);
+        $this->assertSame(100.0, $porEstatus['APARTADO']->total_saldo);
+        $this->assertSame(1, $porEstatus['MOROSO']->total_clientes);
+        $this->assertSame(40.0, $porEstatus['MOROSO']->total_saldo);
+        $this->assertSame(0, $porEstatus['CRITICO']->total_clientes);
+    }
 }

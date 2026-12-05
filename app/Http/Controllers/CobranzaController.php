@@ -49,6 +49,7 @@ class CobranzaController extends Controller
             }
             $historialActual = $encabezados->anexar($query->get(), $ultimaFecha);
             $this->abonosWeb()->aplicar($historialActual);
+            $this->aplicarApartados($historialActual);
         }
 
         $resumenIndicadores = $indicadores->calcular($historialActual, $personalCodes);
@@ -174,6 +175,7 @@ class CobranzaController extends Controller
             ->orderBy('historial_cobranzas.nombre_cliente', 'asc')
             ->get();
         $this->abonosWeb()->aplicar($clientes_lista, 'saldo_usd', 'sede');
+        $this->aplicarApartados($clientes_lista);
         $this->anexarTelefonos($clientes_lista);
 
         if (config('app.debug')) {
@@ -498,6 +500,7 @@ class CobranzaController extends Controller
             }
             $historialActual = $encabezados->anexar($query->get(), $ultimaFecha);
             $this->abonosWeb()->aplicar($historialActual);
+            $this->aplicarApartados($historialActual);
         }
 
         $resumenIndicadores = $indicadores->calcular($historialActual, $personalCodes);
@@ -581,6 +584,7 @@ class CobranzaController extends Controller
                 ->get();
             $historial = $encabezados->anexar($historial, $ultimaFecha);
             $this->abonosWeb()->aplicar($historial);
+            $this->aplicarApartados($historial);
         }
 
         $resumen = $indicadores->deudoresUnicos($historial, $personalCodes);
@@ -643,6 +647,48 @@ class CobranzaController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Documento marcado como pagado manualmente.',
+        ]);
+    }
+
+    /** Marca / desmarca una deuda como APARTADO (aparece en el indicador de arriba). */
+    public function marcarApartado(Request $request)
+    {
+        $request->validate([
+            'id_documento' => 'required|string',
+        ]);
+
+        $clave = $this->claveDocumento($request->id_documento);
+        if ($clave === '') {
+            return response()->json(['success' => false, 'message' => 'Documento inválido.'], 422);
+        }
+
+        if (! \Illuminate\Support\Facades\Schema::connection('pgsql')->hasTable('cobranza_apartados')) {
+            return response()->json(['success' => false, 'message' => 'Falta la tabla cobranza_apartados (correr migraciones).'], 500);
+        }
+
+        $db = \Illuminate\Support\Facades\DB::connection('pgsql')->table('cobranza_apartados');
+        $existe = $db->where('id_documento', $clave)->exists();
+        if ($existe) {
+            $db->where('id_documento', $clave)->delete();
+
+            return response()->json([
+                'success' => true,
+                'apartado' => false,
+                'message' => 'La deuda ya no está marcada como apartado.',
+            ]);
+        }
+
+        $db->insert([
+            'id_documento' => $clave,
+            'user_id' => auth()->id(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'apartado' => true,
+            'message' => 'Deuda marcada como apartado.',
         ]);
     }
 
@@ -1903,7 +1949,36 @@ class CobranzaController extends Controller
             $query->whereDate('historial_cobranzas.fecha_emision', '<=', $hasta);
         }
         if ($estatus = trim((string) $request->input('filtro_estatus', ''))) {
-            $query->where('historial_cobranzas.estatus', strtoupper($estatus));
+            $estatus = strtoupper($estatus);
+            $tieneApartados = \Illuminate\Support\Facades\Schema::connection('pgsql')->hasTable('cobranza_apartados');
+            if ($estatus === 'APARTADO') {
+                if ($tieneApartados) {
+                    $query->whereExists(function ($q) {
+                        $q->select(\Illuminate\Support\Facades\DB::raw(1))
+                            ->from('cobranza_apartados as a')
+                            ->where(function ($w) {
+                                $w->whereColumn('a.id_documento', 'historial_cobranzas.numero_documento')
+                                    ->orWhereColumn('a.id_documento', 'historial_cobranzas.id_documento')
+                                    ->orWhereColumn('a.id_documento', 'historial_cobranzas.factura_padre');
+                            });
+                    });
+                } else {
+                    $query->where('historial_cobranzas.estatus', 'APARTADO');
+                }
+            } else {
+                $query->where('historial_cobranzas.estatus', $estatus);
+                if ($tieneApartados) {
+                    $query->whereNotExists(function ($q) {
+                        $q->select(\Illuminate\Support\Facades\DB::raw(1))
+                            ->from('cobranza_apartados as a')
+                            ->where(function ($w) {
+                                $w->whereColumn('a.id_documento', 'historial_cobranzas.numero_documento')
+                                    ->orWhereColumn('a.id_documento', 'historial_cobranzas.id_documento')
+                                    ->orWhereColumn('a.id_documento', 'historial_cobranzas.factura_padre');
+                            });
+                    });
+                }
+            }
         }
     }
 
@@ -1997,7 +2072,10 @@ class CobranzaController extends Controller
             $query->whereIn('codigo_cliente', $personalCodes);
         }
 
-        return $encabezados->anexar($query->get(), $snap);
+        $rows = $encabezados->anexar($query->get(), $snap);
+        $this->aplicarApartados($rows);
+
+        return $rows;
     }
 
     /** Abonos registrados en el flujo de caja de Cobranza: bajan el saldo que trae Profit. */
@@ -2017,6 +2095,49 @@ class CobranzaController extends Controller
                         ->orWhereColumn('p.id_documento', 'historial_cobranzas.factura_padre');
                 });
         });
+    }
+
+    /**
+     * Aplica marcas manuales de apartado sobre la colección (estatus + es_apartado).
+     * Usa numero_documento, id_documento o factura_padre como clave.
+     */
+    private function aplicarApartados($filas): void
+    {
+        $lista = collect($filas);
+        if ($lista->isEmpty()
+            || ! \Illuminate\Support\Facades\Schema::connection('pgsql')->hasTable('cobranza_apartados')) {
+            foreach ($lista as $fila) {
+                $fila->es_apartado = (bool) ($fila->es_apartado ?? false);
+            }
+
+            return;
+        }
+
+        $claves = \Illuminate\Support\Facades\DB::connection('pgsql')
+            ->table('cobranza_apartados')
+            ->pluck('id_documento')
+            ->map(fn ($v) => $this->claveDocumento((string) $v))
+            ->filter()
+            ->flip();
+
+        foreach ($lista as $fila) {
+            $candidatos = [
+                $this->claveDocumento((string) ($fila->numero_documento ?? '')),
+                $this->claveDocumento((string) ($fila->id_documento ?? '')),
+                $this->claveDocumento((string) ($fila->factura_padre ?? '')),
+            ];
+            $marcado = false;
+            foreach ($candidatos as $clave) {
+                if ($clave !== '' && $claves->has($clave)) {
+                    $marcado = true;
+                    break;
+                }
+            }
+            $fila->es_apartado = $marcado;
+            if ($marcado) {
+                $fila->estatus = 'APARTADO';
+            }
+        }
     }
 
     private function anexarTelefonos($filas): void

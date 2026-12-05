@@ -48,15 +48,32 @@ class CobranzaIndicatorService
             foreach ($clientes as $registrosCliente) {
                 $primero = $registrosCliente->first();
                 $codigo = $this->normalizar($primero->codigo_cliente ?? null);
-                $saldoCliente = round((float) $registrosCliente->sum('saldo'), 2);
-                $estatus = $this->estatusMasCritico($registrosCliente);
                 $esPersonal = $personales->has($codigo);
-
-                $estatusTotales[$estatus]['clientes']++;
-                $estatusTotales[$estatus]['saldo'] += $saldoCliente;
                 $tipo = $esPersonal ? 'personales' : 'regulares';
-                $estatusTotales[$estatus][$tipo]++;
-                $estatusTotales[$estatus]['saldo_'.$tipo] += $saldoCliente;
+
+                // Deudas marcadas como apartado van al bucket APARTADO; el resto, al peor estatus de aging.
+                $apartados = $registrosCliente->filter(fn ($r) => $this->esApartado($r));
+                $resto = $registrosCliente->reject(fn ($r) => $this->esApartado($r));
+
+                if ($apartados->isNotEmpty()) {
+                    $saldoApartado = round((float) $apartados->sum('saldo'), 2);
+                    $estatusTotales['APARTADO']['clientes']++;
+                    $estatusTotales['APARTADO']['saldo'] += $saldoApartado;
+                    $estatusTotales['APARTADO'][$tipo]++;
+                    $estatusTotales['APARTADO']['saldo_'.$tipo] += $saldoApartado;
+                }
+
+                if ($resto->isNotEmpty()) {
+                    $saldoResto = round((float) $resto->sum('saldo'), 2);
+                    $estatus = $this->estatusMasCritico($resto);
+                    if ($estatus === 'APARTADO') {
+                        $estatus = 'RECIENTE';
+                    }
+                    $estatusTotales[$estatus]['clientes']++;
+                    $estatusTotales[$estatus]['saldo'] += $saldoResto;
+                    $estatusTotales[$estatus][$tipo]++;
+                    $estatusTotales[$estatus]['saldo_'.$tipo] += $saldoResto;
+                }
             }
         }
 
@@ -185,6 +202,15 @@ class CobranzaIndicatorService
             ->map(fn ($estatus) => isset($prioridad[$estatus]) ? $estatus : 'RECIENTE')
             ->sortByDesc(fn ($estatus) => $prioridad[$estatus])
             ->first() ?? 'RECIENTE';
+    }
+
+    private function esApartado(object $registro): bool
+    {
+        if (! empty($registro->es_apartado)) {
+            return true;
+        }
+
+        return strtoupper(trim((string) ($registro->estatus ?? ''))) === 'APARTADO';
     }
 
     private function normalizar(mixed $valor): string

@@ -472,6 +472,9 @@
                                 <button type="button" class="btn secondary" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; border: 1px solid #ccc; background-color: #f8f9fa; cursor: pointer; color: #333;" onclick='marcarPagado(@json($claveNota), this)'>
                                     Pagado
                                 </button>
+                                <button type="button" class="btn secondary" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; margin-left: 4px; cursor: pointer; {{ !empty($c->es_apartado) ? 'border: 1px solid #64748b; background-color: #e2e8f0; color: #334155;' : 'border: 1px solid #cbd5e1; background-color: #f8fafc; color: #475569;' }}" onclick='marcarApartado(@json($claveNota), this)' title="{{ !empty($c->es_apartado) ? 'Quitar de apartado' : 'Marcar como apartado (sale en el indicador de arriba)' }}">
+                                    {{ !empty($c->es_apartado) ? '✓ Apartado' : 'Apartado' }}
+                                </button>
                                 <button type="button" class="btn secondary" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; border: 1px solid #93c5fd; background-color: #eff6ff; cursor: pointer; color: #1e40af; margin-left: 4px;" onclick="abrirModalLlamadas(@json($c->codigo), @json($c->cliente), @json($c->telefono_celular ?? ''))">
                                     📞 Llamadas
                                 </button>
@@ -1168,6 +1171,42 @@
                 window.location.reload();
             } else {
                 alert(res.message || 'Error al marcar como pagado');
+                btn.disabled = false;
+                btn.innerText = originalText;
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error de conexión');
+            btn.disabled = false;
+            btn.innerText = originalText;
+        }
+    }
+
+    async function marcarApartado(idDocumento, btn) {
+        const ya = (btn.innerText || '').includes('✓');
+        if (!confirm(ya
+            ? '¿Quitar esta deuda de APARTADO? Volverá a contarse en Crítico / Moroso / Reciente.'
+            : '¿Marcar esta deuda como APARTADO? Aparecerá en el indicador APARTADO de arriba.')) {
+            return;
+        }
+        const originalText = btn.innerText;
+        btn.disabled = true;
+        btn.innerText = '...';
+        try {
+            const response = await fetch("{{ route('cobranza.marcar_apartado') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: JSON.stringify({ id_documento: idDocumento })
+            });
+            const res = await response.json();
+            if (res.success) {
+                window.location.reload();
+            } else {
+                alert(res.message || 'Error al marcar como apartado');
                 btn.disabled = false;
                 btn.innerText = originalText;
             }
