@@ -115,19 +115,16 @@ class CuadreCajaService
         }
         $clavesCol = [];
 
-        $cajasOcultas = ['CAJA COBRANZA', 'CAJA RRHH'];
-
         foreach ($cierres as $cierre) {
+            if ($this->esCajaOculta($cierre)) {
+                continue;
+            }
             if ($modo === 'sedes') {
                 $col = strtoupper(trim((string) $cierre->sede));
                 $etiquetaCol = $etiquetas[$col] ?? $col;
             } else {
                 $col = trim((string) ($cierre->codigo_caja ?: $cierre->descripcion_caja ?: 'SIN CAJA'));
                 $etiquetaCol = trim((string) ($cierre->descripcion_caja ?: $cierre->codigo_caja ?: 'Sin caja'));
-                $nombreCaja = mb_strtoupper($etiquetaCol !== '' ? $etiquetaCol : $col, 'UTF-8');
-                if (in_array($nombreCaja, $cajasOcultas, true)) {
-                    continue;
-                }
             }
             if ($col === '') {
                 $col = 'SIN';
@@ -283,15 +280,13 @@ class CuadreCajaService
         }
 
         $metodosCuadre = config('cuadre_caja.metodos_cuadre', []);
-        $cajasOcultas = ['CAJA COBRANZA', 'CAJA RRHH'];
         $etiquetas = config('inventario.display', []);
         $forma = $clave;
         $cuenta = null;
         $porCierre = [];
 
         foreach ($cierres as $cierre) {
-            $nombreCaja = mb_strtoupper(trim((string) ($cierre->descripcion_caja ?: $cierre->codigo_caja ?: '')), 'UTF-8');
-            if ($sede && in_array($nombreCaja, $cajasOcultas, true)) {
+            if ($this->esCajaOculta($cierre)) {
                 continue;
             }
 
@@ -588,7 +583,9 @@ class CuadreCajaService
             $query->whereNotNull('conciliado_at')->where('estado_tesoreria', '<>', CuadreCaja::CERRADO);
         }
 
-        $cierres = $query->orderBy('fecha_cierre')->orderBy('sede')->orderBy('codigo_caja')->orderBy('id_cierre')->get();
+        $cierres = $query->orderBy('fecha_cierre')->orderBy('sede')->orderBy('codigo_caja')->orderBy('id_cierre')->get()
+            ->reject(fn (CuadreCaja $c) => $this->esCajaOculta($c))
+            ->values();
         $this->completarNombres($cierres);
         $this->prefetchDevolucionesParaCierres($cierres);
         $filas = $cierres
@@ -1846,6 +1843,23 @@ class CuadreCajaService
     public function clave(?string $metodo, ?string $cuenta): string
     {
         return strtoupper(trim((string) $metodo)).'|'.strtoupper(trim((string) $cuenta));
+    }
+
+    /** Cajas que no deben salir en el arqueo ni en el dashboard (Cobranza, RRHH, etc.). */
+    public function esCajaOculta(CuadreCaja $cuadre): bool
+    {
+        $nombre = mb_strtoupper(trim((string) ($cuadre->descripcion_caja ?: $cuadre->codigo_caja ?: '')), 'UTF-8');
+        if ($nombre === '') {
+            return false;
+        }
+        foreach (config('cuadre_caja.cajas_ocultas', []) as $patron) {
+            $patron = mb_strtoupper(trim((string) $patron), 'UTF-8');
+            if ($patron !== '' && ($nombre === $patron || str_contains($nombre, $patron))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** Descuentos u otras formas de Suite que no son dinero a cuadrar. */

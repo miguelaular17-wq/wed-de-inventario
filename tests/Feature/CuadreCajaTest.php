@@ -788,6 +788,36 @@ class CuadreCajaTest extends TestCase
             ->assertSee('BINANCE');
     }
 
+    public function test_caja_cobranza_no_aparece_en_el_arqueo_ni_en_el_dashboard(): void
+    {
+        $cobranza = CuadreCaja::create([
+            'sede' => 'DORAL', 'fecha_cierre' => '2026-10-30', 'codigo_caja' => 'CJA06',
+            'descripcion_caja' => 'CAJA COBRANZA', 'usuario' => '999', 'usuario_nombre' => 'COBRANZA',
+            'factor_cambio' => 889.26,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $cobranza->id, 'codigo_metodo' => '02', 'forma_pago' => 'EFECTIVO $',
+            'en_dolares' => true, 'ingresos' => 500, 'ingresos_usd' => 500,
+        ]);
+
+        $svc = app(CuadreCajaService::class);
+        $this->assertTrue($svc->esCajaOculta($cobranza));
+
+        $lista = $svc->consolidado(\Carbon\Carbon::parse('2026-10-30'), \Carbon\Carbon::parse('2026-10-30'), 'DORAL');
+        $ids = collect($lista['filas'])->map(fn ($f) => (int) $f['cierre']->id)->all();
+        $this->assertNotContains($cobranza->id, $ids);
+        $this->assertContains($this->cierre->id, $ids);
+
+        $matriz = $svc->matrizDashboard(\Carbon\Carbon::parse('2026-10-30'), \Carbon\Carbon::parse('2026-10-30'), 'DORAL');
+        $columnas = collect($matriz['columnas'])->pluck('etiqueta')->map(fn ($e) => mb_strtoupper((string) $e, 'UTF-8'))->all();
+        $this->assertNotContains('CAJA COBRANZA', $columnas);
+
+        $this->actingAs($this->usuario('tesoreria'))
+            ->get(route('cuadre_caja.index', ['desde' => '2026-10-30', 'hasta' => '2026-10-30', 'sede' => 'DORAL']))
+            ->assertOk()
+            ->assertDontSee('CAJA COBRANZA');
+    }
+
     public function test_consolidado_incluye_cuentas_de_nunes_aunque_el_catalogo_fijo_sea_solo_doral(): void
     {
         $nunes = CuadreCaja::create([

@@ -64,6 +64,12 @@ return [
     'metodo_devolucion_efectivo' => 'NDC1',
 
     /*
+     * Cajas que no entran al arqueo ni al dashboard de Tesorería (por descripción).
+     * Se compara en mayúsculas contra descripcion_caja / codigo_caja.
+     */
+    'cajas_ocultas' => ['CAJA COBRANZA', 'CAJA RRHH'],
+
+    /*
      * Formas que Suite manda en el cierre pero no son dinero a cuadrar (p. ej. descuento promocional, nómina).
      * Se comparan contra el nombre (contiene) o el código de método (igual). No salen en el arqueo ni en el dashboard.
      */
