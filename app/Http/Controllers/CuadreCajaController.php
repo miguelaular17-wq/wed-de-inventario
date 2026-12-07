@@ -128,7 +128,6 @@ class CuadreCajaController extends Controller
         $data = $request->validate([
             'accion' => ['required', 'in:procesar,cerrar'],
             'motivo' => ['nullable', 'required_if:accion,cerrar', 'in:'.implode(',', array_keys(config('cuadre_caja.motivos_cierre', [])))],
-            'aplicar_faltante_cajera' => ['nullable', 'required_if:motivo,faltante', 'in:0,1'],
             'montos' => ['nullable', 'array'],
             'montos.*' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'lotes' => ['nullable', 'array'],
@@ -143,8 +142,6 @@ class CuadreCajaController extends Controller
             'lotes.*.*.lote.max' => 'El número de lote es demasiado largo.',
             'motivo.required_if' => 'Elige el motivo del cierre.',
             'motivo.in' => 'Elige un motivo de cierre de la lista.',
-            'aplicar_faltante_cajera.required_if' => 'Indica si el faltante se aplica a la cajera o no.',
-            'aplicar_faltante_cajera.in' => 'Indica si el faltante se aplica a la cajera o no.',
             'observacion.required' => 'Escribe una observación sobre el cierre de la caja.',
             'montos.*.numeric' => 'Los montos deben ser números.',
             'montos.*.min' => 'Los montos no pueden ser negativos.',
@@ -154,8 +151,6 @@ class CuadreCajaController extends Controller
         $lotes = $data['lotes'] ?? [];
         try {
             if ($data['accion'] === 'cerrar') {
-                $aplicar = ($data['motivo'] ?? '') === 'faltante'
-                    && (string) ($data['aplicar_faltante_cajera'] ?? '') === '1';
                 $this->cuadres->cerrar(
                     $cuadre,
                     $data['montos'] ?? null,
@@ -163,19 +158,14 @@ class CuadreCajaController extends Controller
                     $data['motivo'],
                     $data['observacion'],
                     $request->user(),
-                    $aplicar,
                 );
-                $mensaje = $aplicar
-                    ? 'Caja cerrada. El faltante quedó cargado a la cajera en Nómina.'
-                    : 'Caja cerrada.';
+                $mensaje = 'Caja cerrada.';
             } else {
                 $this->cuadres->procesar($cuadre, $data['montos'] ?? [], $lotes, $data['observacion'], $request->user());
                 $mensaje = 'Caja procesada. Se puede reabrir si hay que corregirla.';
             }
         } catch (\DomainException $e) {
             return $this->alCuadre($request, $cuadre)->withInput()->with('error', $e->getMessage());
-        } catch (\Illuminate\Validation\ValidationException $e) {
-            return $this->alCuadre($request, $cuadre)->withInput()->withErrors($e->errors());
         }
         if (collect($lotes)->flatten(1)->filter(fn ($l) => trim((string) ($l['lote'] ?? '')) !== '')->isNotEmpty()) {
             $mensaje .= ' Los lotes de punto de venta quedaron registrados en Tesorería.';

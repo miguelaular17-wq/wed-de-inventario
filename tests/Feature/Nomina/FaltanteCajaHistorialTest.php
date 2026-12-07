@@ -73,6 +73,9 @@ class FaltanteCajaHistorialTest extends TestCase
             ->get(route('nomina.faltante_caja.historial', ['q' => 'Ana']))
             ->assertOk()
             ->assertSee('Ana Cajera')
+            ->assertSee('Entró a la cuenta')
+            ->assertSee('Bajó de la cuenta')
+            ->assertSee('En cuenta · por decidir')
             ->assertSee('turno mañana')
             ->assertSee('corrección')
             ->assertDontSee('Faltante de caja: Luis');
@@ -81,7 +84,8 @@ class FaltanteCajaHistorialTest extends TestCase
             ->get(route('nomina.faltante_caja.historial', $luis))
             ->assertOk()
             ->assertSee('Luis Call Center')
-            ->assertSee('Faltante de caja: Luis')
+            ->assertSee('Luis')
+            ->assertSee('Entró a la cuenta')
             ->assertDontSee('turno mañana');
 
         $this->actingAs($user)

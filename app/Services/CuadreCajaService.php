@@ -7,16 +7,13 @@ use App\Models\CuadreCaja;
 use App\Models\CuadreCajaConteo;
 use App\Models\CuadreCajaLote;
 use App\Models\CuadreCajaPago;
-use App\Models\Nomina\NominaComisionDescuento;
 use App\Models\Nomina\NominaEmpleado;
 use App\Models\TesoreriaIngreso;
 use App\Models\User;
-use App\Services\Nomina\FaltanteCajaService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Cuadre de caja: lo que cobró cada caja en el día según Suite contra lo que
@@ -887,12 +884,6 @@ class CuadreCajaService
     }
 
     /**
-     * Total en Bs de las devoluciones de esa cajera ese día, atribuidas a esta caja.
-     * Suite no guarda codigo_caja en el DEV: se usa la estación del documento mapeada
-     * a caja vía los pagos del mismo día (así CAJA 01 y CAJA ADMON de la misma cajera
-     * no comparten el mismo monto de EFECTIVO DEVOLUCION).
-     */
-    /**
      * Precarga devoluciones/estaciones de todos los cierres del listado (pocas queries
      * por sede+día en vez de 2–3 por caja).
      *
@@ -909,40 +900,10 @@ class CuadreCajaService
         $porDia = $cierres->filter(fn (CuadreCaja $c) => $c->usuario && $c->fecha_cierre)
             ->groupBy(fn (CuadreCaja $c) => strtoupper((string) $c->sede).'|'.$c->fecha_cierre->toDateString());
 
-        $puedeEstacion = $this->tieneColumna('ventas_documentos', 'estacion')
-            && $this->tieneTabla('ventas_pagos')
-            && $this->tieneColumna('ventas_pagos', 'codigo_caja');
-
         foreach ($porDia as $claveDia => $grupo) {
             [$sede, $fecha] = explode('|', $claveDia, 2);
             /** @var Collection<int, CuadreCaja> $grupo */
-
-            if ($puedeEstacion && ! array_key_exists($claveDia, $this->hayMapeoEstacionCache)) {
-                $pares = DB::table('ventas_pagos as p')
-                    ->join('ventas_documentos as d', function ($j) {
-                        $j->on('p.sede', '=', 'd.sede')
-                            ->on('p.numero_documento', '=', 'd.numero_documento');
-                    })
-                    ->where('p.sede', $sede)
-                    ->whereBetween('p.fecha', [$fecha, $fecha.' 23:59:59'])
-                    ->whereBetween('d.fecha', [$fecha, $fecha.' 23:59:59'])
-                    ->whereNotNull('d.estacion')->where('d.estacion', '!=', '')
-                    ->whereNotNull('p.codigo_caja')->where('p.codigo_caja', '!=', '')
-                    ->select('d.estacion', 'p.codigo_caja')
-                    ->distinct()
-                    ->get();
-                $this->hayMapeoEstacionCache[$claveDia] = $pares->isNotEmpty();
-                $porCaja = [];
-                foreach ($pares as $p) {
-                    $porCaja[(string) $p->codigo_caja][(string) $p->estacion] = true;
-                }
-                foreach ($grupo as $c) {
-                    $caja = (string) $c->codigo_caja;
-                    $this->estacionesCache[$claveDia.'|'.$caja] = isset($porCaja[$caja])
-                        ? array_keys($porCaja[$caja])
-                        : ($this->hayMapeoEstacionCache[$claveDia] ? [] : null);
-                }
-            }
+            $this->cargarMapeoEstacionesDelDia($sede, $fecha, $grupo);
 
             $devs = DB::table('ventas_documentos')
                 ->where('sede', $sede)
@@ -951,67 +912,278 @@ class CuadreCajaService
                 ->where(fn ($q) => $q->whereNull('estado')->orWhereRaw("LOWER(estado) = 'registrado'"))
                 ->get(['usuario', 'estacion', 'total_neto_bs']);
 
+            $hermanas = $this->cuadresDelDiaPorUsuario($sede, $fecha, $grupo);
+
             foreach ($grupo as $c) {
                 $ced = $this->cedula((string) $c->usuario);
-                $usuarios = array_flip(array_filter([(string) $c->usuario, $ced, 'V'.$ced, 'E'.$ced]));
                 $cacheKey = $claveDia.'|'.$ced.'|'.(string) $c->codigo_caja;
                 if (array_key_exists($cacheKey, $this->devolucionesCache)) {
                     continue;
                 }
-
-                $estaciones = $this->estacionesDeLaCaja($c, $fecha);
-                $suma = 0.0;
-                foreach ($devs as $d) {
-                    if (! isset($usuarios[(string) $d->usuario])) {
-                        continue;
-                    }
-                    if ($estaciones !== null) {
-                        if ($estaciones === [] || ! in_array((string) $d->estacion, $estaciones, true)) {
-                            continue;
-                        }
-                    }
-                    $suma += (float) $d->total_neto_bs;
-                }
-                $this->devolucionesCache[$cacheKey] = $suma;
+                $this->devolucionesCache[$cacheKey] = $this->sumarDevolucionesDeCaja(
+                    $c,
+                    $fecha,
+                    $devs,
+                    $hermanas[$ced] ?? collect([$c])
+                );
             }
         }
     }
 
+    /**
+     * Total en Bs de las devoluciones de esa cajera ese día, atribuidas a esta caja.
+     * Suite no guarda codigo_caja en el DEV: se usa (1) nombre de estación tipo caja-03,
+     * (2) estación de ventas del día vía pagos, (3) la caja principal del cajero si la
+     * estación no está reclamada por otra caja. Así CAJA 01 y CAJA ADMON no comparten el monto.
+     */
     private function devolucionesBs(CuadreCaja $cuadre): ?float
     {
         if (! $this->tieneTabla('ventas_documentos') || ! $this->tieneColumna('ventas_documentos', 'usuario') || ! $cuadre->usuario || ! $cuadre->fecha_cierre) {
             return null;
         }
         $fecha = $cuadre->fecha_cierre->toDateString();
-        $cacheKey = strtoupper((string) $cuadre->sede).'|'.$fecha.'|'.$this->cedula((string) $cuadre->usuario).'|'.(string) $cuadre->codigo_caja;
+        $cedula = $this->cedula((string) $cuadre->usuario);
+        $cacheKey = strtoupper((string) $cuadre->sede).'|'.$fecha.'|'.$cedula.'|'.(string) $cuadre->codigo_caja;
         if (array_key_exists($cacheKey, $this->devolucionesCache)) {
             return $this->devolucionesCache[$cacheKey];
         }
 
-        $cedula = $this->cedula((string) $cuadre->usuario);
         $usuarios = array_values(array_unique(array_filter([(string) $cuadre->usuario, $cedula, 'V'.$cedula, 'E'.$cedula])));
-
-        $q = DB::table('ventas_documentos')
+        $devs = DB::table('ventas_documentos')
             ->where('sede', $cuadre->sede)
             ->whereBetween('fecha', [$fecha, $fecha.' 23:59:59'])
             ->where('tipo_documento', 'DEV')
             ->where(fn ($q) => $q->whereNull('estado')->orWhereRaw("LOWER(estado) = 'registrado'"))
-            ->whereIn('usuario', $usuarios);
+            ->whereIn('usuario', $usuarios)
+            ->get(['usuario', 'estacion', 'total_neto_bs']);
 
-        $estaciones = $this->estacionesDeLaCaja($cuadre, $fecha);
-        if ($estaciones !== null) {
-            if ($estaciones === []) {
-                return $this->devolucionesCache[$cacheKey] = 0.0;
+        $hermanas = $this->cuadresDelDiaPorUsuario((string) $cuadre->sede, $fecha, collect([$cuadre]))[$cedula] ?? collect([$cuadre]);
+
+        return $this->devolucionesCache[$cacheKey] = $this->sumarDevolucionesDeCaja($cuadre, $fecha, $devs, $hermanas);
+    }
+
+    /**
+     * @param  Collection<int, object{usuario?: mixed, estacion?: mixed, total_neto_bs?: mixed}>  $devs
+     * @param  Collection<int, CuadreCaja>  $hermanas
+     */
+    private function sumarDevolucionesDeCaja(CuadreCaja $cuadre, string $fecha, Collection $devs, Collection $hermanas): float
+    {
+        $ced = $this->cedula((string) $cuadre->usuario);
+        $usuarios = array_flip(array_filter([(string) $cuadre->usuario, $ced, 'V'.$ced, 'E'.$ced]));
+        $suma = 0.0;
+        foreach ($devs as $d) {
+            if (! isset($usuarios[(string) ($d->usuario ?? '')])) {
+                continue;
             }
-            $q->whereIn('estacion', $estaciones);
+            if (! $this->devolucionPerteneceACaja((string) ($d->estacion ?? ''), $cuadre, $fecha, $hermanas)) {
+                continue;
+            }
+            $suma += (float) ($d->total_neto_bs ?? 0);
         }
 
-        return $this->devolucionesCache[$cacheKey] = (float) $q->sum('total_neto_bs');
+        return round($suma, 2);
+    }
+
+    /**
+     * @param  Collection<int, CuadreCaja>  $hermanas  cajas del mismo cajero ese día
+     */
+    private function devolucionPerteneceACaja(string $estacion, CuadreCaja $cuadre, string $fecha, Collection $hermanas): bool
+    {
+        $estacion = trim($estacion);
+
+        if ($estacion !== '' && $this->estacionCoincideConCaja($estacion, $cuadre)) {
+            return true;
+        }
+
+        $mapeadas = $this->estacionesDeLaCaja($cuadre, $fecha);
+        if ($mapeadas !== null && $mapeadas !== [] && $estacion !== '' && in_array($estacion, $mapeadas, true)) {
+            return true;
+        }
+
+        if ($estacion !== '' && $this->estacionReclamadaPorOtraCaja($estacion, $cuadre, $fecha, $hermanas)) {
+            return false;
+        }
+
+        // Estación vacía o sin dueño claro: solo la caja principal del cajero (no ADMON si hay otra).
+        return $this->esCajaPrincipalDelUsuario($cuadre, $hermanas);
+    }
+
+    private function estacionCoincideConCaja(string $estacion, CuadreCaja $cuadre): bool
+    {
+        $est = mb_strtolower(trim($estacion), 'UTF-8');
+        $codigo = mb_strtoupper(trim((string) $cuadre->codigo_caja), 'UTF-8');
+        $desc = mb_strtoupper(trim((string) ($cuadre->descripcion_caja ?: '')), 'UTF-8');
+        $esAdmon = str_contains($codigo, 'ADMON') || str_contains($desc, 'ADMON') || str_contains($desc, 'ADMIN');
+
+        if ($esAdmon) {
+            return str_contains($est, 'admon') || str_contains($est, 'admin');
+        }
+
+        $num = null;
+        if (preg_match('/(\d+)/', $codigo, $m)) {
+            $num = (int) $m[1];
+        } elseif (preg_match('/(\d+)/', $desc, $m)) {
+            $num = (int) $m[1];
+        }
+        if ($num === null) {
+            return false;
+        }
+
+        $n = (string) $num;
+        $nPad = str_pad($n, 2, '0', STR_PAD_LEFT);
+
+        return (bool) preg_match(
+            '/(?:^|[^a-z0-9])(?:caja|cja|sti[\s\-_]*caja)[\s\-_\/]*0*'.$n.'(?:[^0-9]|$)/u',
+            $est
+        ) || (bool) preg_match('/(?:^|[^a-z0-9])caja'.$nPad.'(?:[^0-9]|$)/u', $est);
+    }
+
+    /**
+     * @param  Collection<int, CuadreCaja>  $hermanas
+     */
+    private function estacionReclamadaPorOtraCaja(string $estacion, CuadreCaja $cuadre, string $fecha, Collection $hermanas): bool
+    {
+        foreach ($hermanas as $otra) {
+            if ((string) $otra->codigo_caja === (string) $cuadre->codigo_caja) {
+                continue;
+            }
+            if ($this->estacionCoincideConCaja($estacion, $otra)) {
+                return true;
+            }
+            $mapeadas = $this->estacionesDeLaCaja($otra, $fecha);
+            if ($mapeadas !== null && in_array($estacion, $mapeadas, true)) {
+                return true;
+            }
+        }
+
+        // También estaciones mapeadas a otras cajas del día (aunque sea otro cajero).
+        $sede = strtoupper((string) $cuadre->sede);
+        $mapeoKey = $sede.'|'.$fecha;
+        if (! empty($this->hayMapeoEstacionCache[$mapeoKey])) {
+            foreach ($this->estacionesCache as $key => $lista) {
+                if (! is_array($lista) || $lista === []) {
+                    continue;
+                }
+                if (! str_starts_with((string) $key, $sede.'|'.$fecha.'|')) {
+                    continue;
+                }
+                $cajaKey = substr((string) $key, strlen($sede.'|'.$fecha.'|'));
+                if ($cajaKey === (string) $cuadre->codigo_caja) {
+                    continue;
+                }
+                if (in_array($estacion, $lista, true)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  Collection<int, CuadreCaja>  $hermanas
+     */
+    private function esCajaPrincipalDelUsuario(CuadreCaja $cuadre, Collection $hermanas): bool
+    {
+        $ordenadas = $hermanas->sortBy(function (CuadreCaja $c) {
+            $codigo = mb_strtoupper(trim((string) $c->codigo_caja), 'UTF-8');
+            $desc = mb_strtoupper(trim((string) ($c->descripcion_caja ?: '')), 'UTF-8');
+            $admon = str_contains($codigo, 'ADMON') || str_contains($desc, 'ADMON') || str_contains($desc, 'ADMIN') ? 1 : 0;
+            $num = 999;
+            if (preg_match('/(\d+)/', $codigo, $m) || preg_match('/(\d+)/', $desc, $m)) {
+                $num = (int) $m[1];
+            }
+
+            return sprintf('%d-%03d-%s', $admon, $num, $codigo);
+        })->values();
+
+        $principal = $ordenadas->first();
+
+        return $principal && (string) $principal->codigo_caja === (string) $cuadre->codigo_caja;
+    }
+
+    /**
+     * Cajas del mismo día/sede indexadas por cédula del cajero.
+     *
+     * @param  Collection<int, CuadreCaja>  $conocidas
+     * @return array<string, Collection<int, CuadreCaja>>
+     */
+    private function cuadresDelDiaPorUsuario(string $sede, string $fecha, Collection $conocidas): array
+    {
+        $todos = CuadreCaja::query()
+            ->where('sede', $sede)
+            ->whereDate('fecha_cierre', $fecha)
+            ->get(['id', 'sede', 'fecha_cierre', 'codigo_caja', 'descripcion_caja', 'usuario']);
+
+        if ($todos->isEmpty()) {
+            $todos = $conocidas;
+        } else {
+            foreach ($conocidas as $c) {
+                if (! $todos->contains(fn (CuadreCaja $x) => (int) $x->id === (int) $c->id)) {
+                    $todos->push($c);
+                }
+            }
+        }
+
+        $out = [];
+        foreach ($todos as $c) {
+            $ced = $this->cedula((string) $c->usuario);
+            if ($ced === '') {
+                continue;
+            }
+            $out[$ced] ??= collect();
+            $out[$ced]->push($c);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  Collection<int, CuadreCaja>  $grupo
+     */
+    private function cargarMapeoEstacionesDelDia(string $sede, string $fecha, Collection $grupo): void
+    {
+        $puedeEstacion = $this->tieneColumna('ventas_documentos', 'estacion')
+            && $this->tieneTabla('ventas_pagos')
+            && $this->tieneColumna('ventas_pagos', 'codigo_caja');
+        if (! $puedeEstacion) {
+            return;
+        }
+
+        $claveDia = strtoupper($sede).'|'.$fecha;
+        if (array_key_exists($claveDia, $this->hayMapeoEstacionCache)) {
+            return;
+        }
+
+        $pares = DB::table('ventas_pagos as p')
+            ->join('ventas_documentos as d', function ($j) {
+                $j->on('p.sede', '=', 'd.sede')
+                    ->on('p.numero_documento', '=', 'd.numero_documento');
+            })
+            ->where('p.sede', $sede)
+            ->whereBetween('p.fecha', [$fecha, $fecha.' 23:59:59'])
+            ->whereBetween('d.fecha', [$fecha, $fecha.' 23:59:59'])
+            ->whereNotNull('d.estacion')->where('d.estacion', '!=', '')
+            ->whereNotNull('p.codigo_caja')->where('p.codigo_caja', '!=', '')
+            ->select('d.estacion', 'p.codigo_caja')
+            ->distinct()
+            ->get();
+        $this->hayMapeoEstacionCache[$claveDia] = $pares->isNotEmpty();
+        $porCaja = [];
+        foreach ($pares as $p) {
+            $porCaja[(string) $p->codigo_caja][(string) $p->estacion] = true;
+        }
+        foreach ($grupo as $c) {
+            $caja = (string) $c->codigo_caja;
+            $this->estacionesCache[$claveDia.'|'.$caja] = isset($porCaja[$caja])
+                ? array_keys($porCaja[$caja])
+                : ($this->hayMapeoEstacionCache[$claveDia] ? [] : null);
+        }
     }
 
     /**
      * Estaciones (PCs) que ese día cobraron con el codigo_caja del cuadre.
-     * null = no se puede filtrar (sin columna/tabla o sin pagos mapeados → comportamiento anterior).
+     * null = no hay mapeo ese día en la sede. [] = hay mapeo pero esta caja no aparece.
      *
      * @return list<string>|null
      */
@@ -1031,24 +1203,13 @@ class CuadreCajaService
             return $this->estacionesCache[$cacheKey];
         }
 
-        $mapeoKey = strtoupper($sede).'|'.$fecha;
-        if (! array_key_exists($mapeoKey, $this->hayMapeoEstacionCache)) {
-            $this->hayMapeoEstacionCache[$mapeoKey] = DB::table('ventas_pagos as p')
-                ->join('ventas_documentos as d', function ($j) {
-                    $j->on('p.sede', '=', 'd.sede')
-                        ->on('p.numero_documento', '=', 'd.numero_documento');
-                })
-                ->where('p.sede', $sede)
-                ->whereBetween('p.fecha', [$fecha, $fecha.' 23:59:59'])
-                ->whereBetween('d.fecha', [$fecha, $fecha.' 23:59:59'])
-                ->whereNotNull('d.estacion')
-                ->where('d.estacion', '!=', '')
-                ->whereNotNull('p.codigo_caja')
-                ->where('p.codigo_caja', '!=', '')
-                ->exists();
+        $this->cargarMapeoEstacionesDelDia($sede, $fecha, collect([$cuadre]));
+        if (array_key_exists($cacheKey, $this->estacionesCache)) {
+            return $this->estacionesCache[$cacheKey];
         }
 
-        if (! $this->hayMapeoEstacionCache[$mapeoKey]) {
+        $mapeoKey = strtoupper($sede).'|'.$fecha;
+        if (empty($this->hayMapeoEstacionCache[$mapeoKey])) {
             return $this->estacionesCache[$cacheKey] = null;
         }
 
@@ -1400,7 +1561,6 @@ class CuadreCajaService
 
     /**
      * Cierre definitivo con motivo. Desde pendiente guarda también los montos y lotes; desde procesada los deja como están.
-     * Si el motivo es faltante y $aplicarFaltanteCajera, carga el monto negativo a Faltante de caja de la cajera.
      *
      * @param  array<string, string|float|int|null>|null  $montos
      * @param  array<string, list<array{lote?: mixed, monto?: mixed}>>  $lotes
@@ -1412,7 +1572,6 @@ class CuadreCajaService
         string $motivo,
         string $observacion,
         User $user,
-        bool $aplicarFaltanteCajera = false,
     ): void {
         if ($cuadre->cerrado()) {
             throw new \DomainException('Esta caja ya está cerrada.');
@@ -1421,88 +1580,14 @@ class CuadreCajaService
             throw new \DomainException('Elige un motivo de cierre de la lista.');
         }
 
-        DB::transaction(function () use ($cuadre, $montos, $lotes, $motivo, $observacion, $user, $aplicarFaltanteCajera) {
+        DB::transaction(function () use ($cuadre, $montos, $lotes, $motivo, $observacion, $user) {
             if ($cuadre->pendiente() && $montos !== null) {
                 $this->guardarConteos($cuadre, $montos, $lotes, $user);
             }
             $this->marcar($cuadre, CuadreCaja::CERRADO, $motivo, $observacion, $user);
             $fresco = $cuadre->fresh(['pagos', 'conteos', 'lotes.ingreso']);
             app(TesoreriaCajaEfectivoService::class)->sincronizarDesdeCuadre($fresco, $user);
-            if ($motivo === 'faltante' && $aplicarFaltanteCajera) {
-                $this->aplicarFaltanteACajera($fresco, $observacion, $user);
-            }
         });
-    }
-
-    /** Carga en Nómina el faltante (diferencia negativa) de este cuadre a la cajera. */
-    private function aplicarFaltanteACajera(CuadreCaja $cuadre, string $observacion, User $user): void
-    {
-        $faltantes = app(FaltanteCajaService::class);
-        if (! $faltantes->disponible()) {
-            throw ValidationException::withMessages([
-                'aplicar_faltante_cajera' => 'No está disponible el módulo de faltante de caja en nómina.',
-            ]);
-        }
-
-        $resumen = $this->resumen($cuadre);
-        $dif = (float) ($resumen['diferencia_usd'] ?? 0);
-        if ($dif >= -0.004) {
-            throw ValidationException::withMessages([
-                'aplicar_faltante_cajera' => 'No hay faltante: la diferencia no es negativa ('.$this->fmtUsd($dif).').',
-            ]);
-        }
-        $monto = round(abs($dif), 2);
-
-        $empleado = $this->empleadoDeCuadre($cuadre);
-        if (! $empleado) {
-            throw ValidationException::withMessages([
-                'aplicar_faltante_cajera' => 'No se encontró la cajera en nómina (cédula '.$cuadre->usuario.').',
-            ]);
-        }
-        if (! $faltantes->puedeRegistrarFaltante($empleado)) {
-            throw ValidationException::withMessages([
-                'aplicar_faltante_cajera' => 'Esa persona no es cajera, supervisora ni call center en nómina.',
-            ]);
-        }
-
-        $marca = 'Cuadre #'.$cuadre->id;
-        $ya = NominaComisionDescuento::query()
-            ->where('empleado_id', $empleado->id)
-            ->where('tipo', 'FALTANTE')
-            ->where('motivo', 'like', '%'.$marca.'%')
-            ->where('estado', '<>', 'CANCELADO')
-            ->exists();
-        if ($ya) {
-            return;
-        }
-
-        $caja = $cuadre->descripcion_caja ?: $cuadre->codigo_caja;
-        $fecha = $cuadre->fecha_cierre?->format('d/m/Y') ?: '';
-        $detalle = trim($observacion) !== '' ? ' · '.$observacion : '';
-        $faltantes->create($empleado, [
-            'fecha' => $cuadre->fecha_cierre?->toDateString() ?: now()->toDateString(),
-            'monto' => $monto,
-            'motivo' => $marca.' · '.$caja.' · '.$fecha.$detalle,
-            'accion' => 'sumar',
-        ], $user->id);
-    }
-
-    private function empleadoDeCuadre(CuadreCaja $cuadre): ?NominaEmpleado
-    {
-        $cedula = (string) preg_replace('/\D/', '', (string) $cuadre->usuario);
-        if ($cedula === '') {
-            return null;
-        }
-
-        return NominaEmpleado::query()
-            ->activos()
-            ->whereHas('cliente', fn ($q) => $q->where('cedula', $cedula))
-            ->first();
-    }
-
-    private function fmtUsd(float $n): string
-    {
-        return ($n < 0 ? '-' : '').'$'.number_format(abs($n), 2, ',', '.');
     }
 
     /**

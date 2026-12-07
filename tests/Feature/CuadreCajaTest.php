@@ -147,7 +147,7 @@ class CuadreCajaTest extends TestCase
         $this->assertStringContainsString('Arqueo_caja_cerradas_2026-10-30_2026-10-30_DORAL.pdf', (string) $resVacio->headers->get('Content-Disposition'));
 
         $this->actingAs($tesoreria)->post(route('cuadre_caja.conciliar', $this->cierre), [
-            'accion' => 'cerrar', 'motivo' => 'faltante', 'aplicar_faltante_cajera' => '0',
+            'accion' => 'cerrar', 'motivo' => 'faltante',
             'observacion' => 'Cerrada para PDF',
         ])->assertSessionHasNoErrors();
 
@@ -244,51 +244,14 @@ class CuadreCajaTest extends TestCase
         ]);
 
         $this->actingAs($tesoreria)->post(route('cuadre_caja.conciliar', $this->cierre), [
-            'accion' => 'cerrar', 'motivo' => 'faltante', 'aplicar_faltante_cajera' => '0',
+            'accion' => 'cerrar', 'motivo' => 'faltante',
             'observacion' => 'Se anota sin cargar a la cajera',
         ])->assertSessionHasNoErrors();
 
         $cerrada = $this->cierre->fresh();
         $this->assertTrue($cerrada->cerrado());
         $this->assertSame(810.0, (float) $cerrada->conteos()->value('monto'));
-    }
-
-    public function test_cerrar_con_faltante_puede_cargarlo_a_la_cajera(): void
-    {
-        $tesoreria = $this->usuario('tesoreria');
-        $cargo = \App\Models\Nomina\NominaCargo::create(['nombre' => 'Cajera', 'estado' => 'ACTIVO']);
-        $cliente = Cliente::create(['cedula' => '28738920', 'nombre' => 'ARIAMNA REYES']);
-        $empleado = \App\Models\Nomina\NominaEmpleado::create([
-            'cliente_id' => $cliente->id,
-            'cargo_id' => $cargo->id,
-            'salario_base' => 400,
-            'tipo_salario' => 'QUINCENAL',
-            'estado' => 'ACTIVO',
-            'fecha_ingreso' => '2025-01-01',
-        ]);
-
-        $payload = [
-            'accion' => 'cerrar',
-            'montos' => ['02|' => '810', 'TDD|PUNTOS' => ''],
-            'lotes' => ['TDD|PUNTOS' => $this->lotesCompletos()],
-            'motivo' => 'faltante',
-            'observacion' => 'Faltan 5 en efectivo',
-        ];
-        $this->actingAs($tesoreria)->post(route('cuadre_caja.conciliar', $this->cierre), $payload)
-            ->assertSessionHasErrors('aplicar_faltante_cajera');
-
-        $this->actingAs($tesoreria)->post(route('cuadre_caja.conciliar', $this->cierre), $payload + [
-            'aplicar_faltante_cajera' => '1',
-        ])->assertSessionHasNoErrors();
-
-        $this->assertTrue($this->cierre->fresh()->cerrado());
-        $row = \App\Models\Nomina\NominaComisionDescuento::query()
-            ->where('empleado_id', $empleado->id)
-            ->where('tipo', 'FALTANTE')
-            ->first();
-        $this->assertNotNull($row);
-        $this->assertSame(5.0, (float) $row->monto);
-        $this->assertStringContainsString('Cuadre #'.$this->cierre->id, (string) $row->motivo);
+        $this->assertSame(0, \App\Models\Nomina\NominaComisionDescuento::query()->where('tipo', 'FALTANTE')->count());
     }
 
     public function test_una_forma_de_pago_sin_contar_cuenta_como_cero_al_conciliar(): void
@@ -629,6 +592,77 @@ class CuadreCajaTest extends TestCase
         $this->assertSame('devolucion', $lineas01['NDC1|']['regla']);
         $this->assertEqualsWithDelta(6.89, $lineas01['NDC1|']['suite'], 0.01);
         // CAJA ADMON: no debe heredar el DEV de la otra caja (~$118).
+        $this->assertEqualsWithDelta(0.0, $lineasAdmon['NDC1|']['suite'], 0.01);
+    }
+
+    public function test_devolucion_con_estacion_caja_03_va_a_esa_caja_y_no_a_admon(): void
+    {
+        if (! Schema::hasColumn('ventas_documentos', 'usuario')) {
+            Schema::table('ventas_documentos', fn (Blueprint $t) => $t->string('usuario')->nullable());
+        }
+        if (! Schema::hasColumn('ventas_documentos', 'estacion')) {
+            Schema::table('ventas_documentos', fn (Blueprint $t) => $t->string('estacion')->nullable());
+        }
+
+        $tasa = 932.09;
+        $caja03 = CuadreCaja::create([
+            'sede' => 'CENTRO', 'fecha_cierre' => '2026-12-02', 'codigo_caja' => 'CJA03', 'descripcion_caja' => 'CAJA 03',
+            'usuario' => 'V19648944', 'usuario_nombre' => 'CARLOS JAVIER GOMEZ JIMENEZ', 'factor_cambio' => $tasa,
+            'estado_tesoreria' => 'cerrado',
+        ]);
+        $admon = CuadreCaja::create([
+            'sede' => 'CENTRO', 'fecha_cierre' => '2026-12-02', 'codigo_caja' => 'CJA06', 'descripcion_caja' => 'CAJA ADMON',
+            'usuario' => 'V19648944', 'usuario_nombre' => 'CARLOS JAVIER GOMEZ JIMENEZ', 'factor_cambio' => $tasa,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $caja03->id, 'codigo_metodo' => '02', 'forma_pago' => 'EFECTIVO $',
+            'en_dolares' => true, 'ingresos' => 100, 'ingresos_usd' => 100,
+        ]);
+
+        \Illuminate\Support\Facades\DB::table('ventas_documentos')->insert([
+            'sede' => 'CENTRO', 'tipo_documento' => 'DEV', 'numero_documento' => '99901', 'fecha' => '2026-12-02',
+            'estado' => 'registrado', 'total_neto_bs' => 18641.8, 'total_neto_usd' => 20, 'usuario' => 'V19648944',
+            'estacion' => 'caja-03', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $svc = app(CuadreCajaService::class);
+        $lineas03 = collect($svc->lineas($caja03->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+        $lineasAdmon = collect($svc->lineas($admon->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+
+        $this->assertSame('devolucion', $lineas03['NDC1|']['regla']);
+        $this->assertEqualsWithDelta(18641.8, $lineas03['NDC1|']['suite'], 0.01);
+        $this->assertEqualsWithDelta(20.0, $lineas03['NDC1|']['suite_usd'], 0.01);
+        $this->assertEqualsWithDelta(0.0, $lineasAdmon['NDC1|']['suite'], 0.01);
+    }
+
+    public function test_sin_mapeo_de_estacion_la_devolucion_va_a_la_caja_principal_no_a_admon(): void
+    {
+        if (! Schema::hasColumn('ventas_documentos', 'usuario')) {
+            Schema::table('ventas_documentos', fn (Blueprint $t) => $t->string('usuario')->nullable());
+        }
+        if (! Schema::hasColumn('ventas_documentos', 'estacion')) {
+            Schema::table('ventas_documentos', fn (Blueprint $t) => $t->string('estacion')->nullable());
+        }
+
+        $caja01 = CuadreCaja::create([
+            'sede' => 'CENTRO', 'fecha_cierre' => '2026-12-03', 'codigo_caja' => 'CJA01', 'descripcion_caja' => 'CAJA 01',
+            'usuario' => 'V19648944', 'usuario_nombre' => 'CARLOS', 'factor_cambio' => 900,
+        ]);
+        $admon = CuadreCaja::create([
+            'sede' => 'CENTRO', 'fecha_cierre' => '2026-12-03', 'codigo_caja' => 'CJA06', 'descripcion_caja' => 'CAJA ADMON',
+            'usuario' => 'V19648944', 'usuario_nombre' => 'CARLOS', 'factor_cambio' => 900,
+        ]);
+        \Illuminate\Support\Facades\DB::table('ventas_documentos')->insert([
+            'sede' => 'CENTRO', 'tipo_documento' => 'DEV', 'numero_documento' => '99902', 'fecha' => '2026-12-03',
+            'estado' => 'registrado', 'total_neto_bs' => 45000, 'total_neto_usd' => 50, 'usuario' => 'V19648944',
+            'estacion' => 'DESKTOP-XYZ', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $svc = app(CuadreCajaService::class);
+        $lineas01 = collect($svc->lineas($caja01->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+        $lineasAdmon = collect($svc->lineas($admon->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+
+        $this->assertEqualsWithDelta(45000.0, $lineas01['NDC1|']['suite'], 0.01);
         $this->assertEqualsWithDelta(0.0, $lineasAdmon['NDC1|']['suite'], 0.01);
     }
 
