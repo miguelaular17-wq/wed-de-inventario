@@ -3224,6 +3224,8 @@ document.addEventListener('DOMContentLoaded', () => ['', '_edit'].forEach(s => {
 @endphp
 window.FA_SEDES = @json($faSedes);
 window.FA_TIPOS_GASTO = @json($faTiposGasto);
+window.FA_PROPIEDADES = @json($propiedadesPatrimonio ?? []);
+window.FA_TIPOS_GASTO_PAT = @json($tiposGastoPatrimonio ?? []);
 
 function faOptsSelect(items, selected, placeholder) {
     const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -3247,6 +3249,30 @@ function faDefaultsEgreso(s) {
     return { sede, tipo_gasto: tipo, beneficiario, placa };
 }
 
+function faOptsPropiedad(selected) {
+    const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    let html = `<option value="">Vivienda…</option>`;
+    (window.FA_PROPIEDADES || []).forEach(p => {
+        const label = p.codigo ? `${p.nombre} (${p.codigo})` : p.nombre;
+        html += `<option value="${esc(p.id)}" ${String(p.id) === String(selected || '') ? 'selected' : ''}>${esc(label)}</option>`;
+    });
+    return html;
+}
+
+function faTogglePatrimonioHaber(fila) {
+    const on = !!fila.querySelector('.fa-haber-es-pat')?.checked;
+    const box = fila.querySelector('.fa-haber-pat-box');
+    const tipoFin = fila.querySelector('.fa-haber-tipo');
+    if (box) box.style.display = on ? 'grid' : 'none';
+    if (!on) {
+        const prop = fila.querySelector('.fa-haber-propiedad');
+        const cat = fila.querySelector('.fa-haber-pat-cat');
+        if (prop) prop.value = '';
+        if (cat) cat.value = '';
+    }
+    if (tipoFin) tipoFin.disabled = on;
+}
+
 function faAgregarHaber(s, linea = {}) {
     const lista = document.getElementById('haberes_asiento' + s);
     const i = Date.now() + Math.floor(Math.random() * 1000);
@@ -3262,6 +3288,10 @@ function faAgregarHaber(s, linea = {}) {
     const placaVal = linea.placa !== undefined && linea.placa !== null
         ? linea.placa
         : (linea.placa_vehiculo !== undefined && linea.placa_vehiculo !== null ? linea.placa_vehiculo : defs.placa);
+    const esPat = !!(linea.propiedad_id || linea.pat_categoria || linea.es_patrimonio);
+    const propSel = linea.propiedad_id || '';
+    const catSel = linea.pat_categoria || '';
+    const hayProps = (window.FA_PROPIEDADES || []).length > 0;
     fila.innerHTML = `
         <div style="display:flex; gap:6px; align-items:center;">
             <input type="text" name="asiento_haber[${i}][detalle]" class="fa-haber-detalle" maxlength="255" placeholder="Detalle" value="${esc(linea.detalle)}" style="flex:1; ${inp}">
@@ -3277,11 +3307,30 @@ function faAgregarHaber(s, linea = {}) {
                 ${faOptsSelect(window.FA_TIPOS_GASTO, tipoSel, 'Tipo de gasto (opc.)')}
                     </select>
             <input type="text" name="asiento_haber[${i}][placa]" class="fa-haber-placa" maxlength="40" placeholder="Placa (si aplica)" value="${esc(placaVal)}" style="${inp}" title="Placa del vehículo, si aplica">
-        </div>`;
+        </div>
+        ${hayProps ? `
+        <label style="display:flex; align-items:center; gap:8px; font-size:.84rem; color:#9a3412; cursor:pointer; user-select:none;">
+            <input type="checkbox" name="asiento_haber[${i}][es_patrimonio]" value="1" class="fa-haber-es-pat" ${esPat ? 'checked' : ''}>
+            Va a una vivienda de patrimonio
+        </label>
+        <div class="fa-haber-pat-box" style="display:${esPat ? 'grid' : 'none'}; grid-template-columns:1fr 1fr; gap:6px; padding:8px; background:#fff7ed; border:1px solid #fed7aa; border-radius:6px;">
+            <select name="asiento_haber[${i}][propiedad_id]" class="fa-haber-propiedad" style="${inp}" title="Vivienda de patrimonio">
+                ${faOptsPropiedad(propSel)}
+            </select>
+            <select name="asiento_haber[${i}][pat_categoria]" class="fa-haber-pat-cat" style="${inp}" title="Tipo de gasto patrimonial">
+                ${faOptsSelect(window.FA_TIPOS_GASTO_PAT, catSel, 'Tipo de gasto…')}
+            </select>
+            <div style="grid-column:1 / -1; font-size:.75rem; color:#9a3412;">Esa cantidad se refleja en la caja de Cobranza (Patrimonial).</div>
+        </div>` : ''}`;
     fila.querySelector('button').addEventListener('click', () => {
         if (lista.children.length > 1) { fila.remove(); faTotalesAsiento(s); }
     });
     fila.querySelector('.fa-haber-monto').addEventListener('input', () => faTotalesAsiento(s));
+    const chkPat = fila.querySelector('.fa-haber-es-pat');
+    if (chkPat) {
+        chkPat.addEventListener('change', () => faTogglePatrimonioHaber(fila));
+        faTogglePatrimonioHaber(fila);
+    }
     lista.appendChild(fila);
     faTotalesAsiento(s);
 }
@@ -3329,6 +3378,16 @@ function faValidarAsiento(s, event) {
     const filas = [...caja.querySelectorAll('.fa-haber')];
     if (filas.some(f => !f.querySelector('.fa-haber-detalle').value.trim() || faNum(f.querySelector('.fa-haber-monto').value) <= 0)) {
         return fallar('cada haber necesita su detalle y su monto en $.');
+    }
+    for (const f of filas) {
+        const chk = f.querySelector('.fa-haber-es-pat');
+        if (!chk || !chk.checked) continue;
+        if (!f.querySelector('.fa-haber-propiedad')?.value) {
+            return fallar('si va a vivienda de patrimonio, elige la vivienda.');
+        }
+        if (!f.querySelector('.fa-haber-pat-cat')?.value) {
+            return fallar('si va a vivienda de patrimonio, elige el tipo de gasto.');
+        }
     }
     if (!faTotalesAsiento(s)) return fallar('el debe y el haber no cuadran.');
     return true;
@@ -3409,6 +3468,10 @@ function tablaAsiento(asiento) {
         if (l.sede) partes.push('Sede: ' + l.sede);
         if (l.tipo_gasto) partes.push(l.tipo_gasto);
         if (l.placa || l.placa_vehiculo) partes.push('Placa: ' + (l.placa || l.placa_vehiculo));
+        if (l.propiedad_id || l.pat_categoria) {
+            const prop = (window.FA_PROPIEDADES || []).find(p => String(p.id) === String(l.propiedad_id));
+            partes.push('Patrimonio: ' + (prop ? prop.nombre : ('#' + l.propiedad_id)) + (l.pat_categoria ? ' · ' + l.pat_categoria : ''));
+        }
         return partes.join(' · ');
     };
     const fila = (l, alDebe) => {

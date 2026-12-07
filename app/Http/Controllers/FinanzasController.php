@@ -577,6 +577,21 @@ class FinanzasController extends Controller
                 ->orderByDesc('id')
                 ->get();
         }
+
+        $propiedadesPatrimonio = [];
+        if (\Illuminate\Support\Facades\Schema::hasTable('pat_propiedades')) {
+            $propiedadesPatrimonio = \App\Models\Patrimonial\Propiedad::query()
+                ->orderBy('nombre')
+                ->get(['id', 'nombre', 'codigo'])
+                ->map(fn ($p) => [
+                    'id' => (int) $p->id,
+                    'nombre' => (string) $p->nombre,
+                    'codigo' => (string) ($p->codigo ?? ''),
+                ])
+                ->values()
+                ->all();
+        }
+        $tiposGastoPatrimonio = \App\Models\Patrimonial\PatTransaccion::categorias()['gasto'] ?? [];
         
         Profiler::start('FinanzasController::flujoCaja Blade render');
         $result = view('finanzas.flujo_caja', compact(
@@ -598,7 +613,9 @@ class FinanzasController extends Controller
             'proveedores',
             'tiposGasto',
             'empleadosServicioTecnico',
-            'cuentas_por_pagar'
+            'cuentas_por_pagar',
+            'propiedadesPatrimonio',
+            'tiposGastoPatrimonio'
         ) + ['soloAvances' => (bool) auth()->user()?->soloAvances()]);
         Profiler::stop('FinanzasController::flujoCaja Blade render');
 
@@ -999,6 +1016,7 @@ class FinanzasController extends Controller
                 }
 
                 $this->aplicarDiferenciaGastoACobranza($flujo, $data, (float) ($calc_usd ?? 0), $itemsGf);
+                $this->sincronizarPatrimonioAsiento($flujo, $asiento);
             });
 
             $this->syncTotalesSalidas($data['fecha']);
@@ -1184,7 +1202,7 @@ class FinanzasController extends Controller
      * Asiento contable del egreso, en $: el debe es la cuenta (banco · titular), el motivo y el monto
      * del egreso; se reparte en uno o varios haber (detalle, monto y opcionalmente beneficiario / sede / tipo de gasto / placa).
      *
-     * @return array{0: ?array{debe: array{cuenta: string, detalle: ?string, monto: float}, haber: list<array{detalle: string, monto: float, beneficiario?: string, sede?: string, tipo_gasto?: string, placa?: string}>}, 1: ?string}
+     * @return array{0: ?array{debe: array{cuenta: string, detalle: ?string, monto: float}, haber: list<array{detalle: string, monto: float, beneficiario?: string, sede?: string, tipo_gasto?: string, placa?: string, propiedad_id?: int, pat_categoria?: string}>}, 1: ?string}
      */
     private function asientoDelEgreso(Request $request, float $montoUsd, ?string $banco, ?string $titular, ?string $motivo): array
     {
@@ -1193,6 +1211,7 @@ class FinanzasController extends Controller
         }
         $detalle = fn ($v) => trim((string) $v) !== '' ? mb_substr(trim((string) $v), 0, 255) : null;
         $monto = fn ($v) => round((float) str_replace(',', '.', (string) $v), 2);
+        $categoriasPat = \App\Models\Patrimonial\PatTransaccion::categorias()['gasto'] ?? [];
 
         $debe = [
             'cuenta' => mb_strtoupper(trim(trim((string) $banco).' · '.trim((string) $titular), ' ·'), 'UTF-8'),
@@ -1234,6 +1253,21 @@ class FinanzasController extends Controller
             if ($placa !== null) {
                 $linea['placa'] = $placa;
             }
+
+            $esPatrimonio = ! empty($fila['es_patrimonio']) || ! empty($fila['propiedad_id']) || ! empty($fila['pat_categoria']);
+            if ($esPatrimonio) {
+                $propiedadId = (int) ($fila['propiedad_id'] ?? 0);
+                $patCategoria = trim((string) ($fila['pat_categoria'] ?? ''));
+                if ($propiedadId <= 0) {
+                    return [null, 'Asiento contable: si el haber va a una vivienda de patrimonio, elige la vivienda.'];
+                }
+                if (! in_array($patCategoria, $categoriasPat, true)) {
+                    return [null, 'Asiento contable: si el haber va a una vivienda de patrimonio, elige el tipo de gasto.'];
+                }
+                $linea['propiedad_id'] = $propiedadId;
+                $linea['pat_categoria'] = $patCategoria;
+            }
+
             $haber[] = $linea;
         }
         if ($haber === []) {
@@ -1245,6 +1279,14 @@ class FinanzasController extends Controller
         }
 
         return [['debe' => $debe, 'haber' => $haber], null];
+    }
+
+    /** Refleja en caja de Cobranza los haberes marcados como vivienda de patrimonio. */
+    private function sincronizarPatrimonioAsiento(FlujoCaja $flujo, ?array $asiento): void
+    {
+        $haber = is_array($asiento) ? (array) ($asiento['haber'] ?? []) : [];
+        app(\App\Services\Cobranza\CobranzaFlujoService::class)
+            ->sincronizarPatrimonioDesdeAsientoFinanzas($flujo, $haber, auth()->user());
     }
 
     /**
@@ -1548,6 +1590,8 @@ class FinanzasController extends Controller
             CuentaPorPagar::query()->find($egreso->cuenta_por_pagar_id)?->recalcular();
         }
 
+        $this->sincronizarPatrimonioAsiento($egreso->fresh(), $asiento);
+
         $this->syncTotalesSalidas($data['fecha']);
         
         if ($old_fecha != $data['fecha']) {
@@ -1598,6 +1642,9 @@ class FinanzasController extends Controller
                         'estado' => 'pendiente',
                     ]);
             }
+
+            app(\App\Services\Cobranza\CobranzaFlujoService::class)
+                ->borrarPatrimonioDesdeAsientoFinanzas($egreso);
 
             $egreso->delete();
         });

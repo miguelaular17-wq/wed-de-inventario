@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\CobranzaMovimiento;
 use App\Models\CuentaPorPagar;
 use App\Models\CuentaPorPagarSuite;
 use App\Models\CuentaPorPagarSuiteItem;
@@ -9,6 +10,8 @@ use App\Models\CuentaPorPagarSuitePago;
 use App\Models\FlujoCaja;
 use App\Models\GastoFijo;
 use App\Models\GastoFijoPago;
+use App\Models\Patrimonial\PatTransaccion;
+use App\Models\Patrimonial\Propiedad;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -157,6 +160,50 @@ class CuentaPorPagarEgresoTest extends TestCase
         $mov->refresh();
         $this->assertNull($mov->asiento);
         $this->assertSame('V-1', $mov->desglose[0]['cedula']);
+    }
+
+    public function test_haber_patrimonial_se_refleja_en_caja_de_cobranza(): void
+    {
+        $this->ensureCobranzaYPatrimonial();
+        $user = $this->finanzasUser();
+        $propiedad = Propiedad::create([
+            'codigo' => 'VIV-1',
+            'nombre' => 'Casa Patrimonio',
+            'tipo' => 'casa',
+            'estado' => 'disponible',
+        ]);
+
+        $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload([
+            'asiento_activo' => 1,
+            'motivo' => 'Reparación casa',
+            'monto_usd' => 80,
+            'asiento_haber' => [[
+                'detalle' => 'Pintura',
+                'monto' => 80,
+                'es_patrimonio' => 1,
+                'propiedad_id' => $propiedad->id,
+                'pat_categoria' => 'Reparación',
+            ]],
+        ]))->assertSessionMissing('error');
+
+        $flujo = FlujoCaja::query()->firstOrFail();
+        $this->assertSame(1, CobranzaMovimiento::query()->count());
+        $mov = CobranzaMovimiento::query()->firstOrFail();
+        $this->assertSame('egreso', $mov->tipo);
+        $this->assertSame('patrimonial', $mov->ambito);
+        $this->assertSame('80.00', $mov->monto_usd);
+        $this->assertSame($flujo->id, $mov->flujo_caja_id);
+        $this->assertSame(1, FlujoCaja::query()->count(), 'No debe crear otra salida de banco');
+
+        $tx = PatTransaccion::query()->findOrFail($mov->vinculo_id);
+        $this->assertSame('gasto', $tx->tipo);
+        $this->assertSame('Reparación', $tx->categoria);
+        $this->assertSame($propiedad->id, $tx->propiedad_id);
+        $this->assertSame('80.00', $tx->monto);
+
+        $this->actingAs($user)->delete(route('finanzas.destroy_egreso', $flujo->id))->assertSessionMissing('error');
+        $this->assertSame(0, CobranzaMovimiento::query()->count());
+        $this->assertSame(0, PatTransaccion::query()->count());
     }
 
     public function test_desactivar_gasto_fijo_lo_saca_de_la_lista_para_vincular(): void
@@ -441,5 +488,26 @@ class CuentaPorPagarEgresoTest extends TestCase
             $table->decimal('total_salidas_bs_en_usd', 14, 2)->default(0);
             $table->timestamps();
         });
+    }
+
+    private function ensureCobranzaYPatrimonial(): void
+    {
+        if (! Schema::hasTable('cobranza_movimientos')) {
+            (require database_path('migrations/2026_11_11_210000_create_cobranza_movimientos_table.php'))->up();
+            (require database_path('migrations/2026_11_12_170000_add_forma_pago_to_cobranza_movimientos.php'))->up();
+            (require database_path('migrations/2026_11_12_180000_add_tipo_gasto_to_cobranza_movimientos.php'))->up();
+            (require database_path('migrations/2026_11_12_190000_add_comprobantes_to_cobranza_movimientos.php'))->up();
+        }
+        if (! Schema::hasTable('pat_propiedades')) {
+            (require database_path('migrations/2026_08_08_200000_create_patrimonial_tables.php'))->up();
+        }
+        if (Schema::hasTable('pat_transacciones') && ! Schema::hasColumn('pat_transacciones', 'cobranza_movimiento_id')) {
+            (require database_path('migrations/2026_11_12_100000_add_cobranza_movimiento_id_to_pat_transacciones.php'))->up();
+        }
+        if (! Schema::hasColumn('flujo_cajas', 'origen') && Schema::hasTable('flujo_cajas')) {
+            Schema::table('flujo_cajas', function (Blueprint $table) {
+                $table->string('origen')->nullable();
+            });
+        }
     }
 }

@@ -236,6 +236,146 @@ class CobranzaFlujoService
     }
 
     /**
+     * Haberes del asiento de un egreso de Finanzas marcados como gasto de vivienda patrimonial:
+     * se reflejan en el flujo de caja de Cobranza (ámbito patrimonial) y en pat_transacciones,
+     * sin crear otra salida de banco (el dinero ya salió en Finanzas).
+     *
+     * @param  list<array{detalle?: ?string, monto?: float|int|string, tipo_gasto?: ?string,
+     *                    propiedad_id?: int|string|null, pat_categoria?: ?string,
+     *                    beneficiario?: ?string}>  $haber
+     */
+    public function sincronizarPatrimonioDesdeAsientoFinanzas(FlujoCaja $flujo, array $haber, ?User $user): void
+    {
+        if (! Schema::hasTable('cobranza_movimientos') || ! Schema::hasTable('pat_propiedades') || ! Schema::hasTable('pat_transacciones')) {
+            return;
+        }
+
+        DB::transaction(function () use ($flujo, $haber, $user) {
+            $this->borrarPatrimonioDesdeAsientoFinanzas($flujo);
+
+            $lineas = [];
+            foreach ($haber as $i => $fila) {
+                if (! is_array($fila)) {
+                    continue;
+                }
+                $propiedadId = (int) ($fila['propiedad_id'] ?? 0);
+                $categoria = trim((string) ($fila['pat_categoria'] ?? ''));
+                if ($propiedadId <= 0 && $categoria === '') {
+                    continue;
+                }
+                $monto = round((float) str_replace(',', '.', (string) ($fila['monto'] ?? 0)), 2);
+                if ($propiedadId <= 0) {
+                    throw ValidationException::withMessages([
+                        'asiento_haber' => 'En el haber #'.($i + 1).' elige la vivienda de patrimonio.',
+                    ]);
+                }
+                if (! in_array($categoria, PatTransaccion::categorias()['gasto'], true)) {
+                    throw ValidationException::withMessages([
+                        'asiento_haber' => 'En el haber #'.($i + 1).' elige el tipo de gasto de la vivienda.',
+                    ]);
+                }
+                if ($monto <= 0) {
+                    throw ValidationException::withMessages([
+                        'asiento_haber' => 'El haber patrimonial #'.($i + 1).' necesita su monto en $.',
+                    ]);
+                }
+                if (! Propiedad::query()->whereKey($propiedadId)->exists()) {
+                    throw ValidationException::withMessages([
+                        'asiento_haber' => 'La vivienda del haber #'.($i + 1).' no existe.',
+                    ]);
+                }
+                $lineas[] = $fila + ['propiedad_id' => $propiedadId, 'pat_categoria' => $categoria, 'monto' => $monto];
+            }
+
+            if ($lineas === []) {
+                return;
+            }
+
+            $fecha = $flujo->fecha instanceof \DateTimeInterface
+                ? $flujo->fecha->format('Y-m-d')
+                : (string) $flujo->fecha;
+
+            foreach ($lineas as $fila) {
+                $propiedad = Propiedad::query()->findOrFail((int) $fila['propiedad_id']);
+                $detalle = trim((string) ($fila['detalle'] ?? ''));
+                $concepto = mb_substr(trim(($detalle !== '' ? $detalle.' · ' : '').$propiedad->nombre.' · '.$fila['pat_categoria']), 0, 255);
+                $tipoGasto = trim((string) ($fila['tipo_gasto'] ?? ''));
+                if ($tipoGasto === '') {
+                    $tipoGasto = '036 - MANT. Y REP.';
+                }
+
+                $proporcion = (float) $flujo->monto_usd > 0
+                    ? min(1, (float) $fila['monto'] / (float) $flujo->monto_usd)
+                    : 1;
+                $montoBs = round((float) $flujo->monto_bs * $proporcion, 2);
+
+                $mov = CobranzaMovimiento::query()->create([
+                    'fecha' => $fecha,
+                    'tipo' => CobranzaMovimiento::TIPO_EGRESO,
+                    'ambito' => 'patrimonial',
+                    'banco' => $flujo->banco,
+                    'titular' => $flujo->titular,
+                    'categoria_cuenta' => $flujo->categoria_cuenta,
+                    'monto_usd' => $fila['monto'],
+                    'tasa_cambio' => $flujo->tasa_cambio ?? 0,
+                    'monto_bs' => $montoBs,
+                    'referencia' => $flujo->referencia,
+                    'concepto' => $concepto,
+                    'contraparte' => $fila['beneficiario'] ?? $flujo->titular_receptor,
+                    'observaciones' => 'Desde egreso Finanzas #'.$flujo->id,
+                    'tipo_gasto' => $tipoGasto,
+                    'vinculo_tipo' => CobranzaMovimiento::VINCULO_PAT_TRANSACCION,
+                    'vinculo_id' => null,
+                    'flujo_caja_id' => $flujo->id,
+                    'user_id' => $user?->id,
+                ]);
+
+                $txData = [
+                    'propiedad_id' => $propiedad->id,
+                    'tipo' => 'gasto',
+                    'categoria' => $fila['pat_categoria'],
+                    'descripcion' => $concepto,
+                    'monto' => $fila['monto'],
+                    'moneda' => 'usd',
+                    'fecha' => $fecha,
+                    'mes' => (int) date('n', strtotime($fecha)),
+                    'anio' => (int) date('Y', strtotime($fecha)),
+                    'observaciones' => 'Desde egreso Finanzas #'.$flujo->id,
+                ];
+                if (Schema::hasColumn('pat_transacciones', 'cobranza_movimiento_id')) {
+                    $txData['cobranza_movimiento_id'] = $mov->id;
+                }
+                $transaccion = PatTransaccion::query()->create($txData);
+                $mov->forceFill(['vinculo_id' => $transaccion->id])->saveQuietly();
+            }
+        });
+    }
+
+    /** Quita de Cobranza/Patrimonial los gastos que salieron del asiento de este egreso de Finanzas. */
+    public function borrarPatrimonioDesdeAsientoFinanzas(FlujoCaja $flujo): void
+    {
+        if (! Schema::hasTable('cobranza_movimientos')) {
+            return;
+        }
+
+        $previos = CobranzaMovimiento::query()
+            ->where('flujo_caja_id', $flujo->id)
+            ->where('ambito', 'patrimonial')
+            ->where('observaciones', 'like', 'Desde egreso Finanzas #'.$flujo->id.'%')
+            ->get();
+
+        foreach ($previos as $mov) {
+            if ($mov->vinculo_tipo === CobranzaMovimiento::VINCULO_PAT_TRANSACCION && $mov->vinculo_id) {
+                PatTransaccion::query()->whereKey($mov->vinculo_id)->delete();
+            }
+            PatTransaccion::query()->where('cobranza_movimiento_id', $mov->id)->delete();
+            // No borrar el FlujoCaja de Finanzas: solo desligar.
+            $mov->forceFill(['flujo_caja_id' => null])->saveQuietly();
+            $mov->delete();
+        }
+    }
+
+    /**
      * Pago registrado en la pantalla de Contratos o Patrimonial: entra al flujo de caja de Cobranza.
      *
      * @param  array{ambito: string, fecha: string, monto_usd: float, tasa_cambio?: mixed, forma_pago?: ?string, banco_destino?: ?string,
