@@ -72,6 +72,12 @@ class BankMovementClassifierTest extends TestCase
         $this->assertFalse($this->classifier->esComision($desc));
     }
 
+    public function test_oper_mer_compr_bbva_es_compra_divisas(): void
+    {
+        $this->assertTrue($this->classifier->esCompraDivisas('OPER.MER.COMPR'));
+        $this->assertFalse($this->classifier->esComision('OPER.MER.COMPR', 'BBVA'));
+    }
+
     public function test_credito_digital_es_pago_credito_no_comision(): void
     {
         $desc = 'CREDITO DIGITAL';

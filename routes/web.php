@@ -851,6 +851,7 @@ Route::middleware(['auth', 'permission:conciliaciones'])->prefix('finanzas')->gr
     Route::post('/conciliaciones/transito/anular-duplicado', [App\Http\Controllers\TransitoConciliacionController::class, 'anularDuplicado'])->name('finanzas.conciliaciones.transito.anular_duplicado');
     Route::post('/conciliaciones/transito/mes-siguiente', [App\Http\Controllers\FinanzasController::class, 'diferirEgresoTransito'])->name('finanzas.conciliaciones.transito.diferir');
     Route::post('/conciliaciones/linea/justificar', [App\Http\Controllers\TransitoConciliacionController::class, 'justificarLinea'])->name('finanzas.conciliaciones.linea.justificar');
+    Route::post('/conciliaciones/linea/deshacer-justificacion', [App\Http\Controllers\TransitoConciliacionController::class, 'deshacerJustificacion'])->name('finanzas.conciliaciones.linea.deshacer_justificacion');
     Route::post('/conciliaciones/recalcular', App\Http\Controllers\ConciliacionRecalcularController::class)->name('finanzas.conciliaciones.recalcular');
     Route::post('/conciliaciones/clear', [App\Http\Controllers\FinanzasController::class, 'clearConciliacion'])->name('finanzas.conciliaciones.clear');
     Route::get('/conciliaciones/reporte', [App\Http\Controllers\FinanzasController::class, 'reporteConciliacion'])->name('finanzas.conciliaciones.reporte');

@@ -2115,7 +2115,13 @@ class FinanzasController extends Controller
                         $tipo_gasto = 'Justificado';
                     }
 
+                    $justificadoManual = $tipo_gasto === 'Justificado'
+                        && ! $l->flujo_caja_id
+                        && ! $l->tesoreria_ingreso_id
+                        && ! $l->compra_divisa_id;
+
                     return [
+                        'id'          => $l->id,
                         'fecha'       => $l->fecha,
                         'referencia'  => $l->referencia,
                         'descripcion' => $l->descripcion,
@@ -2124,25 +2130,34 @@ class FinanzasController extends Controller
                         'monto'       => $l->monto,
                         'tipo'        => $l->tipo,
                         'manual'      => false,
+                        'justificado_manual' => $justificadoManual,
                     ];
                 })->filter()->values();
 
             $conciliados = $conciliados->concat(
                 $lineas_compra_divisas->where('estado', 'conciliado')->map(function ($l) {
                     $motivo = 'Compra de divisas';
+                    $tipoGasto = 'Compra de divisas';
+                    $justificadoManual = false;
                     if ($l->compra_divisa_id && $l->compraDivisa) {
                         $motivo = $l->compraDivisa->motivo ?: ($l->compraDivisa->concepto ?: $motivo);
+                    } elseif (! empty($l->conciliacion_nota)) {
+                        $motivo = $l->conciliacion_nota;
+                        $tipoGasto = 'Justificado';
+                        $justificadoManual = true;
                     }
 
                     return [
+                        'id'          => $l->id,
                         'fecha'       => $l->fecha,
                         'referencia'  => $l->referencia,
                         'descripcion' => $l->descripcion,
                         'motivo'      => $motivo,
-                        'tipo_gasto'  => 'Compra de divisas',
+                        'tipo_gasto'  => $tipoGasto,
                         'monto'       => $l->monto,
                         'tipo'        => $l->tipo,
                         'manual'      => false,
+                        'justificado_manual' => $justificadoManual,
                     ];
                 })
             )->values();

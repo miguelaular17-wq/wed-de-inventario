@@ -69,11 +69,12 @@ class TransitoConciliacionController extends Controller
 
         $lineas = $q->get()->reject(fn (ConciliacionLinea $l) => $this->esComision($l));
         $flujos = $this->ligados($lineas->pluck('flujo_caja_id')->filter()->unique()->all());
+        $compras = $this->comprasLigadas($lineas->pluck('compra_divisa_id')->filter()->unique()->all());
 
         // Primero lo que coincide en monto y referencia, luego solo monto, luego solo referencia;
         // dentro de cada grupo, lo más cercano a la fecha del egreso. La coma corrida va al final.
         $resultados = $lineas
-            ->map(fn (ConciliacionLinea $l) => $this->resultado($l, $mov, $esCompra, $cuenta, $montos, $fecha, $flujos))
+            ->map(fn (ConciliacionLinea $l) => $this->resultado($l, $mov, $esCompra, $cuenta, $montos, $fecha, $flujos, $compras))
             ->filter(fn ($r) => $r['mismo_monto'] || $r['misma_ref'] || ($r['x100'] && abs($r['dias']) <= self::DIAS_X100))
             ->sortBy(fn ($r) => [$r['grupo'], abs($r['dias']), $r['misma_cuenta'] ? 0 : 1])
             ->take(60)
@@ -93,7 +94,7 @@ class TransitoConciliacionController extends Controller
             ->limit(3000)->get()
             ->filter(fn (ConciliacionLinea $l) => $this->matcher->claveCuenta($l->banco, $l->titular) === $cuenta
                 && ! ($l->devolucion_linea_id ?? null) && ! $this->esComision($l))
-            ->map(fn (ConciliacionLinea $l) => $this->resultado($l, $mov, $esCompra, $cuenta, $montos, $fecha, []))
+            ->map(fn (ConciliacionLinea $l) => $this->resultado($l, $mov, $esCompra, $cuenta, $montos, $fecha, [], []))
             ->sortBy(fn ($r) => [$r['mismo_monto'] ? 0 : 1, $r['misma_ref'] ? 0 : 1, abs($r['monto'] - ($montos[0] ?? 0)), abs($r['dias'])])
             ->take(80)
             ->values();
@@ -275,6 +276,38 @@ class TransitoConciliacionController extends Controller
         return $this->volver($request)->with('success', $msg);
     }
 
+    /**
+     * Quita una justificación manual errónea: la línea vuelve a pendiente para conciliarla
+     * con el egreso o la compra de divisas correcta.
+     */
+    public function deshacerJustificacion(Request $request)
+    {
+        $data = $request->validate(['linea_id' => ['required', 'integer']]);
+        if (! Schema::hasColumn('conciliacion_lineas', 'conciliacion_nota')) {
+            return $this->volver($request)->with('error', 'Falta migrar la columna conciliacion_nota.');
+        }
+
+        $hecho = DB::table('conciliacion_lineas')
+            ->where('id', (int) $data['linea_id'])
+            ->where('estado', 'conciliado')
+            ->whereNotNull('conciliacion_nota')
+            ->whereNull('flujo_caja_id')
+            ->whereNull('tesoreria_ingreso_id')
+            ->when(Schema::hasColumn('conciliacion_lineas', 'compra_divisa_id'), fn ($q) => $q->whereNull('compra_divisa_id'))
+            ->when(Schema::hasColumn('conciliacion_lineas', 'devolucion_linea_id'), fn ($q) => $q->whereNull('devolucion_linea_id'))
+            ->update([
+                'estado' => 'pendiente',
+                'conciliacion_nota' => null,
+                'updated_at' => now(),
+            ]);
+
+        if ($hecho !== 1) {
+            return $this->volver($request)->with('error', 'Esa justificación ya no se puede deshacer (está ligada a un egreso/compra o ya no existe).');
+        }
+
+        return $this->volver($request)->with('success', 'Justificación deshecha. El movimiento volvió a pendientes: ahora concílialo con la compra o el egreso correcto desde En tránsito → Buscar el error.');
+    }
+
     /** @return array{0: FlujoCaja|CompraDivisa, 1: bool} */
     private function movimiento(Request $request): array
     {
@@ -317,39 +350,73 @@ class TransitoConciliacionController extends Controller
         };
     }
 
-    private function resultado(ConciliacionLinea $l, object $mov, bool $esCompra, string $cuenta, array $montos, $fecha, array $flujos): array
+    private function resultado(ConciliacionLinea $l, object $mov, bool $esCompra, string $cuenta, array $montos, $fecha, array $flujos, array $compras = []): array
     {
         $monto = abs((float) $l->monto);
         $mismoMonto = collect($montos)->contains(fn ($m) => $this->matcher->mismosMontos($monto, $m));
         $x100 = ! $mismoMonto && collect($montos)->contains(fn ($m) => $this->matcher->mismosMontos($monto, $m * 100) || $this->matcher->mismosMontos($monto, $m / 100));
         $mismaRef = $this->matcher->referenciasCruzan($l->referencia, $mov->referencia);
         $mismaCuenta = $this->matcher->claveCuenta($l->banco, $l->titular) === $cuenta;
-        $libre = $l->estado === 'pendiente' && ! $l->flujo_caja_id && ! $l->tesoreria_ingreso_id
-            && ! ($l->compra_divisa_id ?? null) && ! ($l->devolucion_linea_id ?? null);
+        $soloJustificada = $l->estado === 'conciliado'
+            && ! $l->flujo_caja_id
+            && ! $l->tesoreria_ingreso_id
+            && ! ($l->compra_divisa_id ?? null)
+            && ! ($l->devolucion_linea_id ?? null)
+            && ! empty($l->conciliacion_nota);
+
+        $libre = ($l->estado === 'pendiente' || $soloJustificada)
+            && ! $l->flujo_caja_id
+            && ! $l->tesoreria_ingreso_id
+            && ! ($l->compra_divisa_id ?? null)
+            && ! ($l->devolucion_linea_id ?? null);
 
         $ligado = null;
+        $ligadoTipo = null;
         if ($l->flujo_caja_id) {
             $f = $flujos[$l->flujo_caja_id] ?? null;
-            $ligado = 'Egreso #'.$l->flujo_caja_id.($f ? ' · '.$this->dia($f->fecha)->format('d/m/Y').' · '.($f->motivo ?: $f->concepto) : '');
+            $motivoFlujo = $f ? trim((string) (($f->motivo ?? null) ?: ($f->concepto ?? ''))) : '';
+            $ligado = 'Egreso #'.$l->flujo_caja_id.($f ? ' · '.$this->dia($f->fecha)->format('d/m/Y').($motivoFlujo !== '' ? ' · '.$motivoFlujo : '') : '');
+            $ligadoTipo = 'egreso';
         } elseif ($l->tesoreria_ingreso_id) {
             $ligado = 'Ingreso de Tesorería #'.$l->tesoreria_ingreso_id;
+            $ligadoTipo = 'tesoreria';
         } elseif ($l->compra_divisa_id ?? null) {
-            $ligado = 'Compra de divisas #'.$l->compra_divisa_id;
+            $c = $compras[$l->compra_divisa_id] ?? null;
+            $motivoCompra = $c ? trim((string) (($c->motivo ?? null) ?: ($c->concepto ?? ''))) : '';
+            $ligado = 'Compra de divisas #'.$l->compra_divisa_id
+                .($c ? ' · '.$this->dia($c->fecha)->format('d/m/Y').($motivoCompra !== '' ? ' · '.$motivoCompra : '') : '');
+            $ligadoTipo = 'compra';
         } elseif ($l->devolucion_linea_id ?? null) {
-            $ligado = 'Devolución';
+            $ligado = 'Devolución (línea #'.$l->devolucion_linea_id.')';
+            $ligadoTipo = 'devolucion';
+        } elseif ($soloJustificada) {
+            $ligado = 'Justificada a mano: '.$l->conciliacion_nota;
+            $ligadoTipo = 'nota';
         } elseif ($l->estado !== 'pendiente') {
-            $ligado = ucfirst((string) $l->estado);
+            $ligado = 'Marcada como '.strtolower((string) $l->estado).' sin vínculo a un egreso ni compra';
+            $ligadoTipo = 'estado';
         }
 
         // Mismo pago del banco ya conciliado con otro egreso del mismo monto: este egreso sobra.
         $duplicadoDe = (! $esCompra && $mismoMonto && $l->flujo_caja_id && (int) $l->flujo_caja_id !== (int) $mov->id)
             ? (int) $l->flujo_caja_id : null;
 
+        $mismaCompra = $esCompra && ($l->compra_divisa_id ?? null) && (int) $l->compra_divisa_id === (int) $mov->id;
+        $mismoEgreso = ! $esCompra && $l->flujo_caja_id && (int) $l->flujo_caja_id === (int) $mov->id;
+        $sePuedeReclamar = $soloJustificada && $mismaCuenta && ($mismoMonto || $mismaRef || $x100);
+
         $pista = match (true) {
             $l->tipo !== 'cargo' => 'Es un abono (entrada), no una salida.',
-            $ligado !== null && (int) $l->flujo_caja_id === (int) $mov->id && ! $esCompra => 'Ya está ligada a este mismo egreso.',
+            $mismoEgreso => 'Ya está ligada a este mismo egreso.',
+            $mismaCompra => 'Ya está ligada a esta misma compra de divisas.',
             $duplicadoDe !== null => 'Este pago del banco ya está conciliado con el egreso #'.$duplicadoDe.': si es el mismo pago, este egreso está registrado dos veces.',
-            $ligado !== null => 'Ya está conciliada con otro movimiento.',
+            $sePuedeReclamar => 'Está justificada a mano por error. Elígela para quitar esa justificación y conciliarla de verdad con este movimiento.',
+            $ligadoTipo === 'egreso' => 'Ya está conciliada con: '.$ligado.'.',
+            $ligadoTipo === 'compra' => 'Ya está conciliada con: '.$ligado.'.',
+            $ligadoTipo === 'tesoreria' => 'Ya está conciliada con: '.$ligado.'.',
+            $ligadoTipo === 'devolucion' => 'Ya está conciliada como devolución con otra línea del banco.',
+            $ligadoTipo === 'nota' => 'Ya está conciliada con una justificación manual (sin egreso/compra vinculado).',
+            $ligadoTipo === 'estado' => 'Aparece conciliada pero no tiene egreso ni compra ligado: revisa con qué se cerró o vuelve a conciliarla.',
             ! $mismaCuenta => 'El pago salió por otra cuenta: el egreso puede estar registrado en la cuenta equivocada.',
             $x100 => 'El monto es 100 veces mayor o menor: posible error de coma al registrar.',
             ! $mismoMonto => 'Misma referencia con otro monto: revisa el monto registrado.',
@@ -358,7 +425,11 @@ class TransitoConciliacionController extends Controller
 
         $accion = null;
         if ($libre && $l->tipo === 'cargo') {
-            $accion = $mismaCuenta ? 'conciliar' : (! $esCompra ? 'mover' : null);
+            if ($sePuedeReclamar) {
+                $accion = 'reclamar';
+            } elseif ($l->estado === 'pendiente') {
+                $accion = $mismaCuenta ? 'conciliar' : (! $esCompra ? 'mover' : null);
+            }
         }
 
         return [
@@ -371,6 +442,8 @@ class TransitoConciliacionController extends Controller
             'tipo' => $l->tipo,
             'estado' => $l->estado,
             'ligado' => $ligado,
+            'ligado_tipo' => $ligadoTipo,
+            'solo_justificada' => $soloJustificada,
             'misma_cuenta' => $mismaCuenta,
             'mismo_monto' => $mismoMonto,
             'misma_ref' => $mismaRef,
@@ -443,6 +516,17 @@ class TransitoConciliacionController extends Controller
         $columnas = array_values(array_filter(['id', 'fecha', 'motivo', 'concepto'], fn ($c) => Schema::hasColumn('flujo_cajas', $c)));
 
         return $ids === [] ? [] : FlujoCaja::query()->whereIn('id', $ids)->get($columnas)->keyBy('id')->all();
+    }
+
+    /** @param  list<int|string>  $ids */
+    private function comprasLigadas(array $ids): array
+    {
+        if ($ids === [] || ! Schema::hasTable('compra_divisas')) {
+            return [];
+        }
+        $columnas = array_values(array_filter(['id', 'fecha', 'motivo', 'concepto'], fn ($c) => Schema::hasColumn('compra_divisas', $c)));
+
+        return CompraDivisa::query()->whereIn('id', $ids)->get($columnas)->keyBy('id')->all();
     }
 
     private function nombreCuenta(?string $banco, ?string $titular): string

@@ -356,23 +356,37 @@ class ConciliacionAutoMatcher
     }
 
     /**
-     * Escribe el vínculo solo si la línea sigue pendiente y el egreso / compra sigue libre.
+     * Escribe el vínculo si la línea está pendiente, o solo justificada a mano (sin egreso/compra ligado).
      */
     private function vincular(ConciliacionLinea $linea, object $match, bool $esCompraDivisa, bool $esTraslado, bool $marcarConciliado, bool $tieneCompraDivisa): bool
     {
         try {
             DB::transaction(function () use ($linea, $match, $esCompraDivisa, $esTraslado, $marcarConciliado, $tieneCompraDivisa) {
                 $ahora = now();
-                $cambios = ['estado' => 'conciliado', 'updated_at' => $ahora];
+                $cambios = [
+                    'estado' => 'conciliado',
+                    'updated_at' => $ahora,
+                    // Si estaba justificada a mano, esa nota ya no aplica: queda ligada de verdad.
+                    'conciliacion_nota' => null,
+                ];
                 $cambios[$esCompraDivisa ? 'compra_divisa_id' : 'flujo_caja_id'] = $match->id;
 
                 $q = DB::table('conciliacion_lineas')
                     ->where('id', $linea->id)
-                    ->where('estado', 'pendiente')
                     ->whereNull('flujo_caja_id')
-                    ->whereNull('tesoreria_ingreso_id');
+                    ->whereNull('tesoreria_ingreso_id')
+                    ->where(function ($q) {
+                        // Pendiente normal, o conciliada solo con justificación manual.
+                        $q->where('estado', 'pendiente')
+                            ->orWhere(function ($q) {
+                                $q->where('estado', 'conciliado')->whereNotNull('conciliacion_nota');
+                            });
+                    });
                 if ($tieneCompraDivisa) {
                     $q->whereNull('compra_divisa_id');
+                }
+                if (Schema::hasColumn('conciliacion_lineas', 'devolucion_linea_id')) {
+                    $q->whereNull('devolucion_linea_id');
                 }
                 if ($q->update($cambios) !== 1) {
                     throw new VinculoOcupadoException;

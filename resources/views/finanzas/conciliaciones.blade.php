@@ -528,6 +528,7 @@
                             <th>Referencia</th>
                             <th>Motivo</th>
                             <th style="text-align:right">Monto</th>
+                            <th style="width:44px;"></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -541,7 +542,7 @@
                             <td style="max-width:200px;font-size:0.82rem;">
                                 {{ Str::limit($row['motivo'], 50) }}
                                 @if($row['tipo_gasto'])
-                                    <br><span class="tipo-chip chip-cargo">{{ $row['tipo_gasto'] }}</span>
+                                    <br><span class="tipo-chip {{ ($row['tipo_gasto'] ?? '') === 'Justificado' ? '' : 'chip-cargo' }}" @if(($row['tipo_gasto'] ?? '') === 'Justificado') style="background:#eef2ff;color:#4338ca;" @endif>{{ $row['tipo_gasto'] }}</span>
                                 @endif
                                 @if(!empty($row['manual']))
                                     <br><span class="tipo-chip" style="background:#ecfdf5;color:#059669;">Manual</span>
@@ -551,11 +552,25 @@
                             <td class="monto-cell {{ $esEgreso ? 'monto-red' : 'monto-green' }}">
                                 {{ $esEgreso ? '−' : '+' }}Bs. {{ number_format(abs((float) $row['monto']), 2) }}
                             </td>
+                            <td style="text-align:center;">
+                                @if(!empty($row['justificado_manual']) && !empty($row['id']))
+                                <form action="{{ route('finanzas.conciliaciones.linea.deshacer_justificacion') }}" method="POST" style="display:inline;"
+                                      onsubmit="return confirm('¿Deshacer esta justificación? El movimiento vuelve a pendientes para conciliarlo bien con el egreso o la compra correcta.');">
+                                    @csrf
+                                    <input type="hidden" name="linea_id" value="{{ $row['id'] }}">
+                                    <input type="hidden" name="fecha_desde" value="{{ $filtrosConciliacion['fecha_desde'] ?? '' }}">
+                                    <input type="hidden" name="fecha_hasta" value="{{ $filtrosConciliacion['fecha_hasta'] ?? '' }}">
+                                    <input type="hidden" name="banco_filtro" value="{{ $filtrosConciliacion['banco_filtro'] ?? '' }}">
+                                    <input type="hidden" name="titular_filtro" value="{{ $filtrosConciliacion['titular_filtro'] ?? '' }}">
+                                    <button type="submit" class="btn-dash-action" title="Deshacer justificación" style="color:#b45309;border-color:#fcd34d;background:#fffbeb;font-size:0.7rem;width:auto;padding:0 6px;">↩</button>
+                                </form>
+                                @endif
+                            </td>
                         </tr>
                         @empty
-                        <tr class="empty-row"><td colspan="4">Sin movimientos consolidados</td></tr>
+                        <tr class="empty-row"><td colspan="5">Sin movimientos consolidados</td></tr>
                         @endforelse
-                        <tr class="empty-row" data-tipo-vacio hidden><td colspan="4">Sin movimientos de este tipo</td></tr>
+                        <tr class="empty-row" data-tipo-vacio hidden><td colspan="5">Sin movimientos de este tipo</td></tr>
                     </tbody>
                 </table>
                 @if($d['conciliados']->count() > 0)
@@ -1572,17 +1587,24 @@ function htmlLineaTransito(l, conRadio) {
     const anular = l.duplicado_de && menuTransito.flujo
         ? `<button type="button" class="tipo-chip" style="border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;cursor:pointer;margin-top:6px;" onclick="anularDuplicado(event, ${l.duplicado_de})">Anular este egreso (duplicado del #${l.duplicado_de})</button>`
         : '';
+    const vinculo = l.ligado
+        ? `<div class="dev-mov-meta" style="color:#b45309;font-weight:700;">Conciliada con: ${esc(l.ligado)}</div>`
+        : '';
     const info = `<div class="dev-mov-info">
             <strong>${esc(l.descripcion)}</strong>
             <div class="dev-mov-meta">${esc(l.fecha)} (${esc(l.cuando)}) · Ref. ${esc(l.referencia || '—')} · ${esc(l.cuenta)} · ${l.tipo === 'abono' ? 'ABONO' : 'CARGO'}</div>
-            ${l.ligado ? `<div class="dev-mov-meta" style="color:#b45309;">${esc(l.ligado)}</div>` : ''}
+            ${vinculo}
             <div class="dev-mov-meta" style="color:#334155;">${esc(l.pista)}</div>
             <div>${chips}</div>
             ${anular}
         </div>
         <div class="dev-mov-monto" style="color:${l.tipo === 'abono' ? '#059669' : '#dc2626'}">Bs. ${fmtBs(l.monto)}</div>`;
     if (!conRadio || !l.accion) return `<div class="dev-mov" style="opacity:${l.accion ? 1 : .75}">${info}</div>`;
-    const etiqueta = l.accion === 'mover' ? '<div class="dev-mov-meta" style="color:#7c3aed;font-weight:700;">Al elegirla, el egreso pasa a esta cuenta</div>' : '';
+    const etiqueta = l.accion === 'mover'
+        ? '<div class="dev-mov-meta" style="color:#7c3aed;font-weight:700;">Al elegirla, el egreso pasa a esta cuenta</div>'
+        : (l.accion === 'reclamar'
+            ? '<div class="dev-mov-meta" style="color:#b45309;font-weight:700;">Al elegirla se quita la justificación manual y se concilia con este movimiento</div>'
+            : '');
     return `<label class="dev-mov"><input type="radio" name="linea_id" value="${l.id}" data-mover="${l.accion === 'mover' ? 1 : 0}" data-nota="${l.pide_nota ? 1 : 0}" onchange="elegirLineaTransito(this)">${info.replace('</strong>', '</strong>' + etiqueta)}</label>`;
 }
 

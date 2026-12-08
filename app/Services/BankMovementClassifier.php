@@ -55,6 +55,11 @@ class BankMovementClassifier
         // Bancaribe
         'mecanismo intervencion cambiaria',
         'mecanismo intervención cambiaria',
+        // BBVA Provincial: operación del mercado de compraventa de divisas
+        'oper.mer.compr',
+        'oper mer compr',
+        'oper.mer.compra',
+        'oper mer compra',
     ];
 
     /** @var list<string> */
