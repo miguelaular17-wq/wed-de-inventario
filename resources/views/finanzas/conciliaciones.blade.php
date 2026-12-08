@@ -132,6 +132,22 @@
     .banco-bulk-bar strong { font-variant-numeric: tabular-nums; }
     .banco-bulk-bar .btn-submit { padding: 7px 14px; font-size: 0.84rem; }
     .banco-bulk-bar .btn-cancel { padding: 7px 12px; font-size: 0.84rem; }
+    .tipo-filtro-bar {
+        display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+        padding: 10px 14px 0; position: sticky; top: 0; z-index: 2; background: white;
+    }
+    .tipo-filtro-btn {
+        border: 1px solid #e2e8f0; background: #f8fafc; color: #475569;
+        border-radius: 999px; padding: 4px 11px; font-size: 0.75rem; font-weight: 700;
+        cursor: pointer; font-family: inherit; line-height: 1.2;
+    }
+    .tipo-filtro-btn:hover { background: #f1f5f9; }
+    .tipo-filtro-btn.is-active { background: #1e293b; border-color: #1e293b; color: white; }
+    .tipo-filtro-btn.is-active.filtro-abono { background: #166534; border-color: #166534; }
+    .tipo-filtro-btn.is-active.filtro-cargo { background: #b91c1c; border-color: #b91c1c; }
+    .tipo-filtro-btn .tipo-filtro-n {
+        display: inline-block; margin-left: 4px; opacity: .75; font-variant-numeric: tabular-nums;
+    }
     .mov-menu-flotante { position: fixed; z-index: 1040; min-width: 210px; background: white; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 10px 28px rgba(15,23,42,.16); padding: 5px; }
     .mov-menu-item { display: block; width: 100%; text-align: left; padding: 9px 12px; border: 0; background: none; border-radius: 7px; font-family: inherit; font-size: 0.86rem; font-weight: 600; color: #334155; cursor: pointer; }
     .mov-menu-item:hover { background: #f1f5f9; }
@@ -490,11 +506,22 @@
                 <div class="section-header" onclick="toggleSeccion(this)">
                     <span class="section-badge badge-green"></span>
                     <span class="section-title">Consolidados</span>
-                    <span class="section-count">{{ $d['conciliados']->count() }}</span>
+                    <span class="section-count" data-tipo-count="{{ $bk_key }}|consolidados">{{ $d['conciliados']->count() }}</span>
                     <button type="button" class="section-toggle">Ocultar</button>
                 </div>
                 <div class="section-body">
-                <table class="mini-table">
+                @php
+                    $nConsAbonos = $d['conciliados']->where('tipo', 'abono')->count();
+                    $nConsCargos = $d['conciliados']->count() - $nConsAbonos;
+                @endphp
+                @if($d['conciliados']->count() > 0)
+                <div class="tipo-filtro-bar" data-tipo-filtro="{{ $bk_key }}|consolidados" data-total="{{ $d['conciliados']->count() }}">
+                    <button type="button" class="tipo-filtro-btn is-active" data-filtro="todos" onclick="filtrarTipoSeccion('{{ $bk_key }}|consolidados', 'todos', this)">Todos<span class="tipo-filtro-n">{{ $d['conciliados']->count() }}</span></button>
+                    <button type="button" class="tipo-filtro-btn filtro-abono" data-filtro="abono" onclick="filtrarTipoSeccion('{{ $bk_key }}|consolidados', 'abono', this)">Abonos<span class="tipo-filtro-n">{{ $nConsAbonos }}</span></button>
+                    <button type="button" class="tipo-filtro-btn filtro-cargo" data-filtro="cargo" onclick="filtrarTipoSeccion('{{ $bk_key }}|consolidados', 'cargo', this)">Cargos<span class="tipo-filtro-n">{{ $nConsCargos }}</span></button>
+                </div>
+                @endif
+                <table class="mini-table" data-tipo-tabla="{{ $bk_key }}|consolidados">
                     <thead>
                         <tr>
                             <th>Fecha</th>
@@ -505,7 +532,8 @@
                     </thead>
                     <tbody>
                         @forelse($d['conciliados'] as $row)
-                        <tr>
+                        @php $tipoFila = ($row['tipo'] ?? 'cargo') === 'abono' ? 'abono' : 'cargo'; @endphp
+                        <tr data-tipo="{{ $tipoFila }}">
                             <td>{{ ($row['fecha'] instanceof \DateTimeInterface ? $row['fecha']->format('d/m/Y') : substr((string) $row['fecha'], 8, 2).'/'.substr((string) $row['fecha'], 5, 2).'/'.substr((string) $row['fecha'], 0, 4)) }}</td>
                             <td>
                                 <span class="ref-chip">{{ $row['referencia'] ?: '—' }}</span>
@@ -519,7 +547,7 @@
                                     <br><span class="tipo-chip" style="background:#ecfdf5;color:#059669;">Manual</span>
                                 @endif
                             </td>
-                            @php $esEgreso = ($row['tipo'] ?? 'cargo') === 'cargo'; @endphp
+                            @php $esEgreso = $tipoFila === 'cargo'; @endphp
                             <td class="monto-cell {{ $esEgreso ? 'monto-red' : 'monto-green' }}">
                                 {{ $esEgreso ? '−' : '+' }}Bs. {{ number_format(abs((float) $row['monto']), 2) }}
                             </td>
@@ -527,6 +555,7 @@
                         @empty
                         <tr class="empty-row"><td colspan="4">Sin movimientos consolidados</td></tr>
                         @endforelse
+                        <tr class="empty-row" data-tipo-vacio hidden><td colspan="4">Sin movimientos de este tipo</td></tr>
                     </tbody>
                 </table>
                 @if($d['conciliados']->count() > 0)
@@ -631,23 +660,37 @@
                 <div class="section-header" onclick="toggleSeccion(this)">
                     <span class="section-badge badge-red"></span>
                     <span class="section-title">Movimientos en el Banco</span>
-                    <span class="section-count">{{ $d['sin_registrar']->count() }}</span>
+                    <span class="section-count" data-tipo-count="{{ $bk_key }}|banco">{{ $d['sin_registrar']->count() }}</span>
                     <button type="button" class="section-toggle">Ocultar</button>
                 </div>
                 <div class="section-body">
                 @php
                     // Cuentas con miles de pagos (Cashea): pintar todo tumba la página. Totales y contador usan todos.
+                    // Mostrar todos los cargos (suelen ser pocos) + abonos hasta el tope, para poder filtrarlos.
                     $limiteMovimientosBanco ??= 600;
-                    $filasBancoVisibles = $d['sin_registrar']->take($limiteMovimientosBanco);
+                    $sinRegistrarTodos = $d['sin_registrar'];
+                    $cargosBanco = $sinRegistrarTodos->filter(fn ($r) => ($r['tipo'] ?? 'cargo') !== 'abono')->values();
+                    $abonosBanco = $sinRegistrarTodos->filter(fn ($r) => ($r['tipo'] ?? '') === 'abono')->values();
+                    $idsBancoVisibles = $cargosBanco->pluck('id')
+                        ->concat($abonosBanco->take(max(0, $limiteMovimientosBanco))->pluck('id'))
+                        ->flip();
+                    $filasBancoVisibles = $sinRegistrarTodos->filter(fn ($r) => isset($idsBancoVisibles[$r['id']]))->values();
+                    $nBancoAbonos = $abonosBanco->count();
+                    $nBancoCargos = $cargosBanco->count();
                 @endphp
                 @if($filasBancoVisibles->isNotEmpty())
+                <div class="tipo-filtro-bar" data-tipo-filtro="{{ $bk_key }}|banco" data-total="{{ $sinRegistrarTodos->count() }}" data-cuenta-banco="{{ $bk_key }}">
+                    <button type="button" class="tipo-filtro-btn is-active" data-filtro="todos" onclick="filtrarTipoSeccion('{{ $bk_key }}|banco', 'todos', this)">Todos<span class="tipo-filtro-n">{{ $sinRegistrarTodos->count() }}</span></button>
+                    <button type="button" class="tipo-filtro-btn filtro-abono" data-filtro="abono" onclick="filtrarTipoSeccion('{{ $bk_key }}|banco', 'abono', this)">Abonos<span class="tipo-filtro-n">{{ $nBancoAbonos }}</span></button>
+                    <button type="button" class="tipo-filtro-btn filtro-cargo" data-filtro="cargo" onclick="filtrarTipoSeccion('{{ $bk_key }}|banco', 'cargo', this)">Cargos<span class="tipo-filtro-n">{{ $nBancoCargos }}</span></button>
+                </div>
                 <div class="banco-bulk-bar" data-banco-bulk="{{ $bk_key }}">
                     <span><strong data-banco-sel-count>0</strong> seleccionados</span>
                     <button type="button" class="btn-submit" onclick="abrirJustificarSeleccionados('{{ $bk_key }}')">Justificar seleccionados</button>
                     <button type="button" class="btn-cancel" onclick="limpiarSeleccionBanco('{{ $bk_key }}')">Quitar selección</button>
                 </div>
                 @endif
-                <table class="mini-table" data-banco-tabla="{{ $bk_key }}">
+                <table class="mini-table" data-banco-tabla="{{ $bk_key }}" data-tipo-tabla="{{ $bk_key }}|banco">
                     <thead>
                         <tr>
                             <th style="width:28px;">
@@ -666,11 +709,12 @@
                     </thead>
                     <tbody>
                         @forelse($filasBancoVisibles as $row)
-                        <tr>
+                        @php $tipoFila = ($row['tipo'] ?? 'cargo') === 'abono' ? 'abono' : 'cargo'; @endphp
+                        <tr data-tipo="{{ $tipoFila }}">
                             <td>
                                 <input type="checkbox" class="banco-check banco-sel"
                                        value="{{ $row['id'] }}" data-cuenta="{{ $bk_key }}"
-                                       data-tipo="{{ ($row['tipo'] ?? 'cargo') === 'abono' ? 'abono' : 'cargo' }}"
+                                       data-tipo="{{ $tipoFila }}"
                                        onchange="actualizarBarraBanco('{{ $bk_key }}')"
                                        onclick="event.stopPropagation()">
                             </td>
@@ -679,11 +723,11 @@
                             <td style="max-width:200px;font-size:0.82rem;">
                                 {{ Str::limit($row['descripcion'], 55) }}
                                 <br>
-                                <span class="tipo-chip {{ $row['tipo'] == 'cargo' ? 'chip-cargo' : 'chip-abono' }}">
-                                    {{ $row['tipo'] == 'cargo' ? 'CARGO' : 'ABONO' }}
+                                <span class="tipo-chip {{ $tipoFila === 'cargo' ? 'chip-cargo' : 'chip-abono' }}">
+                                    {{ $tipoFila === 'cargo' ? 'CARGO' : 'ABONO' }}
                                 </span>
                             </td>
-                            @php $esEgreso = ($row['tipo'] ?? 'cargo') === 'cargo'; @endphp
+                            @php $esEgreso = $tipoFila === 'cargo'; @endphp
                             <td class="monto-cell {{ $esEgreso ? 'monto-red' : 'monto-green' }}">
                                 {{ $esEgreso ? '−' : '+' }}Bs. {{ number_format(abs((float) $row['monto']), 2) }}
                             </td>
@@ -696,9 +740,10 @@
                         @empty
                         <tr class="empty-row"><td colspan="6">Sin movimientos detectados</td></tr>
                         @endforelse
-                        @if($d['sin_registrar']->count() > $filasBancoVisibles->count())
-                        <tr class="empty-row"><td colspan="6" style="color:#b45309;">
-                            Se muestran {{ number_format($filasBancoVisibles->count()) }} de {{ number_format($d['sin_registrar']->count()) }} movimientos (los totales sí incluyen todos).
+                        <tr class="empty-row" data-tipo-vacio hidden><td colspan="6">Sin movimientos de este tipo</td></tr>
+                        @if($sinRegistrarTodos->count() > $filasBancoVisibles->count())
+                        <tr class="empty-row" data-tipo-aviso><td colspan="6" style="color:#b45309;">
+                            Se muestran {{ number_format($filasBancoVisibles->count()) }} de {{ number_format($sinRegistrarTodos->count()) }} movimientos (los totales sí incluyen todos).
                             Acorta el rango de fechas para ver el resto, o concilia en bloque con «Pagos Cashea», «Pagos manuales» o «Lotes punto de venta».
                         </td></tr>
                         @endif
@@ -1360,11 +1405,39 @@ const sugerenciasJustificacion = {
     cargo: ['Traslado a otra cuenta propia', 'Pago a proveedor sin registrar', 'Impuesto / retención', 'Débito automático del banco', 'Pago de nómina'],
     mixto: ['Cobro Cashea', 'Pago móvil de cliente', 'Traslado entre cuentas propias', 'Movimiento bancario sin registro', 'Débito / abono automático del banco'],
 };
-function checksBanco(cuenta) {
-    return [...document.querySelectorAll(`.banco-sel[data-cuenta="${CSS.escape(cuenta)}"]`)];
+function checksBanco(cuenta, soloVisibles = false) {
+    return [...document.querySelectorAll(`.banco-sel[data-cuenta="${CSS.escape(cuenta)}"]`)]
+        .filter(c => !soloVisibles || c.closest('tr')?.style.display !== 'none');
+}
+function filtrarTipoSeccion(clave, tipo, boton) {
+    const tabla = document.querySelector(`[data-tipo-tabla="${CSS.escape(clave)}"]`);
+    const barra = document.querySelector(`[data-tipo-filtro="${CSS.escape(clave)}"]`);
+    if (!tabla || !barra) return;
+    barra.querySelectorAll('.tipo-filtro-btn').forEach(b => b.classList.toggle('is-active', b === boton));
+    let visibles = 0;
+    tabla.querySelectorAll('tbody tr[data-tipo]').forEach(tr => {
+        const ok = tipo === 'todos' || tr.getAttribute('data-tipo') === tipo;
+        tr.style.display = ok ? '' : 'none';
+        if (ok) visibles++;
+        if (!ok) {
+            const check = tr.querySelector('.banco-sel');
+            if (check) check.checked = false;
+        }
+    });
+    const vacio = tabla.querySelector('[data-tipo-vacio]');
+    if (vacio) vacio.hidden = visibles > 0;
+    const aviso = tabla.querySelector('[data-tipo-aviso]');
+    if (aviso) aviso.style.display = tipo === 'todos' ? '' : 'none';
+    const contador = document.querySelector(`[data-tipo-count="${CSS.escape(clave)}"]`);
+    if (contador) {
+        const total = Number(barra.getAttribute('data-total') || visibles);
+        contador.textContent = tipo === 'todos' ? String(total) : String(visibles);
+    }
+    const cuentaBanco = barra.getAttribute('data-cuenta-banco');
+    if (cuentaBanco) actualizarBarraBanco(cuentaBanco);
 }
 function actualizarBarraBanco(cuenta) {
-    const checks = checksBanco(cuenta);
+    const checks = checksBanco(cuenta, true);
     const n = checks.filter(c => c.checked).length;
     const bar = document.querySelector(`[data-banco-bulk="${CSS.escape(cuenta)}"]`);
     if (!bar) return;
@@ -1373,16 +1446,17 @@ function actualizarBarraBanco(cuenta) {
     if (contador) contador.textContent = String(n);
     const master = document.querySelector(`[data-banco-tabla="${CSS.escape(cuenta)}"] thead .banco-check`);
     if (master) {
-        master.checked = n > 0 && n === checks.length;
+        master.checked = n > 0 && n === checks.length && checks.length > 0;
         master.indeterminate = n > 0 && n < checks.length;
     }
 }
 function toggleTodosBanco(cuenta, on) {
-    checksBanco(cuenta).forEach(c => { c.checked = !!on; });
+    checksBanco(cuenta, true).forEach(c => { c.checked = !!on; });
     actualizarBarraBanco(cuenta);
 }
 function limpiarSeleccionBanco(cuenta) {
-    toggleTodosBanco(cuenta, false);
+    checksBanco(cuenta).forEach(c => { c.checked = false; });
+    actualizarBarraBanco(cuenta);
 }
 function abrirJustificarConIds(cuenta, ids) {
     const lista = movimientosPendientes[cuenta] || [];
