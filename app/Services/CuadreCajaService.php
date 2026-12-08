@@ -1462,20 +1462,56 @@ class CuadreCajaService
     }
 
     /**
+     * Orden obligatorio del cuadre (todas las sedes):
+     * EFECTIVO BS → EFECTIVO $ → Puntos de venta (TDD) → TRANSFERENCIA BS → TRANSF. $ →
+     * IPHONE → PREVENTA → CASHEA → FLEXPAY → FLEXPLAY → GIFT CARD → NOTA DE CRÉDITO →
+     * EFECTIVO DEVOLUCION → RECARGO FACTURA.
+     * Ancla siempre al catálogo DORAL; cuentas propias de otra sede van al final de su mismo método.
+     *
      * @param  list<array<string, mixed>>  $lineas
      * @return list<array<string, mixed>>
      */
     private function ordenarComoSuite(array $lineas, string $sede = ''): array
     {
-        $fijas = array_flip(array_keys(config('cuadre_caja.formas_cuadre.'.strtoupper($sede), [])));
+        $sede = strtoupper(trim($sede));
+        $catalogoSede = config('cuadre_caja.formas_cuadre.'.$sede, []);
+        $catalogoDoral = config('cuadre_caja.formas_cuadre.DORAL', []);
+        // Nunca dejar el ancla vacío: sin lista propia se usa DORAL (orden obligatorio).
+        $fijas = array_flip(array_keys(is_array($catalogoSede) && $catalogoSede !== [] ? $catalogoSede : $catalogoDoral));
         $metodos = array_flip(config('cuadre_caja.orden_metodos', []));
         $cuentas = array_flip(config('cuadre_caja.orden_cuentas', []));
-        $fuera = PHP_INT_MAX;
-        $orden = fn ($l) => [
-            $fijas[$l['orden_clave'] ?? $l['clave']] ?? $fuera,
-            $metodos[$l['codigo_metodo']] ?? $fuera, mb_strtoupper((string) $l['forma_pago']),
-            $cuentas[$l['codigo_cuenta'] ?? ''] ?? (($l['codigo_cuenta'] ?? '') === '' ? -1 : $fuera), (string) $l['cuenta'],
-        ];
+        $fuera = count($fijas) + 1000;
+
+        // Última posición fija de cada método → las cuentas extras quedan justo después de ese bloque.
+        $finMetodo = [];
+        foreach ($fijas as $clave => $pos) {
+            $metodo = explode('|', (string) $clave, 2)[0];
+            $finMetodo[$metodo] = $pos;
+        }
+
+        $orden = function (array $l) use ($fijas, $metodos, $cuentas, $fuera, $finMetodo): array {
+            $claveOrden = (string) ($l['orden_clave'] ?? $l['clave'] ?? '');
+            $metodo = strtoupper(trim((string) ($l['codigo_metodo'] ?? '')));
+            $cuenta = (string) ($l['codigo_cuenta'] ?? '');
+
+            if (isset($fijas[$claveOrden])) {
+                $pos = (float) $fijas[$claveOrden];
+            } elseif (isset($finMetodo[$metodo])) {
+                $pos = (float) $finMetodo[$metodo]
+                    + 0.5
+                    + (($cuentas[$cuenta] ?? 500) / 1000);
+            } else {
+                $pos = (float) $fuera + (float) ($metodos[$metodo] ?? $fuera);
+            }
+
+            return [
+                $pos,
+                $metodos[$metodo] ?? $fuera,
+                $cuentas[$cuenta] ?? ($cuenta === '' || $cuenta === self::CUENTA_PUNTOS ? -1 : $fuera),
+                mb_strtoupper((string) ($l['forma_pago'] ?? ''), 'UTF-8'),
+                (string) ($l['cuenta'] ?? ''),
+            ];
+        };
 
         usort($lineas, fn ($a, $b) => $orden($a) <=> $orden($b));
 

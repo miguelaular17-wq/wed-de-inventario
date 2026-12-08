@@ -141,12 +141,20 @@ class SnapshotService:
                             web_conn.rollback()
                     prod_map[codigo] = pid
                 else:
+                    # JRZ: traer catálogo completo, también con stock 0.
+                    # Otras sedes: solo si hay stock o ventas recientes.
+                    sede_jrz = str(sede).strip().upper() == "JRZ"
                     tiene_actividad = existencia > 0 or ventas_15d > 0 or ventas_60d > 0
-                    if tiene_actividad:
+                    if sede_jrz or tiene_actividad:
                         try:
                             wc.execute("SAVEPOINT auto_reg_sp;")
                             nombre_insercion = str(nombre_local).strip() if nombre_local and str(nombre_local).strip() else codigo
-                            logger.info(f"[Snapshot Auto-Registro] Producto '{codigo}' no existe en la web (stock={existencia}, ventas60d={ventas_60d}). Subiéndolo como '{nombre_insercion}'...")
+                            logger.info(
+                                f"[Snapshot Auto-Registro] Producto '{codigo}' no existe en la web "
+                                f"(stock={existencia}, ventas60d={ventas_60d}"
+                                f"{', sede=JRZ stock0 permitido' if sede_jrz and not tiene_actividad else ''}"
+                                f"). Subiéndolo como '{nombre_insercion}'..."
+                            )
                             wc.execute(
                                 """
                                 INSERT INTO inventario_v2.productos (codigo, nombre, categoria, subcategoria, proveedor, precio_unidad, precio_mayor, activo, created_at, updated_at)

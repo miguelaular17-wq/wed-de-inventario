@@ -957,11 +957,11 @@ class SyncApp:
                     
                     prod_map[codigo] = pid # Update local map
                 else:
-                    # FIX: Registrar el producto si tiene stock O si tiene ventas recientes.
-                    # Antes solo se registraba con existencia > 0, dejando fuera productos con stock 0
-                    # que igualmente se venden (devoluciones, descuadres, etc.)
+                    # JRZ: registrar también productos con stock 0 (catálogo completo).
+                    # Otras sedes: solo si hay stock o ventas recientes.
+                    sede_jrz = str(sede).strip().upper() == "JRZ"
                     tiene_actividad = existencia > 0 or ventas_15d > 0 or ventas_60d > 0
-                    if tiene_actividad:
+                    if sede_jrz or tiene_actividad:
                         try:
                             wc.execute("SAVEPOINT auto_reg_sp;")
                             # FIX: Usar el nombre real del artículo. Solo usar código como fallback si no hay nombre.

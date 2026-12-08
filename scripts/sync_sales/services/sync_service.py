@@ -53,9 +53,9 @@ class SyncService:
                 )
 
                 # ── Módulo 1: Stock / Inventario ─────────────────────────
-                # Solo Doral actualiza stock + categoria/subcategoria al inicio del día.
+                # Doral: stock + categorías. JRZ/Nunes (u otras con sync_stock): stock.
+                # JRZ también auto-registra productos con existencia 0.
                 from utils.helpers import es_sede_maestra_catalogo
-                from utils.constants import SEDE_MAESTRA_CATALOGO
                 sede_actual = (config.get("sede") or "").strip().upper()
                 sync_stock = bool(config.get("sync_stock", True))
                 sync_cats = bool(

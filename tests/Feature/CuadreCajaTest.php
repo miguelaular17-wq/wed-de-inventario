@@ -778,6 +778,15 @@ class CuadreCajaTest extends TestCase
         $this->assertFalse($lineas['TRFBS|4025']['punto_venta']);
         $this->assertSame(['NDC|', 'NDC1|', 'IGTF|'], $lineas->keys()->slice(-3)->values()->all());
         $this->assertSame('EFECTIVO DEVOLUCION', $lineas['NDC1|']['forma_pago']);
+        // Orden obligatorio de bloques (métodos), independiente de montos.
+        $metodos = $lineas->pluck('codigo_metodo')->unique()->values()->all();
+        $this->assertSame(
+            ['01', '02', 'TDD', 'TRFBS', 'TRF', '10', '11', 'CASHEA', '1212', '05', 'GIFTCARD', 'NDC', 'NDC1', 'IGTF'],
+            $metodos
+        );
+        $this->assertSame('01|', $lineas->keys()->first());
+        $this->assertSame('02|', $lineas->keys()->values()[1]);
+        $this->assertSame('TDD|PUNTOS', $lineas->keys()->values()[2]);
         $this->assertFalse($lineas->has('03|'));
         $this->assertSame('BANESCO', app(CuadreCajaService::class)->bancoTitularPuntoVenta('BANESCO INV. DORAL (4025)', 'DORAL')[0]);
 
@@ -786,6 +795,44 @@ class CuadreCajaTest extends TestCase
             ->assertOk()
             ->assertSee('TRANSF. $')
             ->assertSee('BINANCE');
+    }
+
+    public function test_orden_obligatorio_tambien_en_sede_sin_catalogo_propio(): void
+    {
+        $jrz = CuadreCaja::create([
+            'sede' => 'JRZ', 'id_cierre' => 60001, 'fecha_cierre' => '2026-10-30', 'codigo_caja' => 'CJA10',
+            'descripcion_caja' => 'CAJA JRZ', 'usuario' => '111', 'usuario_nombre' => 'CAJERA JRZ',
+            'estado' => 2, 'factor_cambio' => 889.26,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $jrz->id, 'codigo_metodo' => '02', 'forma_pago' => 'EFECTIVO $',
+            'en_dolares' => true, 'ingresos' => 10, 'ingresos_usd' => 10,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $jrz->id, 'codigo_metodo' => 'CASHEA', 'forma_pago' => 'CASHEA',
+            'en_dolares' => true, 'ingresos' => 5, 'ingresos_usd' => 5,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $jrz->id, 'codigo_metodo' => 'TRFBS', 'forma_pago' => 'TRANSFERENCIA BS',
+            'codigo_cuenta' => 'EXTRA99', 'cuenta' => 'CUENTA EXTRA JRZ', 'en_dolares' => false,
+            'ingresos' => 100, 'ingresos_usd' => 0.11,
+        ]);
+
+        $lineas = collect(app(CuadreCajaService::class)->lineas($jrz->load(['pagos', 'conteos', 'lotes'])));
+        $metodos = $lineas->pluck('codigo_metodo')->unique()->values()->all();
+
+        $this->assertSame('01', $metodos[0]);
+        $this->assertSame('02', $metodos[1]);
+        $this->assertSame('TDD', $metodos[2]);
+        $this->assertSame('TRFBS', $metodos[3]);
+        $this->assertContains('CASHEA', $metodos);
+        $this->assertLessThan(
+            array_search('CASHEA', $metodos, true),
+            array_search('TRFBS', $metodos, true)
+        );
+        $this->assertSame(['NDC', 'NDC1', 'IGTF'], array_slice($metodos, -3));
+        $clavesTrfbs = $lineas->where('codigo_metodo', 'TRFBS')->pluck('clave')->values()->all();
+        $this->assertSame('TRFBS|EXTRA99', end($clavesTrfbs));
     }
 
     public function test_caja_cobranza_no_aparece_en_el_arqueo_ni_en_el_dashboard(): void

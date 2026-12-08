@@ -33,15 +33,17 @@ def cargar_perfil(sede: str):
     if not fila:
         return None
     servidor, base, intervalo, precios, compras = fila
-    # Doral: catálogo (categoria/subcategoria). Nunes también sube su stock (almacén 02 Virtudes).
+    # Doral: catálogo (categoria/subcategoria).
+    # JRZ y Nunes también suben stock (JRZ incluye productos con existencia 0).
     es_doral = es_sede_maestra_catalogo(nombre)
+    sync_stock = es_doral or nombre in ("NUNES", "JRZ")
     return {
         "sede": nombre,
         "interval_seconds": intervalo,
         "interval_detalle": 3600,
         "sync_cobranzas": True,
-        "sync_stock": es_doral or nombre == "NUNES",
-        "sync_stock_periodico": False,
+        "sync_stock": sync_stock,
+        "sync_stock_periodico": nombre == "JRZ",
         # Categoría/subcategoría: Doral ON por defecto; el resto lo activa en la UI si quiere.
         "sync_categorias": es_doral,
         "almacen": codigo_almacen(nombre),

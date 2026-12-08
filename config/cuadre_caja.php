@@ -12,14 +12,17 @@ return [
     'titulares_punto_venta' => ['JRZ', 'DORAL', 'LNACEH', 'NUNES', 'EURONISSI', 'TECNO HOUSE'],
 
     /*
-     * Orden de las formas de pago en el cuadre, igual que la pantalla de cierre de Suite: códigos de metodo_pago
-     * y, dentro de cada uno, las cuentas en el orden de metodo_pago_cuentas_banco. Lo que no esté aquí va al final.
+     * Orden OBLIGATORIO de bloques en el cuadre (todas las sedes):
+     * EFECTIVO BS → EFECTIVO $ → TARJ. DÉBITO (puntos de venta) → TRANSFERENCIA BS → TRANSF. $ →
+     * IPHONE → PREVENTA → CASHEA → FLEXPAY → FLEXPLAY → GIFT CARD → NOTA DE CRÉDITO →
+     * EFECTIVO DEVOLUCION → RECARGO FACTURA.
+     * Códigos de metodo_pago y, dentro de cada uno, cuentas. Lo que no esté aquí va al final de su método.
      */
     'orden_metodos' => ['01', '02', 'TDD', 'TDC', 'TRFBS', 'TRF', '10', '11', '12', 'CASHEA', '1212', '05', 'GIFTCARD', '03', 'NDC', 'NDC1', 'IGTF'],
-    'orden_cuentas' => ['4459', 'VZLA01', '4025', 'BAN01', 'BAN02', 'BAN03', 'BAN05', 'BNC01', 'BNC02', 'TESOROPM', 'BINANCE', 'CITYB01', 'MPAN'],
+    'orden_cuentas' => ['4459', 'VZLA01', '4025', 'BAN01', 'BAN02', 'BAN03', 'BAN05', 'BNC01', 'BNC02', 'TESOROPM', 'BINANCE', 'CITYB01', 'MPAN', '4671', '6915'],
 
     /*
-     * Formas de pago que muestra el cuadre, en el orden de la pantalla de cierre de Suite de cada sede.
+     * Catálogo fijo del cuadre. El orden de las claves de DORAL es el orden obligatorio de pantalla.
      * clave «metodo|cuenta» => [forma de pago, cuenta, en dólares]. Una forma que no esté aquí solo sale
      * si la caja tiene algo declarado o contado en ella.
      * Las sedes sin lista heredan el catálogo de DORAL (mismo orden/filas) y además muestran
@@ -35,11 +38,15 @@ return [
             'TDD|BNC02' => ['TARJ. DÉBITO', 'BNC P.V. DORAL', false],
             'TRFBS|4025' => ['TRANSFERENCIA BS', 'BANESCO INV. DORAL (4025)', false],
             'TRFBS|BAN01' => ['TRANSFERENCIA BS', 'BANESCO P.V. JRZ', false],
+            'TRFBS|BAN03' => ['TRANSFERENCIA BS', 'BANESCO P.V. LNACEH', false],
             'TRFBS|BAN05' => ['TRANSFERENCIA BS', 'BANESCO DORAL', false],
             'TRFBS|TESOROPM' => ['TRANSFERENCIA BS', 'TESORO (PAGO MÓVIL)', false],
+            'TRFBS|BNC01' => ['TRANSFERENCIA BS', 'BANESCO LNACEH', false],
             'TRF|BINANCE' => ['TRANSF. $', 'BINANCE', true],
             'TRF|CITYB01' => ['TRANSF. $', 'CITY BANK', true],
             'TRF|MPAN' => ['TRANSF. $', 'MERCANTIL PANAMÁ', true],
+            'TRF|4671' => ['TRANSF. $', 'CITIBANK INV. DORAL (4671)', true],
+            'TRF|6915' => ['TRANSF. $', 'WELS FARGO INV. DORAL (6915)', true],
             '10|' => ['IPHONE', null, true],
             '11|' => ['PREVENTA', null, true],
             'CASHEA|' => ['CASHEA', null, true],

@@ -1,0 +1,31 @@
+{
+  "sede": "JRZ",
+  "interval_seconds": 60,
+  "billing_db": {
+    "driver": "{SQL Server}",
+    "server": ".",
+    "database": "suitedb_jrz",
+    "trusted_connection": false,
+    "query": "SELECT h.fecha_emision, i.articulo, i.cantidad FROM [dbo].[documentos_venta] h WITH (NOLOCK) INNER JOIN [dbo].[documentos_venta_items] i WITH (NOLOCK) ON h.tipo_documento = i.tipo_documento AND h.numero_documento = i.numero_documento WHERE h.tipo_documento = 'FAC' AND h.fecha_emision > ? ORDER BY h.fecha_emision ASC",
+    "user": "sincronizador_jrz",
+    "password": "Sincronizador2026*"
+  },
+  "web_db": {
+    "host": "aws-1-us-east-2.pooler.supabase.com",
+    "port": 6543,
+    "database": "postgres",
+    "user": "postgres.hbhqbmzixgcvxkilwsau",
+    "password": "W@mqkdhf#snW@68"
+  },
+  "sync_cobranzas": true,
+  "sync_stock": true,
+  "sync_stock_periodico": true,
+  "interval_stock_horas": 3,
+  "sync_precios": false,
+  "sync_compras": true,
+  "inicio_dia_ventas_detalle": true,
+  "inicio_dia_ajustes": true,
+  "sync_ventas_detalle": true,
+  "sync_ajustes": true,
+  "interval_detalle": 3600
+}
