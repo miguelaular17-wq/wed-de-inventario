@@ -14,6 +14,7 @@ use App\Models\Nomina\NominaEmpleadoAjuste;
 use App\Models\Nomina\NominaPrestamoPlan;
 use App\Models\Nomina\NominaStEgresoAjuste;
 use App\Models\Nomina\NominaStEgresoExclusion;
+use App\Models\Nomina\NominaPeriodoExclusion;
 use App\Services\Nomina\AjusteService;
 use App\Services\Nomina\FaltanteCajaService;
 use App\Services\Nomina\LoanDiscountPlanService;
@@ -21,6 +22,7 @@ use App\Services\Nomina\LoanService;
 use App\Services\Nomina\MerchandiseDeductionService;
 use App\Services\Nomina\PagoManualNominaService;
 use App\Services\Nomina\PayrollBankFileService;
+use App\Services\Nomina\PayrollDebtLedgerService;
 use App\Services\Nomina\PayrollPeriodService;
 use App\Services\Nomina\PayrollSedeAreaTotals;
 use App\Support\SimpleXlsxWriter;
@@ -48,6 +50,7 @@ class ComisionController extends Controller
         private LoanDiscountPlanService $planes,
         private MerchandiseDeductionService $mercancia,
         private PagoManualNominaService $pagosManuales,
+        private PayrollDebtLedgerService $deudas,
     ) {
     }
 
@@ -497,30 +500,35 @@ class ComisionController extends Controller
         ]);
 
         $id = (int) $data['id'];
+        $userId = auth()->id();
         match ($data['origen']) {
-            'comision_descuento' => tap(NominaComisionDescuento::query()->where('empleado_id', $empleado->id)->findOrFail($id), function ($item) {
-                $item->estado = 'CANCELADO';
-                $item->periodo_id = null;
-                $item->save();
-            }),
-            'ajuste' => tap(NominaEmpleadoAjuste::query()->where('empleado_id', $empleado->id)->findOrFail($id), function ($item) {
-                $item->estado = NominaEmpleadoAjuste::CANCELADO;
-                $item->nomina_periodo_id = null;
-                $item->save();
-            }),
-            'mercancia' => tap(\App\Models\Nomina\NominaDescuentoMercancia::query()->where('empleado_id', $empleado->id)->findOrFail($id), function ($item) {
-                $item->estado = 'CANCELADO';
-                $item->nomina_periodo_id = null;
-                $item->save();
-            }),
-            'plan' => tap(NominaPrestamoPlan::query()->where('empleado_id', $empleado->id)->findOrFail($id), function ($item) {
-                $item->estado = NominaPrestamoPlan::CANCELADO;
-                $item->nomina_periodo_id = null;
-                $item->save();
-            }),
+            'comision_descuento' => $this->deudas->restaurarPendienteComision(
+                NominaComisionDescuento::query()->where('empleado_id', $empleado->id)->findOrFail($id),
+                NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO,
+                $periodo,
+                $userId
+            ),
+            'ajuste' => $this->deudas->restaurarPendienteComision(
+                NominaEmpleadoAjuste::query()->where('empleado_id', $empleado->id)->findOrFail($id),
+                NominaPeriodoExclusion::ENTIDAD_AJUSTE,
+                $periodo,
+                $userId
+            ),
+            'mercancia' => $this->deudas->restaurarPendienteComision(
+                \App\Models\Nomina\NominaDescuentoMercancia::query()->where('empleado_id', $empleado->id)->findOrFail($id),
+                NominaPeriodoExclusion::ENTIDAD_MERCANCIA,
+                $periodo,
+                $userId
+            ),
+            'plan' => $this->deudas->restaurarPendienteComision(
+                NominaPrestamoPlan::query()->where('empleado_id', $empleado->id)->findOrFail($id),
+                NominaPeriodoExclusion::ENTIDAD_PLAN,
+                $periodo,
+                $userId
+            ),
         };
 
-        return $this->responderDeduccionActualizada($periodo, $empleado, 'Concepto anulado de la quincena.');
+        return $this->responderDeduccionActualizada($periodo, $empleado, 'Concepto quitado de la quincena (sigue pendiente).');
     }
 
     public function aplicarDeduccion(Request $request, NominaPeriodo $periodo, NominaEmpleado $empleado): JsonResponse
@@ -893,32 +901,40 @@ class ComisionController extends Controller
             $this->ajustes->quitarBonoComision($bono, $periodo);
             $quitados++;
         }
-        $quitados += $this->omitirNoMarcados($ajustes['prestamos'], $marcadosPlanes, function ($plan) {
-            $plan->estado = \App\Models\Nomina\NominaPrestamoPlan::CANCELADO;
-            $plan->nomina_periodo_id = null;
-            $plan->save();
+        $userId = auth()->id();
+        $quitados += $this->omitirNoMarcados($ajustes['prestamos'], $marcadosPlanes, function ($plan) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteComision($plan, NominaPeriodoExclusion::ENTIDAD_PLAN, $periodo, $userId);
         });
-        $quitados += $this->omitirNoMarcados($ajustes['faltantes'], $marcadosFaltantes, function ($item) {
-            $item->estado = 'CANCELADO';
-            $item->periodo_id = null;
-            $item->save();
+        $quitados += $this->omitirNoMarcados($ajustes['faltantes'], $marcadosFaltantes, function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteComision($item, NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO, $periodo, $userId);
         });
-        $quitados += $this->omitirNoMarcados($ajustes['descuentos'], $marcadosDescuentos, function ($item) {
-            $item->estado = \App\Models\Nomina\NominaEmpleadoAjuste::CANCELADO;
-            $item->nomina_periodo_id = null;
-            $item->save();
+        $quitados += $this->omitirNoMarcados($ajustes['descuentos'], $marcadosDescuentos, function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteComision($item, NominaPeriodoExclusion::ENTIDAD_AJUSTE, $periodo, $userId);
         });
         $marcadosOtros = array_map('intval', (array) $request->input('otro_ids', []));
-        $quitados += $this->omitirNoMarcados($ajustes['otros'], $marcadosOtros, function ($item) {
-            $item->estado = 'CANCELADO';
-            $item->periodo_id = null;
-            $item->save();
+        $quitados += $this->omitirNoMarcados($ajustes['otros'], $marcadosOtros, function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteComision($item, NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO, $periodo, $userId);
         });
-        $quitados += $this->omitirNoMarcados($ajustes['mercancia'], $marcadosMercancia, function ($item) {
-            $item->estado = 'CANCELADO';
-            $item->nomina_periodo_id = null;
-            $item->save();
+        $quitados += $this->omitirNoMarcados($ajustes['mercancia'], $marcadosMercancia, function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteComision($item, NominaPeriodoExclusion::ENTIDAD_MERCANCIA, $periodo, $userId);
         });
+
+        // Lo marcado vuelve a poder aplicarse en esta quincena.
+        foreach ($marcadosFaltantes as $fid) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO, $fid);
+        }
+        foreach ($marcadosDescuentos as $aid) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_AJUSTE, $aid);
+        }
+        foreach ($marcadosPlanes as $pid) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_PLAN, $pid);
+        }
+        foreach ($marcadosMercancia as $mid) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_MERCANCIA, $mid);
+        }
+        foreach ($marcadosOtros as $oid) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO, $oid);
+        }
 
         if ($quitados > 0 && $periodo->estado !== NominaPeriodo::ABIERTO) {
             $this->periods->recalcularComisiones($periodo, auth()->id());

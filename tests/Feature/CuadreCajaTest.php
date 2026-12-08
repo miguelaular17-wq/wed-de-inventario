@@ -300,7 +300,7 @@ class CuadreCajaTest extends TestCase
             ->assertOk()
             ->assertSee('MARIA PEREZ')
             ->assertSee('sin cierre en Suite todavía');
-        $this->assertNull($sinNombre->fresh()->usuario_nombre);
+        $this->assertSame('MARIA PEREZ', $sinNombre->fresh()->usuario_nombre);
     }
 
     public function test_si_usuario_nombre_es_la_cedula_busca_el_nombre_real(): void
@@ -816,6 +816,34 @@ class CuadreCajaTest extends TestCase
             ->get(route('cuadre_caja.index', ['desde' => '2026-10-30', 'hasta' => '2026-10-30', 'sede' => 'DORAL']))
             ->assertOk()
             ->assertDontSee('CAJA COBRANZA');
+    }
+
+    public function test_caja_cobranza_no_roba_devoluciones_de_la_caja_visible(): void
+    {
+        if (! Schema::hasColumn('ventas_documentos', 'usuario')) {
+            Schema::table('ventas_documentos', fn (Blueprint $t) => $t->string('usuario')->nullable());
+        }
+        if (! Schema::hasColumn('ventas_documentos', 'estacion')) {
+            Schema::table('ventas_documentos', fn (Blueprint $t) => $t->string('estacion')->nullable());
+        }
+
+        $caja01 = CuadreCaja::create([
+            'sede' => 'CENTRO', 'fecha_cierre' => '2026-12-04', 'codigo_caja' => 'CJA01', 'descripcion_caja' => 'CAJA 01',
+            'usuario' => 'V19648944', 'usuario_nombre' => 'CARLOS', 'factor_cambio' => 900,
+        ]);
+        CuadreCaja::create([
+            'sede' => 'CENTRO', 'fecha_cierre' => '2026-12-04', 'codigo_caja' => 'CJA99', 'descripcion_caja' => 'CAJA COBRANZA',
+            'usuario' => 'V19648944', 'usuario_nombre' => 'CARLOS', 'factor_cambio' => 900,
+        ]);
+        \Illuminate\Support\Facades\DB::table('ventas_documentos')->insert([
+            'sede' => 'CENTRO', 'tipo_documento' => 'DEV', 'numero_documento' => '99903', 'fecha' => '2026-12-04',
+            'estado' => 'registrado', 'total_neto_bs' => 12000, 'total_neto_usd' => 12, 'usuario' => 'v19648944',
+            'estacion' => 'DESKTOP-ABC', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $svc = app(CuadreCajaService::class);
+        $lineas01 = collect($svc->lineas($caja01->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+        $this->assertEqualsWithDelta(12000.0, $lineas01['NDC1|']['suite'], 0.01);
     }
 
     public function test_consolidado_incluye_cuentas_de_nunes_aunque_el_catalogo_fijo_sea_solo_doral(): void

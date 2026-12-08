@@ -107,6 +107,12 @@ class AttendanceService
             ]);
         }
 
+        if (app(DiasLibresService::class)->esDiaLibreAprobado((int) $empleado->id, $fecha)) {
+            throw ValidationException::withMessages([
+                'fecha' => 'Ese día está marcado como día libre aprobado. No se registra como inasistencia.',
+            ]);
+        }
+
         $quincena = $this->quincenas->quincenaDe($fecha);
         $monto = round($cantidad * $valor, 2);
 
@@ -377,13 +383,13 @@ class AttendanceService
 
     public function aplicarAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin): int
     {
-        return $this->marcarPeriodo(NominaInasistencia::query(), $periodoId, $inicio, $fin)
-            + $this->marcarPeriodo(NominaHoraExtra::query(), $periodoId, $inicio, $fin);
+        return $this->marcarPeriodo(NominaInasistencia::query(), $periodoId, $inicio, $fin, true)
+            + $this->marcarPeriodo(NominaHoraExtra::query(), $periodoId, $inicio, $fin, false);
     }
 
-    private function marcarPeriodo($query, int $periodoId, Carbon $inicio, Carbon $fin): int
+    private function marcarPeriodo($query, int $periodoId, Carbon $inicio, Carbon $fin, bool $omitirDiasLibres = false): int
     {
-        return (int) DB::transaction(function () use ($query, $periodoId, $inicio, $fin) {
+        return (int) DB::transaction(function () use ($query, $periodoId, $inicio, $fin, $omitirDiasLibres) {
             $rows = $query
                 ->where('estado', 'PENDIENTE')
                 ->whereNull('nomina_periodo_id')
@@ -392,13 +398,23 @@ class AttendanceService
                 ->lockForUpdate()
                 ->get();
 
+            $libres = app(DiasLibresService::class);
+            $aplicados = 0;
             foreach ($rows as $row) {
+                if ($omitirDiasLibres && $libres->esDiaLibreAprobado((int) $row->empleado_id, $row->fecha)) {
+                    // Día libre aprobado: no descontar como inasistencia injustificada.
+                    $row->estado = 'CANCELADO';
+                    $row->motivo = trim(($row->motivo ? $row->motivo.' | ' : '').'Anulado: día libre aprobado');
+                    $row->save();
+                    continue;
+                }
                 $row->estado = 'APLICADO';
                 $row->nomina_periodo_id = $periodoId;
                 $row->save();
+                $aplicados++;
             }
 
-            return $rows->count();
+            return $aplicados;
         });
     }
 

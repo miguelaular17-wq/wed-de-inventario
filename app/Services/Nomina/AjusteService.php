@@ -245,15 +245,20 @@ class AjusteService
             return 0.0;
         }
 
-        $items = NominaEmpleadoAjuste::query()
+        $query = NominaEmpleadoAjuste::query()
             ->where('empleado_id', $empleado->id)
             ->where('destino', NominaEmpleadoAjuste::DESTINO_COMISION)
             ->where('tipo', $tipo)
             ->where('estado', NominaEmpleadoAjuste::PENDIENTE)
             ->whereNull('nomina_periodo_id')
             ->whereDate('quincena_inicio', $periodo->fecha_inicio->toDateString())
-            ->whereDate('quincena_fin', $periodo->fecha_fin->toDateString())
-            ->get();
+            ->whereDate('quincena_fin', $periodo->fecha_fin->toDateString());
+        app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+            $query,
+            $periodo,
+            \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_AJUSTE
+        );
+        $items = $query->get();
 
         foreach ($items as $item) {
             $item->update([

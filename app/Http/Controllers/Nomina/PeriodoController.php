@@ -16,6 +16,7 @@ use App\Models\Nomina\NominaAbonoSueldo;
 use App\Models\Nomina\NominaLiquidacionComision;
 use App\Models\Nomina\NominaPagoManual;
 use App\Models\Nomina\NominaPeriodo;
+use App\Models\Nomina\NominaPeriodoExclusion;
 use App\Services\BcvRateService;
 use App\Services\Nomina\AjusteService;
 use App\Services\Nomina\AttendanceService;
@@ -25,6 +26,7 @@ use App\Services\Nomina\MerchandiseDeductionService;
 use App\Services\Nomina\OtherDeductionService;
 use App\Services\Nomina\PagoManualNominaService;
 use App\Services\Nomina\PayrollBankFileService;
+use App\Services\Nomina\PayrollDebtLedgerService;
 use App\Services\Nomina\PayrollPeriodService;
 use App\Services\Nomina\PayrollRateDifferentialService;
 use App\Services\Nomina\PayrollSedeAreaTotals;
@@ -55,6 +57,7 @@ class PeriodoController extends Controller
         private FaltanteCajaService $faltantes,
         private OtherDeductionService $otrasDeducciones,
         private PayrollRateDifferentialService $diferencialesTasa,
+        private PayrollDebtLedgerService $deudas,
     ) {
     }
 
@@ -264,7 +267,14 @@ class PeriodoController extends Controller
 
     public function cerrar(NominaPeriodo $periodo): RedirectResponse
     {
-        $this->periods->cerrar($periodo, auth()->id());
+        try {
+            $this->deudas->assertPuedeCerrarSinFaltantesPendientes($periodo);
+            $this->periods->cerrar($periodo, auth()->id());
+        } catch (ValidationException $e) {
+            return redirect()
+                ->route('nomina.periodos.show', $periodo)
+                ->withErrors($e->errors());
+        }
 
         return $this->volver($periodo, 'Quincena cerrada. El período quedó en modo de solo lectura.');
     }
@@ -529,15 +539,32 @@ class PeriodoController extends Controller
         }
 
         $mov = $this->movimientosPeriodo($periodo);
+        $userId = auth()->id();
         $quitados = 0;
-        $quitados += $this->omitirNoMarcados($mov['extras'], $this->ids($request, 'extra_ids'), fn ($item) => $this->cancelarMovimiento($item));
-        $quitados += $this->omitirNoMarcados($mov['ias'], $this->ids($request, 'ias_ids'), fn ($item) => $this->cancelarMovimiento($item));
-        $quitados += $this->omitirNoMarcados($mov['adelantos'], $this->ids($request, 'adelanto_ids'), fn ($item) => $this->cancelarMovimiento($item));
-        $quitados += $this->omitirNoMarcados($mov['bonos'], $this->ids($request, 'bono_ids'), fn ($item) => $this->cancelarMovimiento($item));
-        $quitados += $this->omitirNoMarcados($mov['deducciones'], $this->ids($request, 'deduccion_ids'), fn ($item) => $this->cancelarMovimiento($item));
-        $quitados += $this->omitirNoMarcados($mov['mercancia'], $this->ids($request, 'mercancia_ids'), fn ($item) => $this->cancelarMovimiento($item));
-        $quitados += $this->omitirNoMarcados($mov['faltantes'], $this->ids($request, 'faltante_ids'), fn ($item) => $this->cancelarMovimiento($item, 'periodo_id'));
-        $quitados += $this->omitirNoMarcados($mov['otras'], $this->ids($request, 'otra_ids'), fn ($item) => $this->cancelarMovimiento($item));
+        $quitados += $this->omitirNoMarcados($mov['extras'], $this->ids($request, 'extra_ids'), function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_HORA_EXTRA, $periodo, 'nomina_periodo_id', $userId);
+        });
+        $quitados += $this->omitirNoMarcados($mov['ias'], $this->ids($request, 'ias_ids'), function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_INASISTENCIA, $periodo, 'nomina_periodo_id', $userId);
+        });
+        $quitados += $this->omitirNoMarcados($mov['adelantos'], $this->ids($request, 'adelanto_ids'), function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_ABONO_SUELDO, $periodo, 'nomina_periodo_id', $userId);
+        });
+        $quitados += $this->omitirNoMarcados($mov['bonos'], $this->ids($request, 'bono_ids'), function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_AJUSTE, $periodo, 'nomina_periodo_id', $userId);
+        });
+        $quitados += $this->omitirNoMarcados($mov['deducciones'], $this->ids($request, 'deduccion_ids'), function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_AJUSTE, $periodo, 'nomina_periodo_id', $userId);
+        });
+        $quitados += $this->omitirNoMarcados($mov['mercancia'], $this->ids($request, 'mercancia_ids'), function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_MERCANCIA, $periodo, 'nomina_periodo_id', $userId);
+        });
+        $quitados += $this->omitirNoMarcados($mov['faltantes'], $this->ids($request, 'faltante_ids'), function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO, $periodo, 'periodo_id', $userId);
+        });
+        $quitados += $this->omitirNoMarcados($mov['otras'], $this->ids($request, 'otra_ids'), function ($item) use ($periodo, $userId) {
+            $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_OTRA_DEDUCCION, $periodo, 'nomina_periodo_id', $userId);
+        });
 
         if ($quitados > 0 && in_array($periodo->estado, [NominaPeriodo::CALCULADO, NominaPeriodo::APROBADO], true)) {
             $this->periods->recalcular($periodo, auth()->id());
@@ -763,13 +790,6 @@ class PeriodoController extends Controller
         }
 
         return $quitados;
-    }
-
-    private function cancelarMovimiento(object $item, string $periodoFk = 'nomina_periodo_id'): void
-    {
-        $item->estado = 'CANCELADO';
-        $item->{$periodoFk} = null;
-        $item->save();
     }
 
     /**

@@ -279,6 +279,8 @@ class CuadreCajaService
             return $vacio;
         }
 
+        $this->completarNombres($cierres);
+
         $metodosCuadre = config('cuadre_caja.metodos_cuadre', []);
         $etiquetas = config('inventario.display', []);
         $forma = $clave;
@@ -607,7 +609,7 @@ class CuadreCajaService
 
     /**
      * Suite no siempre manda el nombre de la cajera, solo su cédula (a veces con "V"):
-     * se toma de clientes / nómina (user) / otros cuadres. No se guarda; el sincronizador puede traerlo después.
+     * se toma de clientes / nómina (user) / otros cuadres y se persiste para no volver a mostrar la cédula.
      *
      * @param  iterable<CuadreCaja>  $cierres
      */
@@ -632,6 +634,9 @@ class CuadreCajaService
             $nombre = $nombres[$this->cedula((string) $cierre->usuario)] ?? null;
             if ($nombre && ! $this->nombreCajeraIncompleto($nombre, (string) $cierre->usuario)) {
                 $cierre->usuario_nombre = $nombre;
+                if ($cierre->exists && $cierre->isDirty('usuario_nombre')) {
+                    $cierre->saveQuietly();
+                }
             }
         }
     }
@@ -945,13 +950,11 @@ class CuadreCajaService
             return $this->devolucionesCache[$cacheKey];
         }
 
-        $usuarios = array_values(array_unique(array_filter([(string) $cuadre->usuario, $cedula, 'V'.$cedula, 'E'.$cedula])));
         $devs = DB::table('ventas_documentos')
             ->where('sede', $cuadre->sede)
             ->whereBetween('fecha', [$fecha, $fecha.' 23:59:59'])
             ->where('tipo_documento', 'DEV')
             ->where(fn ($q) => $q->whereNull('estado')->orWhereRaw("LOWER(estado) = 'registrado'"))
-            ->whereIn('usuario', $usuarios)
             ->get(['usuario', 'estacion', 'total_neto_bs']);
 
         $hermanas = $this->cuadresDelDiaPorUsuario((string) $cuadre->sede, $fecha, collect([$cuadre]))[$cedula] ?? collect([$cuadre]);
@@ -966,10 +969,10 @@ class CuadreCajaService
     private function sumarDevolucionesDeCaja(CuadreCaja $cuadre, string $fecha, Collection $devs, Collection $hermanas): float
     {
         $ced = $this->cedula((string) $cuadre->usuario);
-        $usuarios = array_flip(array_filter([(string) $cuadre->usuario, $ced, 'V'.$ced, 'E'.$ced]));
         $suma = 0.0;
         foreach ($devs as $d) {
-            if (! isset($usuarios[(string) ($d->usuario ?? '')])) {
+            // Comparar por dígitos (ignora V/E, guiones y mayúsculas).
+            if ($ced === '' || $this->cedula((string) ($d->usuario ?? '')) !== $ced) {
                 continue;
             }
             if (! $this->devolucionPerteneceACaja((string) ($d->estacion ?? ''), $cuadre, $fecha, $hermanas)) {
@@ -987,6 +990,10 @@ class CuadreCajaService
     private function devolucionPerteneceACaja(string $estacion, CuadreCaja $cuadre, string $fecha, Collection $hermanas): bool
     {
         $estacion = trim($estacion);
+        $hermanasVisibles = $hermanas->reject(fn (CuadreCaja $c) => $this->esCajaOculta($c))->values();
+        if ($hermanasVisibles->isEmpty()) {
+            $hermanasVisibles = collect([$cuadre]);
+        }
 
         if ($estacion !== '' && $this->estacionCoincideConCaja($estacion, $cuadre)) {
             return true;
@@ -994,15 +1001,20 @@ class CuadreCajaService
 
         $mapeadas = $this->estacionesDeLaCaja($cuadre, $fecha);
         if ($mapeadas !== null && $mapeadas !== [] && $estacion !== '' && in_array($estacion, $mapeadas, true)) {
+            // Misma estación en varias cajas del cajero: solo la principal la cuenta (evita doble NDC1).
+            if ($this->estacionMapeadaEnVariasHermanas($estacion, $fecha, $hermanasVisibles)) {
+                return $this->esCajaPrincipalDelUsuario($cuadre, $hermanasVisibles);
+            }
+
             return true;
         }
 
-        if ($estacion !== '' && $this->estacionReclamadaPorOtraCaja($estacion, $cuadre, $fecha, $hermanas)) {
+        if ($estacion !== '' && $this->estacionReclamadaPorOtraCaja($estacion, $cuadre, $fecha, $hermanasVisibles)) {
             return false;
         }
 
         // Estación vacía o sin dueño claro: solo la caja principal del cajero (no ADMON si hay otra).
-        return $this->esCajaPrincipalDelUsuario($cuadre, $hermanas);
+        return $this->esCajaPrincipalDelUsuario($cuadre, $hermanasVisibles);
     }
 
     private function estacionCoincideConCaja(string $estacion, CuadreCaja $cuadre): bool
@@ -1030,9 +1042,28 @@ class CuadreCajaService
         $nPad = str_pad($n, 2, '0', STR_PAD_LEFT);
 
         return (bool) preg_match(
-            '/(?:^|[^a-z0-9])(?:caja|cja|sti[\s\-_]*caja)[\s\-_\/]*0*'.$n.'(?:[^0-9]|$)/u',
+            '/(?:^|[^a-z0-9])(?:caja|cja|sti[\s\-_#\.]*caja)[\s\-_\/#\.]*0*'.$n.'(?:[^0-9]|$)/u',
             $est
         ) || (bool) preg_match('/(?:^|[^a-z0-9])caja'.$nPad.'(?:[^0-9]|$)/u', $est);
+    }
+
+    /**
+     * @param  Collection<int, CuadreCaja>  $hermanas
+     */
+    private function estacionMapeadaEnVariasHermanas(string $estacion, string $fecha, Collection $hermanas): bool
+    {
+        $hits = 0;
+        foreach ($hermanas as $otra) {
+            $lista = $this->estacionesDeLaCaja($otra, $fecha);
+            if ($lista !== null && in_array($estacion, $lista, true)) {
+                $hits++;
+                if ($hits > 1) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1124,6 +1155,9 @@ class CuadreCajaService
 
         $out = [];
         foreach ($todos as $c) {
+            if ($this->esCajaOculta($c)) {
+                continue;
+            }
             $ced = $this->cedula((string) $c->usuario);
             if ($ced === '') {
                 continue;

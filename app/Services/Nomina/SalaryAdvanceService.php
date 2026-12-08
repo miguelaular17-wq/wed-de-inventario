@@ -134,11 +134,7 @@ class SalaryAdvanceService
 
     public function cancelar(NominaAbonoSueldo $abono, ?string $motivo = null): NominaAbonoSueldo
     {
-        if ($abono->estado === 'DESCONTADO') {
-            throw ValidationException::withMessages([
-                'estado' => 'No se puede cancelar un abono ya descontado en nómina.',
-            ]);
-        }
+        app(PayrollDebtLedgerService::class)->assertPuedeAlterarAdelanto($abono);
 
         if ($abono->estado === 'CANCELADO') {
             return $abono;
@@ -153,6 +149,7 @@ class SalaryAdvanceService
 
         NominaAuditLog::registrar('ABONO_SUELDO_CANCELAR', 'abono_sueldo', $abono->id, [
             'estado' => $anterior,
+            'txt_exportado_at' => $abono->txt_exportado_at,
         ], [
             'estado' => 'CANCELADO',
         ]);
@@ -214,13 +211,22 @@ class SalaryAdvanceService
     public function aplicarAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin): int
     {
         return (int) DB::transaction(function () use ($periodoId, $inicio, $fin) {
-            $abonos = NominaAbonoSueldo::query()
+            $query = NominaAbonoSueldo::query()
                 ->where('estado', 'PENDIENTE')
                 ->whereNull('nomina_periodo_id')
                 ->whereDate('quincena_inicio', '>=', $inicio->toDateString())
-                ->whereDate('quincena_fin', '<=', $fin->toDateString())
-                ->lockForUpdate()
-                ->get();
+                ->whereDate('quincena_fin', '<=', $fin->toDateString());
+
+            $periodo = \App\Models\Nomina\NominaPeriodo::query()->find($periodoId);
+            if ($periodo) {
+                app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+                    $query,
+                    $periodo,
+                    \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_ABONO_SUELDO
+                );
+            }
+
+            $abonos = $query->lockForUpdate()->get();
 
             foreach ($abonos as $abono) {
                 $abono->estado = 'DESCONTADO';

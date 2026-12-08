@@ -95,8 +95,14 @@ class PeriodoMovimientosTest extends TestCase
         ])->assertRedirect(route('nomina.periodos.show', ['periodo' => $periodo, 'ajuste' => 'adelantos']));
 
         $this->assertSame('PENDIENTE', $queda->fresh()->estado);
-        $this->assertSame('CANCELADO', $sale->fresh()->estado);
+        // Omitir no cancela la deuda: queda pendiente y excluida de esta quincena.
+        $this->assertSame('PENDIENTE', $sale->fresh()->estado);
         $this->assertNull($sale->fresh()->nomina_periodo_id);
+        $this->assertDatabaseHas('nomina_periodo_exclusiones', [
+            'periodo_id' => $periodo->id,
+            'entidad' => 'abono_sueldo',
+            'entidad_id' => $sale->id,
+        ]);
     }
 
     public function test_la_pagina_muestra_los_apartados_del_ajuste(): void

@@ -9,6 +9,7 @@ use App\Models\Mayor\MayorClienteArchivo;
 use App\Models\Mayor\MayorConfig;
 use App\Models\Mayor\MayorFactura;
 use App\Models\Mayor\MayorFacturaPago;
+use App\Models\Mayor\MayorVisita;
 use App\Models\Nomina\NominaEmpleado;
 use App\Models\ProductoEdicion;
 use App\Models\User;
@@ -799,6 +800,118 @@ class VentasMayorService
         }
 
         return $cliente;
+    }
+
+    /**
+     * Al registrar la hoja de ruta: el negocio visitado queda como cliente al mayor.
+     * Si no trajeron RIF/cédula, se usa el teléfono o un código provisional único.
+     *
+     * @param  array{cliente_id?: ?int, documento?: ?string, nombre: string, telefono?: ?string, direccion?: ?string}  $datos
+     */
+    public function resolverClienteDesdeVisita(array $datos, ?int $userId): MayorCliente
+    {
+        $nombre = trim((string) ($datos['nombre'] ?? ''));
+        if ($nombre === '') {
+            throw ValidationException::withMessages(['negocio_nombre' => 'Indica el nombre del negocio.']);
+        }
+
+        if (! empty($datos['cliente_id'])) {
+            $existente = MayorCliente::query()->find((int) $datos['cliente_id']);
+            if ($existente) {
+                return $existente;
+            }
+        }
+
+        $documento = MayorCliente::normalizarDocumento($datos['documento'] ?? '');
+        $telefono = trim((string) ($datos['telefono'] ?? ''));
+        $telefonoDigitos = preg_replace('/\D+/', '', $telefono) ?: '';
+        $docTel = ($telefonoDigitos !== '' && strlen($telefonoDigitos) >= 7) ? 'T'.$telefonoDigitos : '';
+
+        // Ya existe con ese RIF/cédula.
+        if ($documento !== '') {
+            $porDoc = MayorCliente::query()->where('documento', $documento)->first();
+            if ($porDoc) {
+                return $porDoc;
+            }
+            // Misma visita previa sin RIF (cliente provisional por teléfono): actualizar al RIF real.
+            if ($docTel !== '') {
+                $provisional = MayorCliente::query()->where('documento', $docTel)->first();
+                if ($provisional && ! MayorCliente::query()->where('documento', $documento)->exists()) {
+                    $provisional->documento = $documento;
+                    if ($telefono !== '' && empty($provisional->telefono)) {
+                        $provisional->telefono = $telefono;
+                    }
+                    $provisional->save();
+
+                    return $provisional;
+                }
+            }
+        }
+
+        if ($documento === '' && $docTel !== '') {
+            $porTel = MayorCliente::query()->where('documento', $docTel)->first();
+            if ($porTel) {
+                return $porTel;
+            }
+            $documento = $docTel;
+        }
+
+        if ($documento === '') {
+            $porNombre = MayorCliente::query()
+                ->whereRaw('LOWER(nombre) = ?', [mb_strtolower($nombre, 'UTF-8')])
+                ->orderBy('id')
+                ->first();
+            if ($porNombre) {
+                return $porNombre;
+            }
+            $base = 'N'.mb_strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $nombre) ?: 'NEGOCIO', 'UTF-8');
+            $documento = mb_substr($base, 0, 28).substr(md5(mb_strtolower($nombre, 'UTF-8').'|'.$telefonoDigitos), 0, 8);
+        }
+
+        return $this->resolverCliente([
+            'documento' => $documento,
+            'nombre' => $nombre,
+            'telefono' => $telefono !== '' ? $telefono : null,
+            'direccion' => $datos['direccion'] ?? null,
+        ], $userId);
+    }
+
+    /**
+     * Hojas de ruta ya cargadas sin cliente: crea/vincula el negocio como cliente al mayor.
+     *
+     * @return array{vinculadas: int, omitidas: int}
+     */
+    public function vincularClientesDesdeVisitasExistentes(): array
+    {
+        $vinculadas = 0;
+        $omitidas = 0;
+
+        MayorVisita::query()
+            ->whereNull('cliente_id')
+            ->whereNotNull('negocio_nombre')
+            ->where('negocio_nombre', '!=', '')
+            ->orderBy('id')
+            ->each(function (MayorVisita $visita) use (&$vinculadas, &$omitidas) {
+                try {
+                    $cliente = $this->resolverClienteDesdeVisita([
+                        'documento' => $visita->negocio_documento,
+                        'nombre' => $visita->negocio_nombre,
+                        'telefono' => $visita->negocio_telefono ?: $visita->atendio_telefono,
+                        'direccion' => $visita->negocio_direccion,
+                    ], $visita->user_id ? (int) $visita->user_id : null);
+
+                    $visita->cliente_id = $cliente->id;
+                    if (empty($visita->negocio_documento) && $cliente->documento) {
+                        $visita->negocio_documento = $cliente->documento;
+                    }
+                    $visita->save();
+                    $vinculadas++;
+                } catch (\Throwable) {
+                    $omitidas++;
+                }
+            });
+
+        return ['vinculadas' => $vinculadas, 'omitidas' => $omitidas];
     }
 
     /**

@@ -21,6 +21,25 @@ class DiasLibresService
     }
 
     /**
+     * Día libre aprobado: no cuenta como inasistencia injustificada ni se descuenta automáticamente
+     * como tal. No implica por sí solo que el día sea remunerado.
+     */
+    public function esDiaLibreAprobado(int $empleadoId, Carbon|string $fecha): bool
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('nomina_dias_libres')) {
+            return false;
+        }
+
+        $fecha = Carbon::parse($fecha)->toDateString();
+
+        return NominaDiaLibre::query()
+            ->where('empleado_id', $empleadoId)
+            ->whereDate('fecha', $fecha)
+            ->where('estado', NominaDiaLibre::APROBADO)
+            ->exists();
+    }
+
+    /**
      * @return list<int>
      */
     public function idsEmpleadosVisibles(User $user, ?int $sedeId = null): array

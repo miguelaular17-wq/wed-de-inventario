@@ -95,14 +95,20 @@ class VisitasMayorController extends Controller
         }
 
         $documento = MayorCliente::normalizarDocumento($data['negocio_documento'] ?? '');
-        $clienteId = $data['cliente_id'] ?? ($documento !== '' ? MayorCliente::query()->where('documento', $documento)->value('id') : null);
+        $cliente = $this->servicio->resolverClienteDesdeVisita([
+            'cliente_id' => $data['cliente_id'] ?? null,
+            'documento' => $documento !== '' ? $documento : null,
+            'nombre' => $data['negocio_nombre'],
+            'telefono' => $data['negocio_telefono'] ?? $data['atendio_telefono'] ?? null,
+            'direccion' => $data['negocio_direccion'] ?? null,
+        ], $user->id);
 
         $visita = MayorVisita::create([
             'fecha' => $data['fecha'],
             'user_id' => $user->id,
-            'cliente_id' => $clienteId,
+            'cliente_id' => $cliente->id,
             'negocio_nombre' => $data['negocio_nombre'],
-            'negocio_documento' => $documento ?: null,
+            'negocio_documento' => $cliente->documento ?: ($documento ?: null),
             'negocio_telefono' => $data['negocio_telefono'] ?? null,
             'negocio_direccion' => $data['negocio_direccion'] ?? null,
             'zona' => $data['zona'] ?? null,
@@ -119,7 +125,8 @@ class VisitasMayorController extends Controller
             'longitud' => $data['longitud'] ?? null,
         ]);
 
-        return redirect()->route('ventas_mayor.visitas.show', $visita)->with('success', 'Visita registrada en la hoja de ruta.');
+        return redirect()->route('ventas_mayor.visitas.show', $visita)
+            ->with('success', 'Visita registrada. El negocio quedó como cliente al mayor.');
     }
 
     public function show(Request $request, MayorVisita $visita): View

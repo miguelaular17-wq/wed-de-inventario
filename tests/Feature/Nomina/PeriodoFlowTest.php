@@ -269,7 +269,7 @@ class PeriodoFlowTest extends TestCase
         $this->assertStringStartsWith('%PDF', $pdf->getContent());
     }
 
-    public function test_descuenta_faltante_caja_del_sueldo_si_no_tiene_comision(): void
+    public function test_faltante_sin_decision_no_se_descuenta_automaticamente(): void
     {
         $this->actingAs($this->rrhh);
 
@@ -297,22 +297,58 @@ class PeriodoFlowTest extends TestCase
         $this->post(route('nomina.periodos.calcular', $periodo))->assertRedirect();
 
         $registro = NominaRegistro::query()->where('empleado_id', $this->empleado->id)->firstOrFail();
-        $this->assertEquals(40.0, (float) $registro->total_deducciones);
-        $this->assertEquals(760.0, (float) $registro->total_pagar);
+        // Sin decisión explícita DESCONTAR, el faltante no entra al sueldo.
+        $this->assertEquals(0.0, (float) $registro->total_deducciones);
+        $this->assertEquals(800.0, (float) $registro->total_pagar);
         $this->assertDatabaseHas('nomina_comision_descuentos', [
             'empleado_id' => $this->empleado->id,
             'tipo' => 'FALTANTE',
             'monto' => 40,
-            'estado' => 'APLICADO',
-            'periodo_id' => $periodo->id,
+            'estado' => 'PENDIENTE',
         ]);
         $desglose = json_decode((string) $registro->observaciones, true);
-        $this->assertEquals(40, $desglose['faltante_caja'] ?? null);
+        $this->assertEquals(0, (float) ($desglose['faltante_caja'] ?? 0));
+    }
 
-        $this->get(route('nomina.periodos.show', $periodo))
-            ->assertOk()
-            ->assertSee('Faltante de caja')
-            ->assertSee('nomina-desc-link');
+    public function test_faltante_con_decision_descontar_nomina_si_se_aplica(): void
+    {
+        $this->actingAs($this->rrhh);
+
+        $cargoId = DB::table('nomina_cargos')->insertGetId([
+            'nombre' => 'Cajero',
+            'descripcion' => 'Caja',
+            'estado' => 'ACTIVO',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->empleado->update([
+            'cargo_id' => $cargoId,
+            'modo_comision' => NominaEmpleado::COMISION_NINGUNA,
+        ]);
+
+        $this->post(route('nomina.faltante_caja.store'), [
+            'empleado_id' => $this->empleado->id,
+            'fecha' => '2026-08-20',
+            'monto' => 40,
+            'motivo' => 'Cierre corto',
+        ])->assertRedirect();
+
+        app(\App\Services\Nomina\FaltanteCajaService::class)->descontarDeCuenta(
+            $this->empleado->fresh(),
+            40,
+            auth()->id(),
+            null,
+            '2026-08-20',
+            \App\Models\Nomina\NominaComisionDescuento::DESTINO_NOMINA
+        );
+
+        $this->post(route('nomina.periodos.store'), ['fecha' => '2026-08-20'])->assertRedirect();
+        $periodo = NominaPeriodo::query()->firstOrFail();
+        $this->post(route('nomina.periodos.calcular', $periodo))->assertRedirect();
+
+        $registro = NominaRegistro::query()->where('empleado_id', $this->empleado->id)->firstOrFail();
+        $this->assertEquals(40.0, (float) $registro->total_deducciones);
+        $this->assertEquals(760.0, (float) $registro->total_pagar);
     }
 
     public function test_deduccion_por_ajuste_no_se_duplica_en_columna_ni_total(): void
@@ -473,8 +509,6 @@ class PeriodoFlowTest extends TestCase
 
     public function test_exporta_txt_banco_por_empresa_en_bolivares(): void
     {
-        \Illuminate\Support\Facades\Cache::put('tasa_bcv_'.date('Y-m-d'), 40.0, 3600);
-
         $empresa = \App\Models\Nomina\NominaEmpresa::create([
             'codigo' => 'J401722296',
             'nombre' => 'INVERSIONES DORAL PARAGUANÁ, C.A.',
@@ -486,6 +520,8 @@ class PeriodoFlowTest extends TestCase
         $this->post(route('nomina.periodos.store'), ['fecha' => '2026-08-20'])->assertRedirect();
         $periodo = NominaPeriodo::query()->firstOrFail();
         $this->post(route('nomina.periodos.calcular', $periodo))->assertRedirect();
+        // Congela tasa BCV de prueba (fecha_fin histórica no usa cache de hoy).
+        $periodo->refresh()->update(['tasa_bcv' => 40]);
 
         $this->get(route('nomina.periodos.show', $periodo))
             ->assertOk()

@@ -89,6 +89,10 @@
             @endif
             @if($periodo->estado !== 'ABIERTO' && $periodo->registros->isNotEmpty())
                 <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:8px;">
+                    <a class="btn primary" href="{{ route('nomina.periodos.relacion', $periodo) }}">Descargar relación PDF</a>
+                    <a class="btn" href="{{ route('nomina.periodos.relacion', ['periodo' => $periodo, 'formato' => 'xlsx']) }}">Descargar Excel</a>
+                    <a class="btn" href="{{ route('nomina.periodos.relacion', ['periodo' => $periodo, 'formato' => 'zip']) }}">ZIP PDF por sede y área</a>
+                    <button class="btn" type="button" data-abrir-modal="modal-txt">Archivo para el banco</button>
                     @if(! in_array($periodo->estado, ['PAGADO', 'CERRADO'], true))
                         <button class="btn" type="button" data-abrir-modal="modal-ajustes">Ajustes</button>
                     @endif

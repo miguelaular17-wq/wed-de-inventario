@@ -613,6 +613,53 @@ trait CreatesNominaSchema
             });
         }
 
+        if (! Schema::hasTable('nomina_pagos_manuales')) {
+            Schema::create('nomina_pagos_manuales', function (Blueprint $table) {
+                $table->id();
+                $table->string('tipo', 16);
+                $table->unsignedBigInteger('periodo_id');
+                $table->unsignedBigInteger('empleado_id');
+                $table->decimal('monto_usd', 12, 2);
+                $table->decimal('tasa_bcv', 12, 4)->nullable();
+                $table->string('estado', 16)->default('PENDIENTE');
+                $table->unsignedBigInteger('enviado_by')->nullable();
+                $table->timestamp('enviado_at')->nullable();
+                $table->unsignedBigInteger('pagado_by')->nullable();
+                $table->timestamp('pagado_at')->nullable();
+                $table->unsignedBigInteger('flujo_caja_id')->nullable();
+                $table->timestamps();
+                $table->unique(['tipo', 'periodo_id', 'empleado_id'], 'nomina_pagos_manuales_unico');
+            });
+        }
+
+        if (! Schema::hasTable('nomina_dias_libres')) {
+            Schema::create('nomina_dias_libres', function (Blueprint $table) {
+                $table->id();
+                $table->unsignedBigInteger('empleado_id');
+                $table->date('fecha');
+                $table->string('estado', 16)->default('PENDIENTE');
+                $table->unsignedBigInteger('creado_por')->nullable();
+                $table->unsignedBigInteger('aprobado_por')->nullable();
+                $table->timestamp('aprobado_at')->nullable();
+                $table->text('nota')->nullable();
+                $table->timestamps();
+                $table->unique(['empleado_id', 'fecha']);
+            });
+        }
+
+        if (! Schema::hasTable('nomina_periodo_exclusiones')) {
+            Schema::create('nomina_periodo_exclusiones', function (Blueprint $table) {
+                $table->id();
+                $table->unsignedBigInteger('periodo_id');
+                $table->string('entidad', 40);
+                $table->unsignedBigInteger('entidad_id');
+                $table->unsignedBigInteger('usuario_id')->nullable();
+                $table->string('motivo', 255)->nullable();
+                $table->timestamps();
+                $table->unique(['periodo_id', 'entidad', 'entidad_id'], 'nomina_periodo_excl_unico');
+            });
+        }
+
         if (! Schema::hasTable('nomina_comision_descuentos')) {
             Schema::create('nomina_comision_descuentos', function (Blueprint $table) {
                 $table->id();
@@ -874,6 +921,9 @@ trait CreatesNominaSchema
         }
 
         foreach ([
+            'nomina_periodo_exclusiones',
+            'nomina_pagos_manuales',
+            'nomina_dias_libres',
             'nomina_tasa_diferencial_lineas',
             'nomina_tasa_diferenciales',
             'nomina_comision_diferencial_lineas',
@@ -914,7 +964,9 @@ trait CreatesNominaSchema
             'clientes',
             'users',
         ] as $table) {
-            DB::table($table)->delete();
+            if (Schema::hasTable($table)) {
+                DB::table($table)->delete();
+            }
         }
     }
 }

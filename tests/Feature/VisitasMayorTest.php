@@ -73,7 +73,10 @@ class VisitasMayorTest extends TestCase
         $this->assertSame('Carlos Pérez', $v->atendio_nombre);
         $this->assertNotEmpty($v->firma_url);
         $this->assertCount(1, $v->evidencias);
-        $this->assertNull($v->cliente_id);
+        $this->assertNotNull($v->cliente_id);
+        $cliente = MayorCliente::query()->findOrFail($v->cliente_id);
+        $this->assertSame('Bodegón La Esquina', $cliente->nombre);
+        $this->assertSame('J301112223', $cliente->documento);
 
         $this->actingAs($this->user)->get(route('ventas_mayor.visitas.index'))->assertOk()->assertSee('Bodegón La Esquina')->assertSee('Próximas visitas');
         $this->actingAs($this->user)->get(route('ventas_mayor.visitas.show', $v))->assertOk()->assertSee('Carlos Pérez')->assertSee('Ver en el mapa');
@@ -84,20 +87,80 @@ class VisitasMayorTest extends TestCase
         $this->actingAs($otra)->get(route('ventas_mayor.visitas.index'))->assertOk()->assertDontSee('Bodegón La Esquina');
     }
 
-    public function test_desde_la_visita_se_registra_el_cliente_para_facturarle(): void
+    public function test_al_registrar_visita_el_negocio_queda_como_cliente(): void
+    {
+        $this->visita(['negocio_documento' => ''])->assertSessionHasNoErrors();
+        $v = MayorVisita::query()->firstOrFail();
+        $this->assertNotNull($v->cliente_id);
+        $cliente = MayorCliente::query()->findOrFail($v->cliente_id);
+        $this->assertSame('Bodegón La Esquina', $cliente->nombre);
+        $this->assertSame(1, MayorCliente::query()->count());
+
+        // Misma visita sin RIF (mismo teléfono) reutiliza el cliente.
+        $this->visita(['negocio_documento' => '', 'resultado' => 'pedido'])->assertSessionHasNoErrors();
+        $this->assertSame(1, MayorCliente::query()->count());
+        $this->assertSame($cliente->id, (int) MayorVisita::query()->latest('id')->value('cliente_id'));
+
+        // Si después llegan con RIF, se actualiza el mismo cliente (no se duplica).
+        $this->visita(['negocio_documento' => 'j-30111222-3', 'resultado' => 'pedido'])->assertSessionHasNoErrors();
+        $this->assertSame(1, MayorCliente::query()->count());
+        $this->assertSame($cliente->id, (int) MayorVisita::query()->latest('id')->value('cliente_id'));
+        $this->assertSame('J301112223', $cliente->fresh()->documento);
+    }
+
+    public function test_desde_la_visita_se_puede_ir_a_facturar_el_cliente(): void
     {
         $this->visita()->assertSessionHasNoErrors();
         $v = MayorVisita::query()->firstOrFail();
+        $clienteId = (int) $v->cliente_id;
 
         $this->actingAs($this->user)->post(route('ventas_mayor.visitas.cliente', $v))
-            ->assertRedirect(route('ventas_mayor.create', ['cliente_id' => MayorCliente::query()->value('id')]));
-        $cliente = MayorCliente::query()->firstOrFail();
-        $this->assertSame('Bodegón La Esquina', $cliente->nombre);
-        $this->assertSame('J301112223', $cliente->documento);
-        $this->assertSame($cliente->id, (int) $v->fresh()->cliente_id);
+            ->assertRedirect(route('ventas_mayor.create', ['cliente_id' => $clienteId]));
+        $this->assertSame($clienteId, (int) $v->fresh()->cliente_id);
+        $this->assertSame(1, MayorCliente::query()->count());
+    }
 
-        // La siguiente visita a ese RIF queda ligada al cliente sola.
-        $this->visita(['resultado' => 'pedido'])->assertSessionHasNoErrors();
-        $this->assertSame($cliente->id, (int) MayorVisita::query()->latest('id')->value('cliente_id'));
+    public function test_backfill_vincula_visitas_historicas_como_clientes(): void
+    {
+        $vieja = MayorVisita::create([
+            'fecha' => now()->subDays(5)->toDateString(),
+            'user_id' => $this->user->id,
+            'cliente_id' => null,
+            'negocio_nombre' => 'Bodegón el dorado',
+            'negocio_documento' => '506347512',
+            'negocio_telefono' => '04121636206',
+            'negocio_direccion' => 'La puerta',
+            'atendio_nombre' => 'Encargado',
+            'resultado' => 'interesado',
+            'firma_url' => 'https://example.test/firma.png',
+            'evidencias' => ['https://example.test/foto.jpg'],
+        ]);
+        $otra = MayorVisita::create([
+            'fecha' => now()->subDays(2)->toDateString(),
+            'user_id' => $this->user->id,
+            'cliente_id' => null,
+            'negocio_nombre' => 'Cay corner',
+            'negocio_documento' => null,
+            'negocio_telefono' => '04246273292',
+            'atendio_nombre' => 'Encargado',
+            'resultado' => 'interesado',
+            'firma_url' => 'https://example.test/firma2.png',
+            'evidencias' => ['https://example.test/foto2.jpg'],
+        ]);
+
+        $res = app(\App\Services\Mayor\VentasMayorService::class)->vincularClientesDesdeVisitasExistentes();
+
+        $this->assertSame(2, $res['vinculadas']);
+        $this->assertSame(0, $res['omitidas']);
+        $this->assertNotNull($vieja->fresh()->cliente_id);
+        $this->assertNotNull($otra->fresh()->cliente_id);
+        $this->assertSame(2, MayorCliente::query()->count());
+        $this->assertSame('Bodegón el dorado', MayorCliente::query()->find($vieja->fresh()->cliente_id)->nombre);
+        $this->assertSame('Cay corner', MayorCliente::query()->find($otra->fresh()->cliente_id)->nombre);
+
+        // Reejecutar no duplica.
+        $otraVez = app(\App\Services\Mayor\VentasMayorService::class)->vincularClientesDesdeVisitasExistentes();
+        $this->assertSame(0, $otraVez['vinculadas']);
+        $this->assertSame(2, MayorCliente::query()->count());
     }
 }

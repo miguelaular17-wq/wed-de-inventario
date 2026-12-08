@@ -9,6 +9,7 @@ use App\Models\Nomina\NominaConfig;
 use App\Models\Nomina\NominaEmpleado;
 use App\Models\Nomina\NominaLiquidacionComision;
 use App\Models\Nomina\NominaPeriodo;
+use App\Models\Nomina\NominaPeriodoExclusion;
 use App\Services\MetaQuincenaService;
 use Illuminate\Support\Facades\Schema;
 
@@ -19,6 +20,7 @@ class CommissionSettlementService
         private MerchandiseDeductionService $mercancia,
         private NominaDescuentoComentarios $descuentoComentarios,
         private MetaQuincenaService $metasQuincena,
+        private PayrollDebtLedgerService $deudas,
     ) {
     }
 
@@ -34,18 +36,18 @@ class CommissionSettlementService
                 ->where('tipo', 'PRESTAMO')
                 ->delete();
 
-            NominaComisionDescuento::query()
+            $reset = NominaComisionDescuento::query()
                 ->where('periodo_id', $periodo->id)
                 ->where('tipo', '!=', 'PRESTAMO')
                 ->where('estado', 'APLICADO')
                 ->whereHas('empleado', function ($q) {
                     $q->where('modo_comision', '!=', NominaEmpleado::COMISION_NINGUNA)
                         ->whereNotNull('modo_comision');
-                })
-                ->update([
-                    'estado' => 'PENDIENTE',
-                    'periodo_id' => null,
-                ]);
+                });
+            $this->excluirFaltantesDestinoNomina($reset)->update([
+                'estado' => 'PENDIENTE',
+                'periodo_id' => null,
+            ]);
         }
     }
 
@@ -73,15 +75,35 @@ class CommissionSettlementService
             ->where('tipo', 'PRESTAMO')
             ->delete();
 
-        NominaComisionDescuento::query()
+        $reset = NominaComisionDescuento::query()
             ->where('periodo_id', $periodo->id)
             ->whereIn('empleado_id', $empleadoIds)
             ->where('tipo', '!=', 'PRESTAMO')
-            ->where('estado', 'APLICADO')
-            ->update([
-                'estado' => 'PENDIENTE',
-                'periodo_id' => null,
-            ]);
+            ->where('estado', 'APLICADO');
+        $this->excluirFaltantesDestinoNomina($reset)->update([
+            'estado' => 'PENDIENTE',
+            'periodo_id' => null,
+        ]);
+    }
+
+    /**
+     * Faltantes ya aplicados a nómina no se reabren al recalcular comisiones
+     * (evita doble descuento si el registro de sueldo ya los cobró).
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<\App\Models\Nomina\NominaComisionDescuento>  $query
+     * @return \Illuminate\Database\Eloquent\Builder<\App\Models\Nomina\NominaComisionDescuento>
+     */
+    private function excluirFaltantesDestinoNomina($query)
+    {
+        if (! Schema::hasColumn('nomina_comision_descuentos', 'destino')) {
+            return $query;
+        }
+
+        return $query->where(function ($q) {
+            $q->where('tipo', '!=', 'FALTANTE')
+                ->orWhere('destino', '!=', NominaComisionDescuento::DESTINO_NOMINA)
+                ->orWhereNull('destino');
+        });
     }
 
     /**
@@ -161,20 +183,30 @@ class CommissionSettlementService
             return 0.0;
         }
 
-        $items = NominaComisionAbono::query()
+        $query = NominaComisionAbono::query()
             ->where('empleado_id', $empleado->id)
+            ->where('estado', '!=', 'CANCELADO')
             ->where(function ($q) use ($periodo) {
-                $q->where('periodo_id', $periodo->id)
-                    ->orWhere(function ($q2) use ($periodo) {
-                        [$desde, $hasta] = $this->rangoFechasComision($periodo);
-                        $q2->where('estado', 'PENDIENTE')
-                            ->whereDate('fecha', '>=', $desde)
-                            ->whereDate('fecha', '<=', $hasta);
-                    });
-            })
-            ->get();
+                // Ya vinculados a esta quincena, o pendientes en rango, o pendientes
+                // asignados explícitamente (periodo_id) aunque la fecha esté fuera.
+                $q->where(function ($ya) use ($periodo) {
+                    $ya->where('periodo_id', $periodo->id)
+                        ->whereIn('estado', ['PENDIENTE', 'APLICADO']);
+                })->orWhere(function ($q2) use ($periodo) {
+                    [$desde, $hasta] = $this->rangoFechasComision($periodo);
+                    $q2->where('estado', 'PENDIENTE')
+                        ->whereNull('periodo_id')
+                        ->whereDate('fecha', '>=', $desde)
+                        ->whereDate('fecha', '<=', $hasta);
+                });
+            });
+        $this->deudas->aplicarExclusionAQuery($query, $periodo, NominaPeriodoExclusion::ENTIDAD_ABONO_COMISION);
+        $items = $query->get();
 
         foreach ($items as $item) {
+            if ($item->estado === 'APLICADO' && (int) $item->periodo_id === (int) $periodo->id) {
+                continue;
+            }
             $item->update([
                 'estado' => 'APLICADO',
                 'periodo_id' => $periodo->id,
@@ -190,17 +222,21 @@ class CommissionSettlementService
             return 0.0;
         }
 
-        $items = NominaComisionDescuento::query()
+        $query = NominaComisionDescuento::query()
             ->where('empleado_id', $empleado->id)
             ->where('tipo', '!=', 'PRESTAMO')
+            ->where('estado', '!=', 'CANCELADO')
             ->where(function ($q) use ($periodo) {
-                $q->where('periodo_id', $periodo->id)
-                    ->orWhere(function ($q2) use ($periodo) {
-                        [$desde, $hasta] = $this->rangoFechasComision($periodo);
-                        $q2->where('estado', 'PENDIENTE')
-                            ->whereDate('fecha', '>=', $desde)
-                            ->whereDate('fecha', '<=', $hasta);
-                    });
+                $q->where(function ($ya) use ($periodo) {
+                    $ya->where('periodo_id', $periodo->id)
+                        ->whereIn('estado', ['PENDIENTE', 'APLICADO']);
+                })->orWhere(function ($q2) use ($periodo) {
+                    [$desde, $hasta] = $this->rangoFechasComision($periodo);
+                    $q2->where('estado', 'PENDIENTE')
+                        ->whereNull('periodo_id')
+                        ->whereDate('fecha', '>=', $desde)
+                        ->whereDate('fecha', '<=', $hasta);
+                });
             })
             ->where(function ($q) {
                 // Faltante de caja: solo si ya se decidió descontar en comisión.
@@ -217,10 +253,14 @@ class CommissionSettlementService
                             });
                         }
                     });
-            })
-            ->get();
+            });
+        $this->deudas->aplicarExclusionAQuery($query, $periodo, NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO);
+        $items = $query->get();
 
         foreach ($items as $item) {
+            if ($item->estado === 'APLICADO' && (int) $item->periodo_id === (int) $periodo->id) {
+                continue;
+            }
             $item->update([
                 'estado' => 'APLICADO',
                 'periodo_id' => $periodo->id,
