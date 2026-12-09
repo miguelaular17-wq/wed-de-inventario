@@ -94,6 +94,27 @@ def totales_cierre(detalle_json):
     except Exception:
         return (None, None)
 
+_COLUMNAS_CUADRES_OK = False
+
+
+def _ensure_cuadres_columnas(wc):
+    global _COLUMNAS_CUADRES_OK
+    if _COLUMNAS_CUADRES_OK:
+        return
+    wc.execute(
+        """
+        SELECT COUNT(*) FROM information_schema.columns
+        WHERE table_schema = 'inventario_v2'
+          AND table_name = 'cuadres_caja'
+          AND column_name = 'total_venta_usd';
+        """
+    )
+    row = wc.fetchone()
+    if not (row and int(row[0] or 0) >= 1):
+        wc.execute(ENSURE_COLUMNAS)
+    _COLUMNAS_CUADRES_OK = True
+
+
 ENSURE_COLUMNAS = """
 ALTER TABLE inventario_v2.cuadres_caja
     ADD COLUMN IF NOT EXISTS observacion_suite TEXT,
@@ -272,7 +293,7 @@ class CuadresCajaService:
     def _subir_cierres(billing_conn, web_conn, sede, desde, hasta, cuadres, web_id):
         """Facturas y total vendido de cada día de caja, y la observación y diferencia del cierre de Suite."""
         wc = web_conn.cursor()
-        wc.execute(ENSURE_COLUMNAS)
+        _ensure_cuadres_columnas(wc)
 
         cur = billing_conn.cursor()
         cur.execute(FACTURAS_QUERY, (desde, hasta))
