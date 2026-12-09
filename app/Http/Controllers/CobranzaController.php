@@ -40,7 +40,7 @@ class CobranzaController extends Controller
         
         $historialActual = collect();
         if ($ultimaFecha) {
-            $query = \App\Models\HistorialCobranza::cuentasOperativas()->where('fecha_registro', $ultimaFecha);
+            $query = \App\Models\HistorialCobranza::cuentasOperativas()->ultimaFechaPorSede();
             $this->excludePagadasManualmente($query);
             if ($mostrar_clientes === 'regulares') {
                 $query->whereNotIn('codigo_cliente', $personalCodes);
@@ -491,7 +491,7 @@ class CobranzaController extends Controller
 
         $historialActual = collect();
         if ($ultimaFecha) {
-            $query = \App\Models\HistorialCobranza::cuentasOperativas()->where('fecha_registro', $ultimaFecha);
+            $query = \App\Models\HistorialCobranza::cuentasOperativas()->ultimaFechaPorSede();
             $this->excludePagadasManualmente($query);
             if ($mostrar_clientes === 'regulares') {
                 $query->whereNotIn('codigo_cliente', $personalCodes);
@@ -511,7 +511,7 @@ class CobranzaController extends Controller
 
         // Detalle de clientes por sede (con notas), mismo alcance de tipo de cliente.
         $clientesPorSede = [];
-        $historialConNotas = \App\Models\HistorialCobranza::cuentasOperativas()->where('fecha_registro', $ultimaFecha);
+        $historialConNotas = \App\Models\HistorialCobranza::cuentasOperativas()->ultimaFechaPorSede();
         $this->excludePagadasManualmente($historialConNotas);
         $this->joinNotas($historialConNotas);
         if ($mostrar_clientes === 'regulares') {
@@ -566,7 +566,7 @@ class CobranzaController extends Controller
 
         $historial = collect();
         if ($ultimaFecha) {
-            $query = \App\Models\HistorialCobranza::cuentasOperativas()->where('fecha_registro', $ultimaFecha);
+            $query = \App\Models\HistorialCobranza::cuentasOperativas()->ultimaFechaPorSede();
             $this->excludePagadasManualmente($query);
             $this->joinNotas($query);
             if ($mostrar_clientes === 'regulares') {

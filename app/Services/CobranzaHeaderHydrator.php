@@ -62,7 +62,7 @@ class CobranzaHeaderHydrator
             $header = HistorialCobranza::cuentasOperativas()
                 ->where('sede_nombre', $abono->sede_nombre)
                 ->where('codigo_cliente', $abono->codigo_cliente)
-                ->where('fecha_registro', '<', $fechaSnapshot)
+                ->where('fecha_registro', '<', $abono->fecha_registro ?: $fechaSnapshot)
                 ->where('monto_neto', '>', 0)
                 ->where(function ($q) use ($doc) {
                     $q->where('numero_documento', $doc)

@@ -42,4 +42,17 @@ class HistorialCobranza extends Model
     {
         return $query->where('monto_neto', '>', 0);
     }
+
+    /**
+     * Toma para cada sede su última fecha_registro disponible, evitando que al cambiar
+     * de día a medianoche desaparezcan las sedes que todavía no sincronizan el nuevo día.
+     */
+    public function scopeUltimaFechaPorSede($query)
+    {
+        return $query->whereRaw('(historial_cobranzas.sede_nombre, historial_cobranzas.fecha_registro) IN (
+            SELECT h_max.sede_nombre, MAX(h_max.fecha_registro)
+            FROM historial_cobranzas h_max
+            GROUP BY h_max.sede_nombre
+        )');
+    }
 }
