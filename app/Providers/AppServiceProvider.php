@@ -28,8 +28,8 @@ class AppServiceProvider extends ServiceProvider
                 str_ends_with(strtoupper($limit), 'K') => (int) $limit * 1024,
                 default => (int) $limit,
             };
-            if ($bytes > 0 && $bytes < 1024 * 1024 * 1024) {
-                @ini_set('memory_limit', '1024M');
+            if ($bytes > 0 && $bytes < 1536 * 1024 * 1024) {
+                @ini_set('memory_limit', '1536M');
             }
         }
 

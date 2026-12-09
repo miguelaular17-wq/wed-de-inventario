@@ -46,11 +46,13 @@ class InventarioV2Repository
         $memAfterGet = memory_get_usage(true);
         \App\Services\Profiler::stop('InvV2::getGlobalProducts Cache::get');
 
-        if (is_array($cached)) {
+        if (is_array($cached) && $cached !== []) {
             $memDelta = $memAfterGet - $memB0;
-            \App\Services\Profiler::record('InvV2::getGlobalProducts CACHE HIT size', 0.0, count($cached), $memDelta);
+            // LargeFileCache decodifica como arrays asociativos → stdClass para $p->id
+            $rows = array_map(static fn ($row) => (object) $row, $cached);
+            \App\Services\Profiler::record('InvV2::getGlobalProducts CACHE HIT size', 0.0, count($rows), $memDelta);
 
-            return $cached;
+            return $rows;
         }
 
         // MISS → fetch SQL y guardar como array plano (no Collection Eloquent)
@@ -88,9 +90,8 @@ class InventarioV2Repository
 
         if (is_array($cached) && count($cached) === 2) {
             $memDelta = $memAfterGet - $memB0;
-            // json_decode(false) → objetos; convertimos a arrays asociativos de stocks/ventas.
-            $stocks = self::objectToArray($cached[0] ?? []);
-            $ventas = self::objectToArray($cached[1] ?? []);
+            $stocks = is_array($cached[0] ?? null) ? $cached[0] : [];
+            $ventas = is_array($cached[1] ?? null) ? $cached[1] : [];
             $count = count($stocks) + count($ventas);
             \App\Services\Profiler::record('InvV2::getGlobalStockVentas CACHE HIT size', 0.0, $count, $memDelta);
 
@@ -109,6 +110,7 @@ class InventarioV2Repository
         foreach ($stockRows as $row) {
             $stocksByProduct[(int) $row->producto_id][$row->sede] = (int) $row->existencia;
         }
+        unset($stockRows);
         \App\Services\Profiler::stop('InvV2::getGlobalStockVentas foreach stocks', count($stocksByProduct));
 
         \App\Services\Profiler::start('InvV2::getGlobalStockVentas SQL ventas');
@@ -119,7 +121,6 @@ class InventarioV2Repository
 
         // OPTIMIZACIÓN: pre-formatear fechas aquí (una sola vez, al llenar el caché)
         // Ahorra 292ms en el foreach de loadForSede: 129,470 date(strtotime()) por request.
-        // Si la fecha ya es 'd/m/Y' (rara vez) se detecta y se pasa tal cual.
         \App\Services\Profiler::start('InvV2::getGlobalStockVentas foreach ventas');
         $ventasByProduct = [];
         foreach ($ventaRows as $row) {
@@ -128,11 +129,11 @@ class InventarioV2Repository
             $ventasByProduct[(int) $row->producto_id][$row->sede] = [
                 'venta_promedio' => (float) $row->venta_promedio,
                 'ventas_60d'     => (float) $row->ventas_60d,
-                // Guardamos ya formateadas (d/m/Y). El foreach no vuelve a llamar date().
                 'ultima_venta'   => $uv ? self::formatDateDMY((string) $uv) : null,
                 'ultima_compra'  => $uc ? self::formatDateDMY((string) $uc) : null,
             ];
         }
+        unset($ventaRows);
         \App\Services\Profiler::stop('InvV2::getGlobalStockVentas foreach ventas', count($ventasByProduct));
 
         $payload = [$stocksByProduct, $ventasByProduct];
@@ -142,24 +143,6 @@ class InventarioV2Repository
         \App\Services\Profiler::stop('InvV2::getGlobalStockVentas Cache::put');
 
         return $payload;
-    }
-
-    /** Convierte stdClass anidados (json_decode) a arrays asociativos. */
-    private static function objectToArray(mixed $value): array
-    {
-        if (is_array($value)) {
-            $out = [];
-            foreach ($value as $k => $v) {
-                $out[$k] = is_object($v) || is_array($v) ? self::objectToArray($v) : $v;
-            }
-
-            return $out;
-        }
-        if (is_object($value)) {
-            return self::objectToArray((array) $value);
-        }
-
-        return [];
     }
 
     /**
@@ -196,11 +179,10 @@ class InventarioV2Repository
 
         if (is_array($cachedSede)) {
             $memDelta = $memAfterGet - $memB0;
-            $rows = array_map(fn ($row) => self::objectToArray($row), $cachedSede);
-            \App\Services\Profiler::record('InvV2::loadForSede SEDE CACHE HIT', 0.0, count($rows), $memDelta);
-            \App\Services\Profiler::stop('InvV2::loadForSede total', count($rows));
+            \App\Services\Profiler::record('InvV2::loadForSede SEDE CACHE HIT', 0.0, count($cachedSede), $memDelta);
+            \App\Services\Profiler::stop('InvV2::loadForSede total', count($cachedSede));
 
-            return new \Illuminate\Support\Collection($rows);
+            return new \Illuminate\Support\Collection($cachedSede);
         }
 
         \App\Services\Profiler::start('InvV2::loadForSede getGlobalProducts');
@@ -238,7 +220,6 @@ class InventarioV2Repository
                 $stocks[$sede]            = $stockMap[$sede] ?? 0;
                 $ventasInternas[$sede]    = $ventaSede ? (int) $ventaSede['ventas_60d'] : 0;
                 $ventasInternas15d[$sede] = $ventaSede ? (float) $ventaSede['venta_promedio'] : 0;
-                // Fechas ya formateadas (d/m/Y) desde el caché — asignación directa
                 $ultimasVentas[$sede]  = $ventaSede['ultima_venta']  ?? null;
                 $ultimasCompras[$sede] = $ventaSede['ultima_compra'] ?? null;
             }
@@ -263,11 +244,12 @@ class InventarioV2Repository
                 'ultimas_compras'     => $ultimasCompras,
             ];
         }
+        unset($productos, $stocksByProduct, $ventasByProduct);
         $memDelta = memory_get_usage(true) - $memB;
         \App\Services\Profiler::stop('InvV2::loadForSede foreach build rows', count($rows));
         \App\Services\Profiler::record('InvV2::loadForSede rows RAM', 0.0, count($rows), $memDelta);
 
-        // Guardar resultado final en caché por sede (JSON.gz, no FileStore)
+        // Guardar resultado final en caché por sede (JSON.gz streaming, no FileStore)
         \App\Services\Profiler::start('InvV2::loadForSede Cache::put sede');
         LargeFileCache::put($sedeCacheKey, $rows, 1800);
         \App\Services\Profiler::stop('InvV2::loadForSede Cache::put sede');

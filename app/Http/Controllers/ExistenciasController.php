@@ -20,7 +20,7 @@ class ExistenciasController extends Controller
             abort(403, 'Acceso denegado. Permisos insuficientes.');
         }
 
-        ini_set('memory_limit', '512M');
+        @ini_set('memory_limit', '1536M');
 
         $filters = [
             'q'            => trim((string) $request->query('q', '')),

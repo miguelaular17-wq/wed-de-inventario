@@ -35,7 +35,7 @@ class CompradorController extends Controller
      */
     public function index(Request $request): View|RedirectResponse
     {
-        ini_set('memory_limit', '512M');
+        @ini_set('memory_limit', '1536M');
         Profiler::start('CompradorController::index');
         $tp = (float) $request->query('tp', 60);
         $tv = (float) config('inventario.tiempo_venta_sede', 15);
@@ -1481,7 +1481,7 @@ class CompradorController extends Controller
     public function exportSobrestock(Request $request): \Symfony\Component\HttpFoundation\Response
     {
         $this->denyUnlessComprasTab('sobrestock');
-        ini_set('memory_limit', '512M');
+        @ini_set('memory_limit', '1536M');
 
         $items = collect();
         if (config('database.default') === 'pgsql') {

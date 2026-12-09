@@ -34,7 +34,8 @@ class VendedorController extends Controller
 
     private function renderCatalogo(Request $request, bool $modoJrz): View
     {
-        ini_set('memory_limit', '512M');
+        // No bajar el techo del Dockerfile (1536M en contenedor de 2GB).
+        @ini_set('memory_limit', '1536M');
         $q = trim((string) $request->query('q', ''));
         $categoria = trim((string) $request->query('categoria', ''));
         $subcategoria = trim((string) $request->query('subcategoria', ''));
@@ -177,7 +178,7 @@ class VendedorController extends Controller
      */
     public function reporteProveedor(Request $request): Response
     {
-        ini_set('memory_limit', '512M');
+        @ini_set('memory_limit', '1536M');
         $data = $request->validate([
             'proveedor' => ['required', 'string', 'max:255'],
             'dias' => ['required', 'integer', 'min:1', 'max:730'],
