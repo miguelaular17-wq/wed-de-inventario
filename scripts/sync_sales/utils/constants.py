@@ -39,7 +39,7 @@ DEFAULT_MASTER_DATABASE = "suiteMasterDB"
 SQL_SYNC_USER = "sincronizador_jrz"
 SQL_SYNC_PASSWORD = "Sincronizador2026*"
 
-SEDES = ["JRZ", "DORAL", "VIRTUDES", "ZAMORA", "CENTRO", "SAMBIL", "NUNES", "MOVISTAR", "TECNOHOUSE"]
+SEDES = ["JRZ", "DORAL", "VIRTUDES", "ZAMORA", "CENTRO", "SAMBIL", "NUNES", "MOVISTAR", "TECNOHOUSE", "BOLIVAR"]
 
 # Solo esta sede escribe stock de apertura + categoria/subcategoria del producto en la web.
 SEDE_MAESTRA_CATALOGO = "DORAL"

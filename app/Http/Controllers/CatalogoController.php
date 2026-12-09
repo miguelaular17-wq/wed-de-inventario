@@ -148,7 +148,7 @@ class CatalogoController extends Controller
 
         return view('catalogo.index', [
             'verDesgloseStock' => $verDesglose,
-            'nombresSede' => ['JRZ' => 'JRZ', 'TECNOHOUSE' => 'Tecno House'],
+            'nombresSede' => ['JRZ' => 'JRZ', 'TECNOHOUSE' => 'Tecno House', 'BOLIVAR' => 'La Bolívar'],
             'productos' => $productos,
             'categorias' => $categorias,
             'subcategorias' => $subcategorias,

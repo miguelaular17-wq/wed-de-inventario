@@ -13,7 +13,7 @@ use Illuminate\View\View;
 
 class ReportesController extends Controller
 {
-    private const SEDES = ['JRZ', 'DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'TECNOHOUSE'];
+    private const SEDES = ['JRZ', 'DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'TECNOHOUSE', 'BOLIVAR'];
 
     public function index(): View
     {
@@ -326,6 +326,7 @@ class ReportesController extends Controller
                 COALESCE(SUM(sa.existencia) FILTER (WHERE sa.sede = 'CENTRO'), 0) AS centro,
                 COALESCE(SUM(sa.existencia) FILTER (WHERE sa.sede = 'SAMBIL'), 0) AS sambil,
                 COALESCE(SUM(sa.existencia) FILTER (WHERE sa.sede = 'TECNOHOUSE'), 0) AS tecnohouse,
+                COALESCE(SUM(sa.existencia) FILTER (WHERE sa.sede = 'BOLIVAR'), 0) AS bolivar,
                 COALESCE(SUM(sa.existencia), 0) AS total
             FROM inventario_v2.productos p
             LEFT JOIN inventario_v2.stock_actual sa ON sa.producto_id = p.id

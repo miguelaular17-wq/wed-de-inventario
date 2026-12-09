@@ -115,7 +115,9 @@ class SyncAppUI:
 
         AppLogger.set_gui_console(self.console)
         AppLogger.get_logger().info(f"{APP_NAME} v{APP_VERSION} listo.")
+        self._tailing_log = False
         self.root.after(400, self._bootstrap_cloud)
+        self.root.after(900, self._check_background_on_open)
         self.root.after(1200, self._check_update_silent)
 
     def _fit_to_screen(self):
@@ -981,6 +983,83 @@ class SyncAppUI:
                 self.lbl_pg_status.config(text=" Nube: ERROR", fg=C["danger"]),
             ])
         self.root.after(0, self.progress.stop)
+
+    def _check_background_on_open(self):
+        """Si ya hay un proceso en segundo plano, muestra el estado y sigue sync.log en vivo."""
+        try:
+            from utils.instance_lock import is_held_by_other
+            if is_held_by_other() and not self.sync_service.is_syncing:
+                self._dot_sync.config(fg=C["success"])
+                self.lbl_sync_status.config(text=" Activa (fondo)", fg=C["success"])
+                self._start_log_tail()
+        except Exception:
+            pass
+
+    def auto_start_or_monitor(self):
+        """Usado por --autostart-visible al iniciar sesión en Windows."""
+        try:
+            from utils.instance_lock import is_held_by_other
+            if is_held_by_other():
+                self._dot_sync.config(fg=C["success"])
+                self.lbl_sync_status.config(text=" Activa (fondo)", fg=C["success"])
+                self._start_log_tail()
+                return
+        except Exception:
+            pass
+        if not self.sync_service.is_syncing:
+            self.toggle_sync()
+
+    def _start_log_tail(self):
+        """Muestra en tiempo real las últimas líneas de sync.log cuando corre el proceso de fondo."""
+        if self._tailing_log:
+            return
+        self._tailing_log = True
+        import os
+        from utils.constants import BASE_DIR
+        log_path = os.path.join(BASE_DIR, "sync.log")
+
+        def _append(text: str):
+            try:
+                self.console.config(state=tk.NORMAL)
+                self.console.insert(tk.END, text)
+                self.console.see(tk.END)
+            except Exception:
+                pass
+
+        def _worker():
+            pos = 0
+            try:
+                if os.path.exists(log_path):
+                    size = os.path.getsize(log_path)
+                    pos = max(0, size - 4096)
+                    with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+                        f.seek(pos)
+                        chunk = f.read()
+                        pos = f.tell()
+                    if chunk:
+                        self.root.after(0, _append, "--- Actividad en segundo plano (sync.log) ---\n" + chunk)
+            except Exception:
+                pass
+
+            while self._tailing_log and not self.sync_service.is_syncing:
+                time.sleep(2)
+                try:
+                    if not os.path.exists(log_path):
+                        continue
+                    size = os.path.getsize(log_path)
+                    if size < pos:
+                        pos = 0
+                    if size > pos:
+                        with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+                            f.seek(pos)
+                            chunk = f.read()
+                            pos = f.tell()
+                        if chunk:
+                            self.root.after(0, _append, chunk)
+                except Exception:
+                    pass
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def toggle_sync(self):
         if self.sync_service.is_syncing:

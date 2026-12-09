@@ -5,14 +5,14 @@ return [
     | Sedes con interfaz Ventas + Inventario (sin JRZ local ni pestaña Compra).
     | JRZ sigue en BD como almacén origen de requisiciones.
     */
-    'sedes_locales' => ['DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'NUNES', 'MOVISTAR', 'TECNOHOUSE'],
+    'sedes_locales' => ['DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'NUNES', 'MOVISTAR', 'TECNOHOUSE', 'BOLIVAR'],
 
     // Destinos de gasto en Finanzas que no son tiendas (se suman a sedes_locales en los selectores).
     'sedes_finanzas_extra' => ['DEPÓSITO', 'ADMON', 'BELLA VISTA', 'JENUS', 'STORE GROUP'],
 
-    'sedes_stock' => ['JRZ', 'DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'NUNES', 'MOVISTAR', 'TECNOHOUSE'],
+    'sedes_stock' => ['JRZ', 'DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'NUNES', 'MOVISTAR', 'TECNOHOUSE', 'BOLIVAR'],
 
-    'sedes_gerencial' => ['DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'NUNES', 'JRZ', 'MOVISTAR', 'TECNOHOUSE'],
+    'sedes_gerencial' => ['DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'NUNES', 'JRZ', 'MOVISTAR', 'TECNOHOUSE', 'BOLIVAR'],
 
     /** Áreas de nómina cuyas ventas se muestran en el dashboard gerencial (por vendedor). */
     // Estaciones del sistema de facturación que no son cajas (patrón LIKE). Efectividad de caja no las cuenta.
@@ -36,6 +36,7 @@ return [
         'NUNES' => 'Nunes',
         'MOVISTAR' => 'Movistar',
         'TECNOHOUSE' => 'Tecno House',
+        'BOLIVAR' => 'La Bolívar',
     ],
 
     /** Etiquetas de columnas en Excel multisede → clave sede */
@@ -49,6 +50,7 @@ return [
         'NUNES' => 'Nunes',
         'MOVISTAR' => 'Movistar',
         'TECNOHOUSE' => 'Tecno House',
+        'BOLIVAR' => 'La Bolívar',
     ],
 
     'tiempo_venta_sede' => 15,

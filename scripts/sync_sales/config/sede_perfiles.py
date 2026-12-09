@@ -16,6 +16,7 @@ _QUERY = (
 # (antes solo Doral/Nunes/JRZ subían existencias; TecnoHouse y el resto
 # quedaban en 0 en la web mientras Integra sí tenía stock).
 _SEDES = {
+    "BOLIVAR": (".", "suitedb_bolivar", 60, False, False),
     "CENTRO": ("PD-CENTRO", "suitedb_centro", 60, False, False),
     "DORAL": ("DORAL-DATA", "suitedb_doral", 60, True, False),
     "JRZ": (".", "suitedb_jrz", 60, False, True),
