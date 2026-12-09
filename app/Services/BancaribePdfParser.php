@@ -13,9 +13,12 @@ namespace App\Services;
  */
 class BancaribePdfParser
 {
-    public function __construct(private ?PdfTextExtractor $extractor = null)
-    {
+    public function __construct(
+        private ?PdfTextExtractor $extractor = null,
+        private ?BancaribePdfVisionService $vision = null,
+    ) {
         $this->extractor ??= new PdfTextExtractor;
+        $this->vision ??= new BancaribePdfVisionService;
     }
 
     private const MESES = [
@@ -34,7 +37,8 @@ class BancaribePdfParser
     {
         $texto = $this->extractor->texto($path);
         if (trim($texto) === '') {
-            throw new \RuntimeException('No se pudo leer el texto del PDF de Bancaribe.');
+            // PDF sin capa de texto (impresión con texto vectorizado): se lee con IA y se valida por saldos.
+            return $this->vision->extraer($path);
         }
 
         return $this->parseTexto($texto);
