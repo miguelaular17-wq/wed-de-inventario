@@ -222,7 +222,7 @@ class TesoreriaCajaController extends Controller
                     : null;
             }
             $mov = TesoreriaCajaMovimiento::query()->create($payload);
-            $caja->update(['saldo' => round((float) $caja->saldo + $delta, 2)]);
+            $caja->recalcularSaldo();
             $this->sincronizarEspejoFinanzas($mov->fresh(['caja']), app(BcvRateService::class));
         });
 
@@ -267,11 +267,11 @@ class TesoreriaCajaController extends Controller
                     'movimiento' => 'Al validar, la caja quedaría en negativo (saldo actual '.$caja->formatoSaldo().').',
                 ]);
             }
-            $caja->update(['saldo' => $nuevo]);
             $mov->update([
                 'validado_at' => now(),
                 'validado_por' => $request->user()?->id,
             ]);
+            $caja->recalcularSaldo();
         });
 
         $msg = $movimiento->esIngreso()
@@ -306,7 +306,7 @@ class TesoreriaCajaController extends Controller
             $nuevo = round((float) $caja->saldo + $delta, 2);
             $this->borrarEspejoFinanzas($movimiento);
             $movimiento->delete();
-            $caja->update(['saldo' => $nuevo]);
+            $caja->recalcularSaldo();
         });
 
         return redirect()->route('tesoreria.caja.index')->with('success', 'Movimiento eliminado y saldo actualizado.');

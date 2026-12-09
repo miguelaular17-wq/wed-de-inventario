@@ -2173,6 +2173,8 @@ class FinanzasController extends Controller
                     'monto'       => (float) $e->monto_bs,
                     'tipo'        => 'cargo',
                     'manual'      => true,
+                    'manual_tipo' => 'egreso',
+                    'manual_id'   => $e->id,
                 ])
             )->concat(
                 $compras_manuales->filter($mismaCuenta)->map(fn ($c) => [
@@ -2184,6 +2186,8 @@ class FinanzasController extends Controller
                     'monto'       => (float) $c->monto_bs,
                     'tipo'        => 'cargo',
                     'manual'      => true,
+                    'manual_tipo' => 'compra',
+                    'manual_id'   => $c->id,
                 ])
             )->sortBy(fn (array $row) => $this->claveOrdenFecha($row))->values();
 

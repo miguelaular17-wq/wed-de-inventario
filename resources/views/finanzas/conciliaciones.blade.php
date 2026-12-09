@@ -555,14 +555,26 @@
                             <td style="text-align:center;">
                                 @if(!empty($row['justificado_manual']) && !empty($row['id']))
                                 <form action="{{ route('finanzas.conciliaciones.linea.deshacer_justificacion') }}" method="POST" style="display:inline;"
-                                      onsubmit="return confirm('¿Deshacer esta justificación? El movimiento vuelve a pendientes para conciliarlo bien con el egreso o la compra correcta.');">
+                                      onsubmit="return confirm('¿Revertir esta justificación manual? El movimiento vuelve a pendientes.');">
                                     @csrf
                                     <input type="hidden" name="linea_id" value="{{ $row['id'] }}">
                                     <input type="hidden" name="fecha_desde" value="{{ $filtrosConciliacion['fecha_desde'] ?? '' }}">
                                     <input type="hidden" name="fecha_hasta" value="{{ $filtrosConciliacion['fecha_hasta'] ?? '' }}">
                                     <input type="hidden" name="banco_filtro" value="{{ $filtrosConciliacion['banco_filtro'] ?? '' }}">
                                     <input type="hidden" name="titular_filtro" value="{{ $filtrosConciliacion['titular_filtro'] ?? '' }}">
-                                    <button type="submit" class="btn-dash-action" title="Deshacer justificación" style="color:#b45309;border-color:#fcd34d;background:#fffbeb;font-size:0.7rem;width:auto;padding:0 6px;">↩</button>
+                                    <button type="submit" class="btn-dash-action" title="Revertir justificación manual" style="color:#b45309;border-color:#fcd34d;background:#fffbeb;font-size:0.7rem;width:auto;padding:0 6px;">↩ Revertir</button>
+                                </form>
+                                @elseif(!empty($row['manual']) && !empty($row['manual_tipo']) && !empty($row['manual_id']))
+                                <form action="{{ route('finanzas.conciliaciones.transito.deshacer_justificacion') }}" method="POST" style="display:inline;"
+                                      onsubmit="return confirm('¿Revertir esta conciliación manual? El movimiento vuelve a En tránsito.');">
+                                    @csrf
+                                    <input type="hidden" name="tipo" value="{{ $row['manual_tipo'] }}">
+                                    <input type="hidden" name="id" value="{{ $row['manual_id'] }}">
+                                    <input type="hidden" name="fecha_desde" value="{{ $filtrosConciliacion['fecha_desde'] ?? '' }}">
+                                    <input type="hidden" name="fecha_hasta" value="{{ $filtrosConciliacion['fecha_hasta'] ?? '' }}">
+                                    <input type="hidden" name="banco_filtro" value="{{ $filtrosConciliacion['banco_filtro'] ?? '' }}">
+                                    <input type="hidden" name="titular_filtro" value="{{ $filtrosConciliacion['titular_filtro'] ?? '' }}">
+                                    <button type="submit" class="btn-dash-action" title="Revertir conciliación manual" style="color:#b45309;border-color:#fcd34d;background:#fffbeb;font-size:0.7rem;width:auto;padding:0 6px;">↩ Revertir</button>
                                 </form>
                                 @endif
                             </td>

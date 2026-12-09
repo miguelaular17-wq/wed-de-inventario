@@ -180,18 +180,14 @@ class TesoreriaCajaEfectivoService
         $delta = round($suma - $antes, 2);
 
         if ($suma < 0.01) {
-            if (abs($antes) >= 0.01) {
-                $caja->update(['saldo' => round((float) $caja->saldo - $antes, 2)]);
-            }
             $padre->delete();
+            $caja->recalcularSaldo();
 
             return;
         }
 
         $padre->update(['monto' => $suma]);
-        if (abs($delta) >= 0.01) {
-            $caja->update(['saldo' => round((float) $caja->saldo + $delta, 2)]);
-        }
+        $caja->recalcularSaldo();
     }
 
     private function asegurarCajas(): void

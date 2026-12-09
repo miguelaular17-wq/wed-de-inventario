@@ -549,6 +549,38 @@ class TransitoConciliacionController extends Controller
         return Schema::hasColumn($mov->getTable(), 'conciliacion_nota');
     }
 
+    /** Revierte una conciliación/justificación manual hecha desde En tránsito (egreso o compra). */
+    public function deshacerTransito(Request $request)
+    {
+        $datos = $request->validate([
+            'tipo' => ['required', 'in:egreso,compra'],
+            'id' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $modelo = $datos['tipo'] === 'egreso'
+            ? FlujoCaja::query()->find((int) $datos['id'])
+            : CompraDivisa::query()->find((int) $datos['id']);
+
+        if (! $modelo) {
+            return $this->volver($request)->with('error', 'No se encontró ese movimiento.');
+        }
+
+        $campos = ['conciliado_manual' => false];
+        if ($this->tieneNota($modelo)) {
+            $campos['conciliacion_nota'] = null;
+        }
+        if (Schema::hasColumn($modelo->getTable(), 'conciliado_manual_por')) {
+            $campos['conciliado_manual_por'] = null;
+        }
+        if (Schema::hasColumn($modelo->getTable(), 'conciliado_manual_at')) {
+            $campos['conciliado_manual_at'] = null;
+        }
+
+        $modelo->update($campos);
+
+        return $this->volver($request)->with('success', 'Conciliación manual revertida. El movimiento volvió a En tránsito.');
+    }
+
     private function volver(Request $request)
     {
         $filtros = $request->session()->get('conciliaciones.filtros', []);
