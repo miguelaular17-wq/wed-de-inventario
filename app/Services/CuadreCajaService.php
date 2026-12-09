@@ -577,7 +577,12 @@ class CuadreCajaService
         if ($cajera !== '') {
             $like = '%'.mb_strtoupper($cajera, 'UTF-8').'%';
             $cedulas = Cliente::query()->whereRaw('UPPER(nombre) LIKE ?', [$like])->pluck('cedula')
-                ->flatMap(fn ($c) => [$c, 'V'.$c, 'E'.$c])->all();
+                ->map(fn ($c) => $this->cedula((string) $c))
+                ->filter()
+                ->flatMap(fn ($c) => [$c, 'V'.$c, 'E'.$c])
+                ->unique()
+                ->values()
+                ->all();
             $query->where(fn ($q) => $q->whereRaw('UPPER(usuario_nombre) LIKE ?', [$like])
                 ->orWhereRaw('UPPER(usuario) LIKE ?', [$like])
                 ->orWhereIn('usuario', $cedulas));
@@ -681,10 +686,18 @@ class CuadreCajaService
             ->values()
             ->all();
 
+        // Clientes/nómina pueden guardar la cédula con puntos o guiones (27.590.436).
+        // Se compara sin separadores para que coincida con la cédula de Suite (27590436).
+        $whereCedula = function ($query, string $columna, Collection $ceds) use ($variantes): void {
+            $vals = $variantes($ceds);
+            $expr = "REPLACE(REPLACE(REPLACE(TRIM({$columna}), '.', ''), '-', ''), ' ', '')";
+            $query->whereRaw($expr.' IN ('.implode(',', array_fill(0, count($vals), '?')).')', $vals);
+        };
+
         if ($this->tieneTabla('clientes')) {
-            $clientes = Cliente::query()
-                ->whereIn('cedula', $variantes($cedulas))
-                ->get(['cedula', 'nombre']);
+            $consultaClientes = Cliente::query();
+            $whereCedula($consultaClientes, 'cedula', $cedulas);
+            $clientes = $consultaClientes->get(['cedula', 'nombre']);
             foreach ($clientes as $cliente) {
                 $ced = $this->cedula((string) $cliente->cedula);
                 $nombre = trim((string) $cliente->nombre);
@@ -698,7 +711,7 @@ class CuadreCajaService
         if ($faltan->isNotEmpty() && $this->tieneTabla('nomina_empleados')) {
             $empleados = NominaEmpleado::query()
                 ->with(['cliente:id,cedula,nombre', 'user:id,name'])
-                ->whereHas('cliente', fn ($q) => $q->whereIn('cedula', $variantes($faltan)))
+                ->whereHas('cliente', fn ($q) => $whereCedula($q, 'cedula', $faltan))
                 ->get();
             foreach ($empleados as $empleado) {
                 $ced = $this->cedula((string) ($empleado->cliente?->cedula ?? ''));
