@@ -24,7 +24,7 @@ class RequisicionController extends Controller
 
     public function form(Request $request): View
     {
-        ini_set('memory_limit', '512M');
+        @ini_set('memory_limit', '1536M');
         $sede = (string) $request->session()->get('sede_local');
         $tipoReporte = $request->query('tipo_reporte', 'ventas');
         if (! in_array($tipoReporte, ['ventas', 'personalizada', 'mayor_demanda', 'hechas'], true)) {
@@ -280,7 +280,7 @@ class RequisicionController extends Controller
 
     public function export(Request $request): \Symfony\Component\HttpFoundation\Response|RedirectResponse
     {
-        ini_set('memory_limit', '512M');
+        @ini_set('memory_limit', '1536M');
         $sede = (string) $request->session()->get('sede_local');
         $tp = (float) $request->session()->get('tiempo_pronostico', config('inventario.tiempo_pronostico_default'));
         $tipoReporte = $request->input('tipo_reporte', 'ventas');

@@ -24,7 +24,8 @@ class VentasController extends Controller
 
     public function index(Request $request): mixed
     {
-        ini_set('memory_limit', '512M');
+        // Catálogo multisede: armar loadForSede pica ~350 MB y /ventas suma vista + filtros (512M ya no alcanza).
+        @ini_set('memory_limit', '1536M');
         \App\Services\Profiler::start('VentasController::index');
         \App\Services\Profiler::start('VentasController::index buildIndexData');
         $viewData = $this->buildIndexData($request);
@@ -148,7 +149,7 @@ class VentasController extends Controller
 
     public function mayorDemanda(Request $request): View
     {
-        ini_set('memory_limit', '512M');
+        @ini_set('memory_limit', '1536M');
         $sede = (string) $request->session()->get('sede_local');
 
         if ($request->filled('tiempo_pronostico')) {
