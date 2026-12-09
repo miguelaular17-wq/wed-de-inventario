@@ -22,6 +22,13 @@ class TesoreriaCajaEfectivoService
             return;
         }
 
+        // Cajas excluidas (p. ej. CAJA COBRANZA): su efectivo Bs/divisa no afecta Caja de Tesorería.
+        if ($this->esCajaExcluidaDeTesoreria($cuadre)) {
+            $this->quitarDesdeCuadre($cuadre);
+
+            return;
+        }
+
         $this->asegurarCajas();
         $cuadre->loadMissing('conteos');
 
@@ -51,6 +58,22 @@ class TesoreriaCajaEfectivoService
                 $this->eliminarDetalle($detalle);
             }
         });
+    }
+
+    private function esCajaExcluidaDeTesoreria(CuadreCaja $cuadre): bool
+    {
+        $nombre = mb_strtoupper(trim((string) ($cuadre->descripcion_caja ?: $cuadre->codigo_caja ?: '')), 'UTF-8');
+        if ($nombre === '') {
+            return false;
+        }
+        foreach (config('cuadre_caja.cajas_sin_efectivo_tesoreria', ['CAJA COBRANZA']) as $patron) {
+            $patron = mb_strtoupper(trim((string) $patron), 'UTF-8');
+            if ($patron !== '' && ($nombre === $patron || str_contains($nombre, $patron))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function montoConteo(CuadreCaja $cuadre, string $codigoMetodo, bool $enDolares): float

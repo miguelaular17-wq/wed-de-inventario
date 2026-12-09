@@ -83,6 +83,12 @@ return [
     'cajas_unificadas_en_doral' => ['CAJA COBRANZA'],
 
     /*
+     * Cajas cuyo efectivo contado (Bs y divisas) NO debe entrar ni afectar
+     * los saldos de la Caja de Tesorería.
+     */
+    'cajas_sin_efectivo_tesoreria' => ['CAJA COBRANZA'],
+
+    /*
      * Formas que Suite manda en el cierre pero no son dinero a cuadrar (p. ej. descuento promocional, nómina).
      * Se comparan contra el nombre (contiene) o el código de método (igual). No salen en el arqueo ni en el dashboard.
      */
