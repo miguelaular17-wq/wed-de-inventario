@@ -6,6 +6,7 @@ use App\Models\V2\Movimiento;
 use App\Models\V2\Producto;
 use App\Models\V2\StockActual;
 use App\Models\V2\VentaHistorica;
+use App\Support\LargeFileCache;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
@@ -38,16 +39,17 @@ class InventarioV2Repository
     {
         $cacheKey = 'inventario_v2.global_products_v3.' . md5($this->lastProductsUpdate());
 
-        // ── Medir Cache::get (lectura cruda) ──────────────────────────
+        // ── Lectura en JSON.gz (evita OOM de FileStore::serialize) ──
         \App\Services\Profiler::start('InvV2::getGlobalProducts Cache::get');
         $memB0 = memory_get_usage(true);
-        $cached = Cache::get($cacheKey);
+        $cached = LargeFileCache::get($cacheKey);
         $memAfterGet = memory_get_usage(true);
         \App\Services\Profiler::stop('InvV2::getGlobalProducts Cache::get');
 
-        if ($cached !== null) {
+        if (is_array($cached)) {
             $memDelta = $memAfterGet - $memB0;
             \App\Services\Profiler::record('InvV2::getGlobalProducts CACHE HIT size', 0.0, count($cached), $memDelta);
+
             return $cached;
         }
 
@@ -56,17 +58,17 @@ class InventarioV2Repository
         $rows = DB::connection('pgsql')
             ->table('productos')
             ->where('activo', true)
-            ->where(function($q) {
+            ->where(function ($q) {
                 $q->where('oculto', false)
-                  ->orWhereNull('oculto');
+                    ->orWhereNull('oculto');
             })
             ->orderBy('codigo')
             ->get(['id', 'codigo', 'nombre', 'categoria', 'subcategoria', 'proveedor', 'precio_unidad', 'precio_mayor', 'url_imagen'])
-            ->all(); // array plano de stdClass — serializa mucho más rápido
+            ->all();
         \App\Services\Profiler::stop('InvV2::getGlobalProducts SQL fetch', count($rows));
 
         \App\Services\Profiler::start('InvV2::getGlobalProducts Cache::put');
-        Cache::put($cacheKey, $rows, 3600);
+        LargeFileCache::put($cacheKey, $rows, 3600);
         \App\Services\Profiler::stop('InvV2::getGlobalProducts Cache::put', count($rows));
 
         return $rows;
@@ -80,15 +82,19 @@ class InventarioV2Repository
         // ── Intentar leer del caché con medición ──────────────────────
         \App\Services\Profiler::start('InvV2::getGlobalStockVentas Cache::get');
         $memB0 = memory_get_usage(true);
-        $cached = Cache::get($cacheKey);
+        $cached = LargeFileCache::get($cacheKey);
         $memAfterGet = memory_get_usage(true);
         \App\Services\Profiler::stop('InvV2::getGlobalStockVentas Cache::get');
 
-        if ($cached !== null) {
+        if (is_array($cached) && count($cached) === 2) {
             $memDelta = $memAfterGet - $memB0;
-            $count = count($cached[0] ?? []) + count($cached[1] ?? []);
+            // json_decode(false) → objetos; convertimos a arrays asociativos de stocks/ventas.
+            $stocks = self::objectToArray($cached[0] ?? []);
+            $ventas = self::objectToArray($cached[1] ?? []);
+            $count = count($stocks) + count($ventas);
             \App\Services\Profiler::record('InvV2::getGlobalStockVentas CACHE HIT size', 0.0, $count, $memDelta);
-            return $cached;
+
+            return [$stocks, $ventas];
         }
 
         // MISS → fetch SQL
@@ -132,10 +138,28 @@ class InventarioV2Repository
         $payload = [$stocksByProduct, $ventasByProduct];
 
         \App\Services\Profiler::start('InvV2::getGlobalStockVentas Cache::put');
-        Cache::put($cacheKey, $payload, 1800);
+        LargeFileCache::put($cacheKey, $payload, 1800);
         \App\Services\Profiler::stop('InvV2::getGlobalStockVentas Cache::put');
 
         return $payload;
+    }
+
+    /** Convierte stdClass anidados (json_decode) a arrays asociativos. */
+    private static function objectToArray(mixed $value): array
+    {
+        if (is_array($value)) {
+            $out = [];
+            foreach ($value as $k => $v) {
+                $out[$k] = is_object($v) || is_array($v) ? self::objectToArray($v) : $v;
+            }
+
+            return $out;
+        }
+        if (is_object($value)) {
+            return self::objectToArray((array) $value);
+        }
+
+        return [];
     }
 
     /**
@@ -166,15 +190,17 @@ class InventarioV2Repository
 
         \App\Services\Profiler::start('InvV2::loadForSede Cache::get sede');
         $memB0 = memory_get_usage(true);
-        $cachedSede = Cache::get($sedeCacheKey);
+        $cachedSede = LargeFileCache::get($sedeCacheKey);
         $memAfterGet = memory_get_usage(true);
         \App\Services\Profiler::stop('InvV2::loadForSede Cache::get sede');
 
-        if ($cachedSede !== null) {
+        if (is_array($cachedSede)) {
             $memDelta = $memAfterGet - $memB0;
-            \App\Services\Profiler::record('InvV2::loadForSede SEDE CACHE HIT', 0.0, count($cachedSede), $memDelta);
-            \App\Services\Profiler::stop('InvV2::loadForSede total', count($cachedSede));
-            return new \Illuminate\Support\Collection($cachedSede);
+            $rows = array_map(fn ($row) => self::objectToArray($row), $cachedSede);
+            \App\Services\Profiler::record('InvV2::loadForSede SEDE CACHE HIT', 0.0, count($rows), $memDelta);
+            \App\Services\Profiler::stop('InvV2::loadForSede total', count($rows));
+
+            return new \Illuminate\Support\Collection($rows);
         }
 
         \App\Services\Profiler::start('InvV2::loadForSede getGlobalProducts');
@@ -241,12 +267,13 @@ class InventarioV2Repository
         \App\Services\Profiler::stop('InvV2::loadForSede foreach build rows', count($rows));
         \App\Services\Profiler::record('InvV2::loadForSede rows RAM', 0.0, count($rows), $memDelta);
 
-        // Guardar resultado final en caché por sede
+        // Guardar resultado final en caché por sede (JSON.gz, no FileStore)
         \App\Services\Profiler::start('InvV2::loadForSede Cache::put sede');
-        Cache::put($sedeCacheKey, $rows, 1800);
+        LargeFileCache::put($sedeCacheKey, $rows, 1800);
         \App\Services\Profiler::stop('InvV2::loadForSede Cache::put sede');
 
         \App\Services\Profiler::stop('InvV2::loadForSede total', count($rows));
+
         return new \Illuminate\Support\Collection($rows);
     }
 

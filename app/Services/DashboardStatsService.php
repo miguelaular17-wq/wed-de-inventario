@@ -44,14 +44,20 @@ class DashboardStatsService
         return Profiler::measure('DashboardStats::movimientosStats', fn() =>
             Cache::remember('dashboard.movimientos_stats', self::TTL, function () {
                 if (config('database.default') === 'pgsql') {
-                    $total           = Movimiento::query()->count();
-                    $requisiciones   = Movimiento::query()->where('tipo', 'REQUISICION')->count();
-                    $sincronizaciones = Movimiento::query()->where('usuario', 'sistema_sync')->count();
+                    $row = DB::connection('pgsql')->table('movimientos')->selectRaw("
+                        COUNT(*)::int AS total,
+                        COUNT(*) FILTER (WHERE tipo = 'REQUISICION')::int AS requisiciones,
+                        COUNT(*) FILTER (WHERE usuario = 'sistema_sync')::int AS sincronizaciones
+                    ")->first();
 
-                    return compact('total', 'requisiciones', 'sincronizaciones');
+                    return [
+                        'total' => (int) ($row->total ?? 0),
+                        'requisiciones' => (int) ($row->requisiciones ?? 0),
+                        'sincronizaciones' => (int) ($row->sincronizaciones ?? 0),
+                    ];
                 }
 
-                $total         = StockMovement::query()->count();
+                $total = StockMovement::query()->count();
                 $requisiciones = StockMovement::query()->where('tipo', 'requisicion')->count();
 
                 return compact('total', 'requisiciones');

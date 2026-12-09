@@ -45,10 +45,23 @@ class DashboardController extends Controller
             \Illuminate\Support\Facades\Artisan::call('cache:clear');
             \Illuminate\Support\Facades\Artisan::call('view:clear');
             \Illuminate\Support\Facades\Artisan::call('config:clear');
+
+            // Caché grande de inventario (JSON.gz) — no la limpia cache:clear
+            $largeDir = storage_path('framework/cache/large');
+            if (is_dir($largeDir)) {
+                foreach (glob($largeDir.'/*') ?: [] as $file) {
+                    if (is_file($file)) {
+                        @unlink($file);
+                    }
+                }
+            }
             
             // Re-create cache folders just in case view:clear or cache:clear deleted them
             if (!is_dir(storage_path('framework/cache/data'))) {
                 @mkdir(storage_path('framework/cache/data'), 0775, true);
+            }
+            if (!is_dir($largeDir)) {
+                @mkdir($largeDir, 0775, true);
             }
             if (!is_dir(storage_path('framework/views'))) {
                 @mkdir(storage_path('framework/views'), 0775, true);

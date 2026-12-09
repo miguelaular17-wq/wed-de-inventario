@@ -4,6 +4,7 @@
 /storage/*.key
 /storage/app/private/imports/*
 /storage/framework/cache/data/*
+/storage/framework/cache/large/*
 /storage/framework/sessions/*
 /storage/framework/testing/*
 /storage/framework/views/*

@@ -19,6 +19,20 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Catálogo multisede (stock/ventas) necesita más de 512M al armar caché.
+        $limit = (string) ini_get('memory_limit');
+        if ($limit !== '-1') {
+            $bytes = match (true) {
+                str_ends_with(strtoupper($limit), 'G') => (int) $limit * 1024 * 1024 * 1024,
+                str_ends_with(strtoupper($limit), 'M') => (int) $limit * 1024 * 1024,
+                str_ends_with(strtoupper($limit), 'K') => (int) $limit * 1024,
+                default => (int) $limit,
+            };
+            if ($bytes > 0 && $bytes < 1024 * 1024 * 1024) {
+                @ini_set('memory_limit', '1024M');
+            }
+        }
+
         // Forzar zona horaria a Caracas sin depender del servidor o variables de entorno
         date_default_timezone_set('America/Caracas');
         config(['app.timezone' => 'America/Caracas']);
