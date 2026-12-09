@@ -74,7 +74,13 @@ return [
      * Cajas que no entran al arqueo ni al dashboard de Tesorería (por descripción).
      * Se compara en mayúsculas contra descripcion_caja / codigo_caja.
      */
-    'cajas_ocultas' => ['CAJA COBRANZA', 'CAJA RRHH'],
+    'cajas_ocultas' => ['CAJA RRHH'],
+
+    /*
+     * Cajas que se muestran en el arqueo y dashboard unificadas bajo DORAL
+     * (sin importar de qué sede vinieron en Suite).
+     */
+    'cajas_unificadas_en_doral' => ['CAJA COBRANZA'],
 
     /*
      * Formas que Suite manda en el cierre pero no son dinero a cuadrar (p. ej. descuento promocional, nómina).

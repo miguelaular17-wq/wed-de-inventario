@@ -88,7 +88,7 @@ class CuadreCajaService
             ->with(['pagos', 'conteos', 'lotes'])
             ->whereBetween('fecha_cierre', [$desde->toDateString(), $hasta->toDateString().' 23:59:59']);
         if ($sede) {
-            $query->where('sede', $sede);
+            $this->aplicarFiltroSede($query, $sede);
         }
         $cierres = $query->orderBy('sede')->orderBy('codigo_caja')->orderBy('id')->get();
         if ($cierres->isEmpty()) {
@@ -120,11 +120,16 @@ class CuadreCajaService
                 continue;
             }
             if ($modo === 'sedes') {
-                $col = strtoupper(trim((string) $cierre->sede));
+                $col = $this->sedeEfectiva($cierre);
                 $etiquetaCol = $etiquetas[$col] ?? $col;
             } else {
-                $col = trim((string) ($cierre->codigo_caja ?: $cierre->descripcion_caja ?: 'SIN CAJA'));
-                $etiquetaCol = trim((string) ($cierre->descripcion_caja ?: $cierre->codigo_caja ?: 'Sin caja'));
+                if ($this->esCajaUnificadaEnDoral($cierre)) {
+                    $col = 'CAJA COBRANZA';
+                    $etiquetaCol = 'Caja Cobranza';
+                } else {
+                    $col = trim((string) ($cierre->codigo_caja ?: $cierre->descripcion_caja ?: 'SIN CAJA'));
+                    $etiquetaCol = trim((string) ($cierre->descripcion_caja ?: $cierre->codigo_caja ?: 'Sin caja'));
+                }
             }
             if ($col === '') {
                 $col = 'SIN';
@@ -272,7 +277,7 @@ class CuadreCajaService
             ->with(['pagos', 'conteos', 'lotes'])
             ->whereBetween('fecha_cierre', [$desde->toDateString(), $hasta->toDateString().' 23:59:59']);
         if ($sede) {
-            $query->where('sede', $sede);
+            $this->aplicarFiltroSede($query, $sede);
         }
         $cierres = $query->orderBy('fecha_cierre')->orderBy('sede')->orderBy('codigo_caja')->orderBy('id')->get();
         if ($cierres->isEmpty()) {
@@ -566,7 +571,7 @@ class CuadreCajaService
             ->with(['pagos', 'conteos', 'lotes', 'conciliador'])
             ->whereBetween('fecha_cierre', [$desde->toDateString(), $hasta->toDateString().' 23:59:59']);
         if ($sede) {
-            $query->where('sede', strtoupper(trim($sede)));
+            $this->aplicarFiltroSede($query, strtoupper(trim($sede)));
         }
         $cajera = trim((string) $cajera);
         if ($cajera !== '') {
@@ -1915,7 +1920,7 @@ class CuadreCajaService
         return strtoupper(trim((string) $metodo)).'|'.strtoupper(trim((string) $cuenta));
     }
 
-    /** Cajas que no deben salir en el arqueo ni en el dashboard (Cobranza, RRHH, etc.). */
+    /** Cajas que no deben salir en el arqueo ni en el dashboard (RRHH, etc.). */
     public function esCajaOculta(CuadreCaja $cuadre): bool
     {
         $nombre = mb_strtoupper(trim((string) ($cuadre->descripcion_caja ?: $cuadre->codigo_caja ?: '')), 'UTF-8');
@@ -1930,6 +1935,68 @@ class CuadreCajaService
         }
 
         return false;
+    }
+
+    /** Cajas que se muestran unificadas bajo DORAL (p. ej. CAJA COBRANZA de todas las sedes). */
+    public function esCajaUnificadaEnDoral(CuadreCaja $cuadre): bool
+    {
+        $nombre = mb_strtoupper(trim((string) ($cuadre->descripcion_caja ?: $cuadre->codigo_caja ?: '')), 'UTF-8');
+        if ($nombre === '') {
+            return false;
+        }
+        foreach (config('cuadre_caja.cajas_unificadas_en_doral', []) as $patron) {
+            $patron = mb_strtoupper(trim((string) $patron), 'UTF-8');
+            if ($patron !== '' && ($nombre === $patron || str_contains($nombre, $patron))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Sede bajo la cual se agrupa el cierre en arqueo y dashboard (DORAL para cajas unificadas). */
+    public function sedeEfectiva(CuadreCaja $cuadre): string
+    {
+        if ($this->esCajaUnificadaEnDoral($cuadre)) {
+            return 'DORAL';
+        }
+
+        return strtoupper(trim((string) $cuadre->sede));
+    }
+
+    /**
+     * Filtra por sede respetando cajas unificadas en DORAL:
+     * - Si sede = DORAL: trae DORAL + todas las CAJA COBRANZA de cualquier sede.
+     * - Si sede != DORAL: trae esa sede excluyendo CAJA COBRANZA (que vive en DORAL).
+     */
+    private function aplicarFiltroSede($query, string $sede): void
+    {
+        $patrones = array_values(array_filter(array_map(
+            fn ($p) => mb_strtoupper(trim((string) $p), 'UTF-8'),
+            (array) config('cuadre_caja.cajas_unificadas_en_doral', [])
+        )));
+
+        if ($patrones === []) {
+            $query->where('sede', $sede);
+
+            return;
+        }
+
+        if ($sede === 'DORAL') {
+            $query->where(function ($q) use ($patrones) {
+                $q->where('sede', 'DORAL');
+                foreach ($patrones as $p) {
+                    $like = '%'.$p.'%';
+                    $q->orWhereRaw("UPPER(COALESCE(descripcion_caja, codigo_caja, '')) LIKE ?", [$like]);
+                }
+            });
+        } else {
+            $query->where('sede', $sede);
+            foreach ($patrones as $p) {
+                $like = '%'.$p.'%';
+                $query->whereRaw("UPPER(COALESCE(descripcion_caja, codigo_caja, '')) NOT LIKE ?", [$like]);
+            }
+        }
     }
 
     /** Descuentos u otras formas de Suite que no son dinero a cuadrar. */
