@@ -33,11 +33,11 @@ class ConfigManager:
             "sync_precios": True,
             "sync_cobranzas": True,
             "sync_compras": True,
-            "sync_stock_periodico": False,
+            "sync_stock_periodico": True,
             "sync_precios_periodico": False,
             "sync_cobranzas_periodico": False,
             "sync_compras_periodico": False,
-            "interval_stock_horas": 3,
+            "interval_stock_horas": 1,
             "interval_precios_horas": 3,
             "interval_cobranzas_horas": 3,
             "interval_compras_horas": 3,
@@ -88,14 +88,25 @@ class ConfigManager:
         if loaded.get("sync_token") in (None, "") and DEFAULT_SYNC_TOKEN:
             loaded["sync_token"] = DEFAULT_SYNC_TOKEN
 
-        # JRZ: stock siempre activo (también productos con existencia 0).
-        if str(loaded.get("sede") or "").strip().upper() == "JRZ":
-            if not loaded.get("sync_stock"):
-                loaded["sync_stock"] = True
-            if "sync_stock_periodico" not in loaded or loaded.get("sync_stock_periodico") is False:
-                # Perfiles viejos dejaban el stock periódico apagado en JRZ.
-                loaded["sync_stock_periodico"] = True
-            loaded.setdefault("interval_stock_horas", 3)
+        # Todas las sedes: existencias absolutas + periódico (configs viejos
+        # dejaban TecnoHouse/Sambil/etc. sin sync_stock y la web quedaba en 0).
+        if not loaded.get("sync_stock"):
+            loaded["sync_stock"] = True
+        if "sync_stock_periodico" not in loaded or loaded.get("sync_stock_periodico") is False:
+            loaded["sync_stock_periodico"] = True
+        try:
+            horas_stock = int(loaded.get("interval_stock_horas") or 0)
+        except (TypeError, ValueError):
+            horas_stock = 0
+        if horas_stock < 1 or horas_stock > 24:
+            loaded["interval_stock_horas"] = 1
+        # Ventas: mínimo 1 minuto si el config traía el default antiguo de 30 min.
+        try:
+            intervalo = int(loaded.get("interval_seconds") or 0)
+        except (TypeError, ValueError):
+            intervalo = 0
+        if intervalo <= 0 or intervalo == 1800:
+            loaded["interval_seconds"] = DEFAULT_INTERVAL_SECONDS
 
         web = loaded.setdefault("web_db", {})
         host = str(web.get("host") or "").strip().lower()

@@ -11,13 +11,16 @@ _QUERY = (
     "ORDER BY h.fecha_emision ASC"
 )
 
-# servidor, base, intervalo en segundos, precios, compras
+# servidor, base, intervalo ventas (segundos), precios, compras
+# Ventas: 60 s en todas. Stock absoluto: ON + periódico cada 1 h en todas
+# (antes solo Doral/Nunes/JRZ subían existencias; TecnoHouse y el resto
+# quedaban en 0 en la web mientras Integra sí tenía stock).
 _SEDES = {
     "CENTRO": ("PD-CENTRO", "suitedb_centro", 60, False, False),
     "DORAL": ("DORAL-DATA", "suitedb_doral", 60, True, False),
     "JRZ": (".", "suitedb_jrz", 60, False, True),
     "MOVISTAR": (".", "suitedb", 60, False, False),
-    "NUNES": (".", "suitedb_nunes", 1800, False, False),
+    "NUNES": (".", "suitedb_nunes", 60, False, False),
     "SAMBIL": ("PD-SAMBIL", "suitedb_sambil", 60, False, False),
     "TECNOHOUSE": (".", "suitedb_techno", 60, False, False),
     "VIRTUDES": ("PD-VIR-DATA", "suitedb_virtudes", 60, False, False),
@@ -33,17 +36,16 @@ def cargar_perfil(sede: str):
     if not fila:
         return None
     servidor, base, intervalo, precios, compras = fila
-    # Doral: catálogo (categoria/subcategoria).
-    # JRZ y Nunes también suben stock (JRZ incluye productos con existencia 0).
+    # Doral: catálogo (categoria/subcategoria). Stock: todas las sedes.
     es_doral = es_sede_maestra_catalogo(nombre)
-    sync_stock = es_doral or nombre in ("NUNES", "JRZ")
     return {
         "sede": nombre,
         "interval_seconds": intervalo,
         "interval_detalle": 3600,
         "sync_cobranzas": True,
-        "sync_stock": sync_stock,
-        "sync_stock_periodico": nombre == "JRZ",
+        "sync_stock": True,
+        "sync_stock_periodico": True,
+        "interval_stock_horas": 1,
         # Categoría/subcategoría: Doral ON por defecto; el resto lo activa en la UI si quiere.
         "sync_categorias": es_doral,
         "almacen": codigo_almacen(nombre),

@@ -18,7 +18,8 @@ PERIODICOS = (
      "services.cuadres_caja_service", "CuadresCajaService"),
 )
 
-HORAS_POR_DEFECTO = 3
+# Stock / precios / cobranzas / etc. cuando el módulo periódico está activo.
+HORAS_POR_DEFECTO = 1
 
 
 def horas_de(config, horas_key):

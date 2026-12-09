@@ -128,17 +128,31 @@ class SnapshotService:
                     pid = prod_map[codigo]
                 elif nombre_local and nombre_local.lower() in name_map:
                     pid, current_codigo = name_map[nombre_local.lower()]
-                    parts = [p.strip() for p in current_codigo.split(' / ')]
+                    from services.codigos_alternos_service import LARGO_MAX_CODIGO, SEPARADOR
+                    parts = [p.strip() for p in current_codigo.split(SEPARADOR)]
                     if codigo not in parts and codigo not in current_codigo:
-                        new_codigo = f"{current_codigo} / {codigo}" if current_codigo else codigo
-                        logger.info(f"[Snapshot Auto-Heal] Producto '{nombre_local}' encontrado por nombre. Agregando código '{codigo}' a la web.")
-                        try:
-                            wc.execute("UPDATE inventario_v2.productos SET codigo = %s, updated_at = NOW() WHERE id = %s;", (new_codigo, pid))
-                            name_map[nombre_local.lower()] = (pid, new_codigo)
-                            web_conn.commit()
-                        except Exception as e:
-                            logger.error(f"[Snapshot Auto-Heal] Error actualizando código: {e}")
-                            web_conn.rollback()
+                        new_codigo = f"{current_codigo}{SEPARADOR}{codigo}" if current_codigo else codigo
+                        if len(new_codigo) > LARGO_MAX_CODIGO:
+                            # La columna codigo es varchar(255): no se agrega, pero el stock sí se vincula.
+                            logger.warning(
+                                f"[Snapshot Auto-Heal] Producto '{nombre_local}' encontrado por nombre; "
+                                f"código '{codigo}' no cabe (máx {LARGO_MAX_CODIGO}). Stock se vincula igual."
+                            )
+                        else:
+                            logger.info(
+                                f"[Snapshot Auto-Heal] Producto '{nombre_local}' encontrado por nombre. "
+                                f"Agregando código '{codigo}' a la web."
+                            )
+                            try:
+                                wc.execute(
+                                    "UPDATE inventario_v2.productos SET codigo = %s, updated_at = NOW() WHERE id = %s;",
+                                    (new_codigo, pid),
+                                )
+                                name_map[nombre_local.lower()] = (pid, new_codigo)
+                                web_conn.commit()
+                            except Exception as e:
+                                logger.error(f"[Snapshot Auto-Heal] Error actualizando código: {e}")
+                                web_conn.rollback()
                     prod_map[codigo] = pid
                 else:
                     # JRZ: traer catálogo completo, también con stock 0.

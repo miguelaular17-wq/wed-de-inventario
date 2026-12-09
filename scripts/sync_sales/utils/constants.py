@@ -10,7 +10,7 @@ CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 STATE_PATH = os.path.join(BASE_DIR, "state.json")
 SEDES_DIR = os.path.join(BASE_DIR, "sedes")
 
-APP_VERSION = "2.6.3"
+APP_VERSION = "2.6.5"
 APP_NAME = "JRZ-TECH Sync"
 
 DEFAULT_UPDATE_URL = "https://wed-de-inventario.onrender.com"
@@ -28,7 +28,8 @@ TIPO_MOVIMIENTO_VENTA = 'VENTA'
 TIPO_MOVIMIENTO_APERTURA = 'APERTURA'
 
 DEFAULT_SEDE = "JRZ"
-DEFAULT_INTERVAL_SECONDS = 1800
+# Ventas FAC → web: cada minuto por defecto (antes 30 min).
+DEFAULT_INTERVAL_SECONDS = 60
 DEFAULT_START_TIME = "08:00:00"
 DEFAULT_SQL_SERVER = "localhost\\SQLEXPRESS"
 DEFAULT_SQL_DATABASE = "suitedb_centro"

@@ -937,25 +937,32 @@ class SyncApp:
                 elif nombre_local and nombre_local.lower() in name_map:
                     pid, current_codigo = name_map[nombre_local.lower()]
                     
-                    # Split for robust checking, but also check if the full code is already there
-                    parts = [p.strip() for p in current_codigo.split(' / ')]
+                    from services.codigos_alternos_service import LARGO_MAX_CODIGO, SEPARADOR
+                    parts = [p.strip() for p in current_codigo.split(SEPARADOR)]
                     if codigo not in parts and codigo not in current_codigo:
-                        new_codigo = f"{current_codigo} / {codigo}" if current_codigo else codigo
-                        self.log(f"[Snapshot Auto-Heal] Producto '{nombre_local}' encontrado por nombre. Agregando código '{codigo}' a la web.")
-                        # Auto-heal en Supabase (ignora si hay conflicto)
-                        try:
-                            wc.execute(
-                                "UPDATE inventario_v2.productos SET codigo = %s, updated_at = NOW() WHERE id = %s;",
-                                (new_codigo, pid)
+                        new_codigo = f"{current_codigo}{SEPARADOR}{codigo}" if current_codigo else codigo
+                        if len(new_codigo) > LARGO_MAX_CODIGO:
+                            self.log(
+                                f"[Snapshot Auto-Heal] Producto '{nombre_local}' encontrado por nombre; "
+                                f"código '{codigo}' no cabe (máx {LARGO_MAX_CODIGO}). Stock se vincula igual."
                             )
-                            name_map[nombre_local.lower()] = (pid, new_codigo)
-                            web_conn.commit() # Fix for PgBouncer
-                        except Exception as e:
-                            self.log(f"[Snapshot Auto-Heal] Error actualizando código: {e}")
-                            web_conn.rollback() # Rollback the failed update but keep the transaction going
-                            pass
-                    
-                    prod_map[codigo] = pid # Update local map
+                        else:
+                            self.log(
+                                f"[Snapshot Auto-Heal] Producto '{nombre_local}' encontrado por nombre. "
+                                f"Agregando código '{codigo}' a la web."
+                            )
+                            try:
+                                wc.execute(
+                                    "UPDATE inventario_v2.productos SET codigo = %s, updated_at = NOW() WHERE id = %s;",
+                                    (new_codigo, pid),
+                                )
+                                name_map[nombre_local.lower()] = (pid, new_codigo)
+                                web_conn.commit()
+                            except Exception as e:
+                                self.log(f"[Snapshot Auto-Heal] Error actualizando código: {e}")
+                                web_conn.rollback()
+
+                    prod_map[codigo] = pid
                 else:
                     # JRZ: registrar también productos con stock 0 (catálogo completo).
                     # Otras sedes: solo si hay stock o ventas recientes.
@@ -1454,20 +1461,29 @@ class SyncApp:
                         )
                         prod_row = web_cursor.fetchone()
                         if prod_row:
+                            from services.codigos_alternos_service import LARGO_MAX_CODIGO, SEPARADOR
                             current_codigo = str(prod_row[2]) if prod_row[2] else ""
-                            parts = [p.strip() for p in current_codigo.split(' / ')]
+                            parts = [p.strip() for p in current_codigo.split(SEPARADOR)]
                             if codigo_clean not in parts:
-                                new_codigo = f"{current_codigo} / {codigo_clean}" if current_codigo else codigo_clean
-                                self.log(f"  [Sync Auto-Heal] Producto '{nombre_clean}' encontrado por nombre. Agregando código '{codigo_clean}' a la web.")
-                                try:
-                                    web_cursor.execute(
-                                        "UPDATE inventario_v2.productos SET codigo = %s, updated_at = NOW() WHERE id = %s;",
-                                        (new_codigo, prod_row[0])
+                                new_codigo = f"{current_codigo}{SEPARADOR}{codigo_clean}" if current_codigo else codigo_clean
+                                if len(new_codigo) > LARGO_MAX_CODIGO:
+                                    self.log(
+                                        f"  [Sync Auto-Heal] Producto '{nombre_clean}': código '{codigo_clean}' "
+                                        f"no cabe (máx {LARGO_MAX_CODIGO}). Se usa el producto igual."
                                     )
-                                except Exception as e:
-                                    self.log(f"  [Sync Auto-Heal] Error actualizando código: {e}")
-                                    web_conn.rollback()
-                                    pass
+                                else:
+                                    self.log(
+                                        f"  [Sync Auto-Heal] Producto '{nombre_clean}' encontrado por nombre. "
+                                        f"Agregando código '{codigo_clean}' a la web."
+                                    )
+                                    try:
+                                        web_cursor.execute(
+                                            "UPDATE inventario_v2.productos SET codigo = %s, updated_at = NOW() WHERE id = %s;",
+                                            (new_codigo, prod_row[0]),
+                                        )
+                                    except Exception as e:
+                                        self.log(f"  [Sync Auto-Heal] Error actualizando código: {e}")
+                                        web_conn.rollback()
 
 
                 # Paso 5: Si aún no existe, crear el producto automáticamente para no perder el movimiento.
@@ -1806,9 +1822,16 @@ class SyncApp:
                 parent_codigo = str(parent_row[1]).strip() if parent_row[1] else ""
                 
                 # Paso 4: Combinar códigos y reparar
-                parts = [p.strip() for p in parent_codigo.split(' / ')]
+                from services.codigos_alternos_service import LARGO_MAX_CODIGO, SEPARADOR
+                parts = [p.strip() for p in parent_codigo.split(SEPARADOR)]
                 if codigo_corto not in parts:
-                    new_codigo = f"{parent_codigo} / {codigo_corto}" if parent_codigo else codigo_corto
+                    new_codigo = f"{parent_codigo}{SEPARADOR}{codigo_corto}" if parent_codigo else codigo_corto
+                    if len(new_codigo) > LARGO_MAX_CODIGO:
+                        self.log(
+                            f"  -> No cabe el código '{codigo_corto}' en el producto principal "
+                            f"(máx {LARGO_MAX_CODIGO}). Se omite la combinación."
+                        )
+                        continue
                     self.log(f"  -> Combinando códigos en producto principal: {new_codigo}")
                     web_cursor.execute(
                         "UPDATE inventario_v2.productos SET codigo = %s, updated_at = NOW() WHERE id = %s",

@@ -10,7 +10,7 @@ return [
     // Destinos de gasto en Finanzas que no son tiendas (se suman a sedes_locales en los selectores).
     'sedes_finanzas_extra' => ['DEPÓSITO', 'ADMON', 'BELLA VISTA', 'JENUS', 'STORE GROUP'],
 
-    'sedes_stock' => ['JRZ', 'DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'NUNES', 'TECNOHOUSE'],
+    'sedes_stock' => ['JRZ', 'DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'NUNES', 'MOVISTAR', 'TECNOHOUSE'],
 
     'sedes_gerencial' => ['DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'NUNES', 'JRZ', 'MOVISTAR', 'TECNOHOUSE'],
 
@@ -47,6 +47,7 @@ return [
         'CENTRO' => 'Centro',
         'SAMBIL' => 'Sambil',
         'NUNES' => 'Nunes',
+        'MOVISTAR' => 'Movistar',
         'TECNOHOUSE' => 'Tecno House',
     ],
 
