@@ -57,6 +57,8 @@ class TesoreriaCajaController extends Controller
             ->orderByDesc('id');
 
         // Cobranza pendiente de validar solo sale en el bloque de pendientes (no en el historial ni en totales).
+        $fechaCorte = $cajas->pluck('fecha_corte')->filter()->min()?->toDateString() ?: '2026-12-09';
+
         if (Schema::hasColumn('tesoreria_caja_movimientos', 'validado_at')) {
             $base->where(function ($w) {
                 $w->whereNull('origen')
@@ -76,6 +78,7 @@ class TesoreriaCajaController extends Controller
                 ->with(['caja', 'usuario:id,name'])
                 ->where('origen', TesoreriaCajaMovimiento::ORIGEN_COBRANZA)
                 ->whereNull('validado_at')
+                ->whereDate('fecha', '>=', $fechaCorte)
                 ->orderByDesc('fecha')
                 ->orderByDesc('id')
                 ->get();
