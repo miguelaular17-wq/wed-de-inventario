@@ -678,6 +678,10 @@ class CobranzaController extends Controller
             ]);
         }
 
+        if (\Illuminate\Support\Facades\Schema::connection('pgsql')->hasTable('cobranza_ventas_mayor')) {
+            \Illuminate\Support\Facades\DB::connection('pgsql')->table('cobranza_ventas_mayor')->where('id_documento', $clave)->delete();
+        }
+
         $db->insert([
             'id_documento' => $clave,
             'user_id' => auth()->id(),
@@ -689,6 +693,52 @@ class CobranzaController extends Controller
             'success' => true,
             'apartado' => true,
             'message' => 'Deuda marcada como apartado.',
+        ]);
+    }
+
+    /** Marca / desmarca una deuda como VENTAS AL MAYOR (aparece en el indicador de arriba). */
+    public function marcarVentasMayor(Request $request)
+    {
+        $request->validate([
+            'id_documento' => 'required|string',
+        ]);
+
+        $clave = $this->claveDocumento($request->id_documento);
+        if ($clave === '') {
+            return response()->json(['success' => false, 'message' => 'Documento inválido.'], 422);
+        }
+
+        if (! \Illuminate\Support\Facades\Schema::connection('pgsql')->hasTable('cobranza_ventas_mayor')) {
+            return response()->json(['success' => false, 'message' => 'Falta la tabla cobranza_ventas_mayor (correr migraciones).'], 500);
+        }
+
+        $db = \Illuminate\Support\Facades\DB::connection('pgsql')->table('cobranza_ventas_mayor');
+        $existe = $db->where('id_documento', $clave)->exists();
+        if ($existe) {
+            $db->where('id_documento', $clave)->delete();
+
+            return response()->json([
+                'success' => true,
+                'ventas_mayor' => false,
+                'message' => 'La deuda ya no está marcada como ventas al mayor.',
+            ]);
+        }
+
+        if (\Illuminate\Support\Facades\Schema::connection('pgsql')->hasTable('cobranza_apartados')) {
+            \Illuminate\Support\Facades\DB::connection('pgsql')->table('cobranza_apartados')->where('id_documento', $clave)->delete();
+        }
+
+        $db->insert([
+            'id_documento' => $clave,
+            'user_id' => auth()->id(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'ventas_mayor' => true,
+            'message' => 'Deuda marcada como ventas al mayor.',
         ]);
     }
 
@@ -1969,6 +2019,7 @@ class CobranzaController extends Controller
         if ($estatus = trim((string) $request->input('filtro_estatus', ''))) {
             $estatus = strtoupper($estatus);
             $tieneApartados = \Illuminate\Support\Facades\Schema::connection('pgsql')->hasTable('cobranza_apartados');
+            $tieneVentasMayor = \Illuminate\Support\Facades\Schema::connection('pgsql')->hasTable('cobranza_ventas_mayor');
             if ($estatus === 'APARTADO') {
                 if ($tieneApartados) {
                     $query->whereExists(function ($q) {
@@ -1983,6 +2034,20 @@ class CobranzaController extends Controller
                 } else {
                     $query->where('historial_cobranzas.estatus', 'APARTADO');
                 }
+            } elseif ($estatus === 'VENTAS AL MAYOR') {
+                if ($tieneVentasMayor) {
+                    $query->whereExists(function ($q) {
+                        $q->select(\Illuminate\Support\Facades\DB::raw(1))
+                            ->from('cobranza_ventas_mayor as vm')
+                            ->where(function ($w) {
+                                $w->whereColumn('vm.id_documento', 'historial_cobranzas.numero_documento')
+                                    ->orWhereColumn('vm.id_documento', 'historial_cobranzas.id_documento')
+                                    ->orWhereColumn('vm.id_documento', 'historial_cobranzas.factura_padre');
+                            });
+                    });
+                } else {
+                    $query->where('historial_cobranzas.estatus', 'VENTAS AL MAYOR');
+                }
             } else {
                 $query->where('historial_cobranzas.estatus', $estatus);
                 if ($tieneApartados) {
@@ -1993,6 +2058,17 @@ class CobranzaController extends Controller
                                 $w->whereColumn('a.id_documento', 'historial_cobranzas.numero_documento')
                                     ->orWhereColumn('a.id_documento', 'historial_cobranzas.id_documento')
                                     ->orWhereColumn('a.id_documento', 'historial_cobranzas.factura_padre');
+                            });
+                    });
+                }
+                if ($tieneVentasMayor) {
+                    $query->whereNotExists(function ($q) {
+                        $q->select(\Illuminate\Support\Facades\DB::raw(1))
+                            ->from('cobranza_ventas_mayor as vm')
+                            ->where(function ($w) {
+                                $w->whereColumn('vm.id_documento', 'historial_cobranzas.numero_documento')
+                                    ->orWhereColumn('vm.id_documento', 'historial_cobranzas.id_documento')
+                                    ->orWhereColumn('vm.id_documento', 'historial_cobranzas.factura_padre');
                             });
                     });
                 }
@@ -2116,27 +2192,36 @@ class CobranzaController extends Controller
     }
 
     /**
-     * Aplica marcas manuales de apartado sobre la colección (estatus + es_apartado).
+     * Aplica marcas manuales de apartado y ventas al mayor sobre la colección.
      * Usa numero_documento, id_documento o factura_padre como clave.
      */
     private function aplicarApartados($filas): void
     {
         $lista = collect($filas);
-        if ($lista->isEmpty()
-            || ! \Illuminate\Support\Facades\Schema::connection('pgsql')->hasTable('cobranza_apartados')) {
-            foreach ($lista as $fila) {
-                $fila->es_apartado = (bool) ($fila->es_apartado ?? false);
-            }
-
+        if ($lista->isEmpty()) {
             return;
         }
 
-        $claves = \Illuminate\Support\Facades\DB::connection('pgsql')
-            ->table('cobranza_apartados')
-            ->pluck('id_documento')
-            ->map(fn ($v) => $this->claveDocumento((string) $v))
-            ->filter()
-            ->flip();
+        $tieneApartados = \Illuminate\Support\Facades\Schema::connection('pgsql')->hasTable('cobranza_apartados');
+        $tieneVentasMayor = \Illuminate\Support\Facades\Schema::connection('pgsql')->hasTable('cobranza_ventas_mayor');
+
+        $clavesApartado = $tieneApartados
+            ? \Illuminate\Support\Facades\DB::connection('pgsql')
+                ->table('cobranza_apartados')
+                ->pluck('id_documento')
+                ->map(fn ($v) => $this->claveDocumento((string) $v))
+                ->filter()
+                ->flip()
+            : collect();
+
+        $clavesMayor = $tieneVentasMayor
+            ? \Illuminate\Support\Facades\DB::connection('pgsql')
+                ->table('cobranza_ventas_mayor')
+                ->pluck('id_documento')
+                ->map(fn ($v) => $this->claveDocumento((string) $v))
+                ->filter()
+                ->flip()
+            : collect();
 
         foreach ($lista as $fila) {
             $candidatos = [
@@ -2144,16 +2229,25 @@ class CobranzaController extends Controller
                 $this->claveDocumento((string) ($fila->id_documento ?? '')),
                 $this->claveDocumento((string) ($fila->factura_padre ?? '')),
             ];
-            $marcado = false;
+            $marcadoApartado = false;
+            $marcadoMayor = false;
             foreach ($candidatos as $clave) {
-                if ($clave !== '' && $claves->has($clave)) {
-                    $marcado = true;
-                    break;
+                if ($clave === '') {
+                    continue;
+                }
+                if ($clavesApartado->has($clave)) {
+                    $marcadoApartado = true;
+                }
+                if ($clavesMayor->has($clave)) {
+                    $marcadoMayor = true;
                 }
             }
-            $fila->es_apartado = $marcado;
-            if ($marcado) {
+            $fila->es_apartado = $marcadoApartado;
+            $fila->es_ventas_mayor = ! $marcadoApartado && $marcadoMayor;
+            if ($marcadoApartado) {
                 $fila->estatus = 'APARTADO';
+            } elseif ($marcadoMayor) {
+                $fila->estatus = 'VENTAS AL MAYOR';
             }
         }
     }

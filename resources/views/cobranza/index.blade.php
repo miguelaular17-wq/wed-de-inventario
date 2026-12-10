@@ -79,6 +79,7 @@
         .row-moroso td { background-color: #fefce8 !important; color: #a16207 !important; font-weight: 600; cursor: pointer; }
         .row-reciente td { background-color: #f0fdf4 !important; color: #15803d !important; font-weight: 600; cursor: pointer; }
         .row-apartado td { background-color: #ffffff !important; color: #64748b !important; font-weight: 500; }
+        .row-ventas-al-mayor td { background-color: #eff6ff !important; color: #1d4ed8 !important; font-weight: 600; cursor: pointer; }
         .row-total td { background-color: #f1f5f9 !important; font-weight: 700; color: #0f172a !important; }
 
         /* Sub-rows for breakdown */
@@ -87,11 +88,13 @@
         .row-breakdown-moroso td { background-color: #fffbeb !important; color: #b45309 !important; }
         .row-breakdown-reciente td { background-color: #f0fdf4 !important; color: #166534 !important; }
         .row-breakdown-apartado td { background-color: #fafafa !important; color: #6b7280 !important; }
+        .row-breakdown-ventas-al-mayor td { background-color: #f5f9ff !important; color: #1e40af !important; }
 
         /* Left border accent */
         .row-critico td:first-child { box-shadow: inset 4px 0 0 0 #ef4444; }
         .row-moroso td:first-child { box-shadow: inset 4px 0 0 0 #eab308; }
         .row-reciente td:first-child { box-shadow: inset 4px 0 0 0 #22c55e; }
+        .row-ventas-al-mayor td:first-child { box-shadow: inset 4px 0 0 0 #3b82f6; }
         
         .client-table {
             width: 100%;
@@ -186,6 +189,7 @@
                                 'MOROSO' => ['clientes' => 0, 'saldo' => 0, 'regulares' => 0, 'personales' => 0, 'saldo_regulares' => 0, 'saldo_personales' => 0],
                                 'RECIENTE' => ['clientes' => 0, 'saldo' => 0, 'regulares' => 0, 'personales' => 0, 'saldo_regulares' => 0, 'saldo_personales' => 0],
                                 'APARTADO' => ['clientes' => 0, 'saldo' => 0, 'regulares' => 0, 'personales' => 0, 'saldo_regulares' => 0, 'saldo_personales' => 0],
+                                'VENTAS AL MAYOR' => ['clientes' => 0, 'saldo' => 0, 'regulares' => 0, 'personales' => 0, 'saldo_regulares' => 0, 'saldo_personales' => 0],
                             ];
                             foreach($porEstatus as $e) {
                                 if (isset($mapEstatus[$e->estatus])) {
@@ -202,8 +206,9 @@
                         @foreach($mapEstatus as $estatus => $datos)
                             @php
                                 $porcentaje = $gran_total_saldo > 0 ? round(($datos['saldo'] / $gran_total_saldo) * 100) : 0;
-                                $class = 'row-' . strtolower($estatus);
-                                $hasBreakdown = in_array($estatus, ['CRITICO','MOROSO','RECIENTE','APARTADO']);
+                                $slugEstatus = str_replace(' ', '-', strtolower($estatus));
+                                $class = 'row-' . $slugEstatus;
+                                $hasBreakdown = in_array($estatus, ['CRITICO','MOROSO','RECIENTE','APARTADO','VENTAS AL MAYOR']);
                             @endphp
                             <tr class="{{ $class }} estatus-toggle-row" data-estatus="{{ $estatus }}"
                                 onclick="toggleBreakdown('{{ $estatus }}')"
@@ -224,7 +229,7 @@
                                 $porcentajePersonales = $gran_total_saldo > 0 ? round(($datos['saldo_personales'] / $gran_total_saldo) * 100) : 0;
                             @endphp
                             {{-- Breakdown sub-rows (hidden by default) --}}
-                            <tr id="breakdown-{{ $estatus }}-regulares" class="row-breakdown row-breakdown-{{ strtolower($estatus) }}" style="display:none;">
+                            <tr id="breakdown-{{ $estatus }}-regulares" class="row-breakdown row-breakdown-{{ $slugEstatus }}" style="display:none;">
                                 <td style="text-align: left; padding-left: 32px;">↳ 👔 Regulares</td>
                                 <td style="text-align: center;">{{ $datos['regulares'] }}</td>
                                 <td style="text-align: right;">{{ number_format($datos['saldo_regulares'], 2, ',', '.') }}</td>
@@ -365,6 +370,7 @@
                     <option value="MOROSO" {{ ($filtro_estatus ?? '') === 'MOROSO' ? 'selected' : '' }}>🟡 Moroso</option>
                     <option value="RECIENTE" {{ ($filtro_estatus ?? '') === 'RECIENTE' ? 'selected' : '' }}>🟢 Reciente</option>
                     <option value="APARTADO" {{ ($filtro_estatus ?? '') === 'APARTADO' ? 'selected' : '' }}>⚪ Apartado</option>
+                    <option value="VENTAS AL MAYOR" {{ ($filtro_estatus ?? '') === 'VENTAS AL MAYOR' ? 'selected' : '' }}>🔵 Ventas al Mayor</option>
                 </select>
             </div>
 
@@ -459,6 +465,8 @@
                                     <span style="background: #ffff00; color: black; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: bold;">MOROSO</span>
                                 @elseif($c->estatus === 'RECIENTE')
                                     <span style="background: #92d050; color: black; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: bold;">RECIENTE</span>
+                                @elseif($c->estatus === 'VENTAS AL MAYOR')
+                                    <span style="background: #dbeafe; color: #1d4ed8; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: bold;">VENTAS AL MAYOR</span>
                                 @else
                                     <span style="background: #f3f4f6; color: black; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: bold;">APARTADO</span>
                                 @endif
@@ -474,6 +482,9 @@
                                 </button>
                                 <button type="button" class="btn secondary" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; margin-left: 4px; cursor: pointer; {{ !empty($c->es_apartado) ? 'border: 1px solid #64748b; background-color: #e2e8f0; color: #334155;' : 'border: 1px solid #cbd5e1; background-color: #f8fafc; color: #475569;' }}" onclick='marcarApartado(@json($claveNota), this)' title="{{ !empty($c->es_apartado) ? 'Quitar de apartado' : 'Marcar como apartado (sale en el indicador de arriba)' }}">
                                     {{ !empty($c->es_apartado) ? '✓ Apartado' : 'Apartado' }}
+                                </button>
+                                <button type="button" class="btn secondary" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; margin-left: 4px; cursor: pointer; {{ !empty($c->es_ventas_mayor) ? 'border: 1px solid #2563eb; background-color: #dbeafe; color: #1d4ed8;' : 'border: 1px solid #93c5fd; background-color: #eff6ff; color: #1d4ed8;' }}" onclick='marcarVentasMayor(@json($claveNota), this)' title="{{ !empty($c->es_ventas_mayor) ? 'Quitar de Ventas al Mayor' : 'Marcar como Ventas al Mayor (sale en el indicador de arriba)' }}">
+                                    {{ !empty($c->es_ventas_mayor) ? '✓ Mayor' : 'Mayor' }}
                                 </button>
                                 <button type="button" class="btn secondary" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; border: 1px solid #93c5fd; background-color: #eff6ff; cursor: pointer; color: #1e40af; margin-left: 4px;" onclick="abrirModalLlamadas(@json($c->codigo), @json($c->cliente), @json($c->telefono_celular ?? ''))">
                                     📞 Llamadas
@@ -1207,6 +1218,42 @@
                 window.location.reload();
             } else {
                 alert(res.message || 'Error al marcar como apartado');
+                btn.disabled = false;
+                btn.innerText = originalText;
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error de conexión');
+            btn.disabled = false;
+            btn.innerText = originalText;
+        }
+    }
+
+    async function marcarVentasMayor(idDocumento, btn) {
+        const ya = (btn.innerText || '').includes('✓');
+        if (!confirm(ya
+            ? '¿Quitar esta deuda de VENTAS AL MAYOR? Volverá a contarse en Crítico / Moroso / Reciente.'
+            : '¿Marcar esta deuda como VENTAS AL MAYOR? Aparecerá en el indicador VENTAS AL MAYOR de arriba.')) {
+            return;
+        }
+        const originalText = btn.innerText;
+        btn.disabled = true;
+        btn.innerText = '...';
+        try {
+            const response = await fetch("{{ route('cobranza.marcar_ventas_mayor') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: JSON.stringify({ id_documento: idDocumento })
+            });
+            const res = await response.json();
+            if (res.success) {
+                window.location.reload();
+            } else {
+                alert(res.message || 'Error al marcar como ventas al mayor');
                 btn.disabled = false;
                 btn.innerText = originalText;
             }

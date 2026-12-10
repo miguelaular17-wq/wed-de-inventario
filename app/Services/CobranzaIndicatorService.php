@@ -12,7 +12,7 @@ class CobranzaIndicatorService
             ->map(fn ($codigo) => $this->normalizar($codigo))
             ->filter()
             ->flip();
-        $estatusTotales = collect(['CRITICO', 'MOROSO', 'RECIENTE', 'APARTADO'])
+        $estatusTotales = collect(['CRITICO', 'MOROSO', 'RECIENTE', 'APARTADO', 'VENTAS AL MAYOR'])
             ->mapWithKeys(fn ($estatus) => [$estatus => [
                 'clientes' => 0,
                 'saldo' => 0.0,
@@ -51,9 +51,10 @@ class CobranzaIndicatorService
                 $esPersonal = $personales->has($codigo);
                 $tipo = $esPersonal ? 'personales' : 'regulares';
 
-                // Deudas marcadas como apartado van al bucket APARTADO; el resto, al peor estatus de aging.
+                // Deudas marcadas como apartado o ventas al mayor van a su bucket; el resto, al peor estatus de aging.
                 $apartados = $registrosCliente->filter(fn ($r) => $this->esApartado($r));
-                $resto = $registrosCliente->reject(fn ($r) => $this->esApartado($r));
+                $ventasMayor = $registrosCliente->filter(fn ($r) => ! $this->esApartado($r) && $this->esVentasMayor($r));
+                $resto = $registrosCliente->reject(fn ($r) => $this->esApartado($r) || $this->esVentasMayor($r));
 
                 if ($apartados->isNotEmpty()) {
                     $saldoApartado = round((float) $apartados->sum('saldo'), 2);
@@ -63,10 +64,18 @@ class CobranzaIndicatorService
                     $estatusTotales['APARTADO']['saldo_'.$tipo] += $saldoApartado;
                 }
 
+                if ($ventasMayor->isNotEmpty()) {
+                    $saldoMayor = round((float) $ventasMayor->sum('saldo'), 2);
+                    $estatusTotales['VENTAS AL MAYOR']['clientes']++;
+                    $estatusTotales['VENTAS AL MAYOR']['saldo'] += $saldoMayor;
+                    $estatusTotales['VENTAS AL MAYOR'][$tipo]++;
+                    $estatusTotales['VENTAS AL MAYOR']['saldo_'.$tipo] += $saldoMayor;
+                }
+
                 if ($resto->isNotEmpty()) {
                     $saldoResto = round((float) $resto->sum('saldo'), 2);
                     $estatus = $this->estatusMasCritico($resto);
-                    if ($estatus === 'APARTADO') {
+                    if (in_array($estatus, ['APARTADO', 'VENTAS AL MAYOR'], true)) {
                         $estatus = 'RECIENTE';
                     }
                     $estatusTotales[$estatus]['clientes']++;
@@ -123,6 +132,7 @@ class CobranzaIndicatorService
             'MOROSO' => ['clientes' => 0, 'saldo' => 0.0],
             'RECIENTE' => ['clientes' => 0, 'saldo' => 0.0],
             'APARTADO' => ['clientes' => 0, 'saldo' => 0.0],
+            'VENTAS AL MAYOR' => ['clientes' => 0, 'saldo' => 0.0],
         ];
 
         $docs = $registros->filter(
@@ -195,7 +205,7 @@ class CobranzaIndicatorService
 
     public function estatusMasCritico(Collection $registros): string
     {
-        $prioridad = ['APARTADO' => 1, 'RECIENTE' => 2, 'MOROSO' => 3, 'CRITICO' => 4];
+        $prioridad = ['APARTADO' => 1, 'VENTAS AL MAYOR' => 1, 'RECIENTE' => 2, 'MOROSO' => 3, 'CRITICO' => 4];
 
         return $registros
             ->map(fn ($registro) => strtoupper(trim((string) ($registro->estatus ?? 'RECIENTE'))))
@@ -211,6 +221,15 @@ class CobranzaIndicatorService
         }
 
         return strtoupper(trim((string) ($registro->estatus ?? ''))) === 'APARTADO';
+    }
+
+    private function esVentasMayor(object $registro): bool
+    {
+        if (! empty($registro->es_ventas_mayor)) {
+            return true;
+        }
+
+        return strtoupper(trim((string) ($registro->estatus ?? ''))) === 'VENTAS AL MAYOR';
     }
 
     private function normalizar(mixed $valor): string
