@@ -71,8 +71,11 @@
     grid-column:1 / -1;
     padding-top:2px;
 }
-.rs-tabla th { white-space:nowrap; }
-.rs-tabla td { font-size:.82rem; }
+.rs-center { text-align:center; }
+.rs-panel-fit { display:inline-block; width:auto; max-width:100%; padding:0; text-align:left; vertical-align:top; }
+.rs-tabla { width:auto !important; }
+.rs-tabla th { white-space:nowrap; padding:8px 14px; }
+.rs-tabla td { font-size:.82rem; padding:8px 14px; }
 .rs-tabla td.r, .rs-tabla th.r { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .rs-tabla tr.negativo td { color:#b91c1c; }
 .rs-tabla tr.rs-grupo td { background:#1a4480; color:#fff; font-weight:800; font-size:.8rem; letter-spacing:.02em; padding:8px 10px; }
@@ -156,38 +159,41 @@
         <p style="margin:0 0 12px;font-size:1.15rem;font-weight:700;color:#1e3a5f;text-align:center;">{{ $resultado['nota'] }}</p>
     @endif
     @if(! empty($resultado['resumen']))
-        <div class="panel" style="padding:0;margin-bottom:16px;">
-            <div class="table-wrap">
-                <table class="data-table rs-tabla" style="font-size:.92rem;">
-                    <thead>
-                        <tr>
-                            @foreach($resultado['resumen']['columnas'] as [$columna, $alineacion])
-                                <th class="{{ $alineacion }}">{{ $columna }}</th>
-                            @endforeach
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach($resultado['resumen']['filas'] as $fila)
-                            <tr class="rs-resumen{{ ! empty($fila['negativo']) ? ' negativo' : '' }}">
-                                @foreach($fila['celdas'] as $i => $celda)
-                                    <td class="{{ $resultado['resumen']['columnas'][$i][1] ?? 'l' }}">{{ $celda }}</td>
+        <div class="rs-center" style="margin-bottom:16px;">
+            <div class="panel rs-panel-fit">
+                <div class="table-wrap">
+                    <table class="data-table rs-tabla" style="font-size:.92rem;">
+                        <thead>
+                            <tr>
+                                @foreach($resultado['resumen']['columnas'] as [$columna, $alineacion])
+                                    <th class="{{ $alineacion }}">{{ $columna }}</th>
                                 @endforeach
                             </tr>
-                        @endforeach
-                    </tbody>
-                    <tfoot>
-                        <tr class="rs-subtotal{{ ! empty($resultado['resumen']['negativo']) ? ' negativo' : '' }}" style="font-size:1.05rem;font-weight:700;">
-                            @foreach($resultado['resumen']['totales'] as $i => $total)
-                                <td class="{{ $resultado['resumen']['columnas'][$i][1] ?? 'l' }}">{{ $total }}</td>
+                        </thead>
+                        <tbody>
+                            @foreach($resultado['resumen']['filas'] as $fila)
+                                <tr class="rs-resumen{{ ! empty($fila['negativo']) ? ' negativo' : '' }}">
+                                    @foreach($fila['celdas'] as $i => $celda)
+                                        <td class="{{ $resultado['resumen']['columnas'][$i][1] ?? 'l' }}">{{ $celda }}</td>
+                                    @endforeach
+                                </tr>
                             @endforeach
-                        </tr>
-                    </tfoot>
-                </table>
+                        </tbody>
+                        <tfoot>
+                            <tr class="rs-subtotal{{ ! empty($resultado['resumen']['negativo']) ? ' negativo' : '' }}" style="font-size:1.05rem;font-weight:700;">
+                                @foreach($resultado['resumen']['totales'] as $i => $total)
+                                    <td class="{{ $resultado['resumen']['columnas'][$i][1] ?? 'l' }}">{{ $total }}</td>
+                                @endforeach
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
             </div>
         </div>
     @endif
-    <div class="panel" style="padding:0;">
-        <div class="table-wrap" style="max-height:70vh;overflow:auto;">
+    <div class="rs-center">
+        <div class="panel rs-panel-fit">
+            <div class="table-wrap" style="max-height:70vh;overflow:auto;">
             <table class="data-table rs-tabla">
                 <thead>
                     @php
@@ -249,6 +255,7 @@
                 Se muestran {{ number_format($limite) }} de {{ number_format($resultado['total_filas']) }} filas (los totales sí incluyen todas). El PDF las trae todas.
             </p>
         @endif
+        </div>
     </div>
 @endif
 
