@@ -212,10 +212,11 @@
 .td-legend .pos i { background: #15803d; }
 .td-legend .ok i { background: #94a3b8; }
 
-.td-wrap { overflow-x: auto; overflow-y: visible; }
-.td-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .8rem; min-width: 760px; }
+.td-wrap { overflow-x: hidden; overflow-y: visible; scrollbar-width: none; }
+.td-wrap::-webkit-scrollbar { display: none; }
+.td-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .72rem; min-width: 0; }
 .td-table th, .td-table td {
-    padding: 9px 11px;
+    padding: 8px 5px;
     border-bottom: 1px solid #eef2f7;
     white-space: nowrap;
     vertical-align: middle;
@@ -250,8 +251,8 @@
     z-index: 3;
     background: #fff;
     box-shadow: 1px 0 0 #e2e8f0;
-    min-width: 200px;
-    max-width: 260px;
+    min-width: 130px;
+    max-width: 170px;
 }
 .td-table thead th.sticky {
     z-index: 6;
@@ -266,7 +267,7 @@
 .td-table tbody tr:hover td.sticky { background: #f8fafc; }
 .td-table tbody tr:hover td.td-teso { background: #f0fdfa; }
 .td-table tbody tr:hover td.td-dif-cell { background: #fffbeb; }
-.td-forma { font-weight: 700; color: #1e293b; font-size: .78rem; display: block; }
+.td-forma { font-weight: 700; color: #1e293b; font-size: .72rem; display: block; }
 .td-cuenta { margin-top: 2px; font-size: .68rem; font-weight: 500; color: #64748b; line-height: 1.25; }
 .td-num { text-align: right; font-variant-numeric: tabular-nums; color: #334155; }
 .td-muted { color: #cbd5e1 !important; font-weight: 500; }
