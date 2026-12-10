@@ -323,9 +323,20 @@ class ConciliacionDivisasService
         if ($pct >= 70) {
             return 1;
         }
-        // Cada palabra recortada: "DAVIDCON LUGO LUGO" es "DAVID CONCEPCION LUGO LUGO".
+        // Nombre y apellidos invertidos (p. ej. Wells Fargo "Benitez Lozada Alejandro" vs Cloud "Alejandro Benitez Lozada").
         [$corto, $largo] = strlen($a) <= strlen($b) ? [$a, $b] : [$b, $a];
-
+        if (strlen($corto) >= 8 && str_contains($largo . $largo, $corto)) {
+            return 2;
+        }
+        if (strlen($corto) >= 10) {
+            $lenC = strlen($corto);
+            for ($k = 4; $k <= $lenC - 4; $k++) {
+                if (str_contains($largo, substr($corto, 0, $k)) && str_contains($largo, substr($corto, $k))) {
+                    return 1;
+                }
+            }
+        }
+        // Cada palabra recortada: "DAVIDCON LUGO LUGO" es "DAVID CONCEPCION LUGO LUGO".
         return strlen($corto) >= 8 && substr($corto, 0, 5) === substr($largo, 0, 5) && self::esSubsecuencia($corto, $largo) ? 1 : 0;
     }
 
