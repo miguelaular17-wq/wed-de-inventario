@@ -153,7 +153,7 @@
     <div class="panel" style="padding:16px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;">{{ $resultado['aviso'] }}</div>
 @elseif(! empty($resultado['filas']) || ! empty($resultado['columnas']))
     @if(! empty($resultado['nota']))
-        <p class="muted" style="margin:0 0 10px;font-size:.8rem;">{{ $resultado['nota'] }}</p>
+        <p style="margin:0 0 12px;font-size:1.15rem;font-weight:700;color:#1e3a5f;text-align:center;">{{ $resultado['nota'] }}</p>
     @endif
     <div class="panel" style="padding:0;">
         <div class="table-wrap" style="max-height:70vh;overflow:auto;">

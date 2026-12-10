@@ -90,7 +90,9 @@ class CuadreCajaService
         if ($sede) {
             $this->aplicarFiltroSede($query, $sede);
         }
-        $cierres = $query->orderBy('sede')->orderBy('codigo_caja')->orderBy('id')->get();
+        $cierres = $query->orderBy('sede')->orderBy('codigo_caja')->orderBy('id')->get()
+            ->reject(fn (CuadreCaja $c) => $this->esCajaUnificadaEnDoral($c))
+            ->values();
         if ($cierres->isEmpty()) {
             return $vacio;
         }
@@ -279,7 +281,9 @@ class CuadreCajaService
         if ($sede) {
             $this->aplicarFiltroSede($query, $sede);
         }
-        $cierres = $query->orderBy('fecha_cierre')->orderBy('sede')->orderBy('codigo_caja')->orderBy('id')->get();
+        $cierres = $query->orderBy('fecha_cierre')->orderBy('sede')->orderBy('codigo_caja')->orderBy('id')->get()
+            ->reject(fn (CuadreCaja $c) => $this->esCajaUnificadaEnDoral($c))
+            ->values();
         if ($cierres->isEmpty()) {
             return $vacio;
         }

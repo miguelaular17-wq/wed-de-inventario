@@ -372,13 +372,9 @@ class ReportesSuiteService
             ];
         }
 
-        // Resumen al inicio: una fila por sede + título.
+        // Resumen al inicio: una fila por sede + total abajo.
         $resumenFilas = [];
         if (count($resumenSedes) > 0) {
-            $resumenFilas[] = [
-                'tipo' => 'grupo',
-                'celdas' => array_pad(['RESUMEN POR SEDE'], $nCols, ''),
-            ];
             foreach ($resumenSedes as $r) {
                 $resumenFilas[] = [
                     'tipo' => 'resumen',
@@ -387,17 +383,34 @@ class ReportesSuiteService
                         '',
                         '',
                         '',
-                        $r['cierres'].' '.($r['cierres'] === 1 ? 'cierre' : 'cierres'),
+                        '',
                         (string) $r['facturas'],
                         $conTotal ? $this->num($r['venta']) : null,
                         $conTotal ? $this->num($r['credito']) : null,
                         $conTotal ? $this->num($r['contado']) : null,
                         $this->num($r['diferencia']),
-                        '',
+                        $r['cierres'].' '.($r['cierres'] === 1 ? 'caja cerrada' : 'cajas cerradas'),
                     ], fn ($v) => $v !== null)),
                     'negativo' => $r['diferencia'] < -0.004,
                 ];
             }
+            $resumenFilas[] = [
+                'tipo' => 'subtotal',
+                'celdas' => array_values(array_filter([
+                    'Total general',
+                    '',
+                    '',
+                    '',
+                    '',
+                    (string) $sumFacturas,
+                    $conTotal ? $this->num($sumVenta) : null,
+                    $conTotal ? $this->num($sumCredito) : null,
+                    $conTotal ? $this->num($sumContado) : null,
+                    $this->num($sumCuadre),
+                    $totalCierres.' '.($totalCierres === 1 ? 'caja cerrada' : 'cajas cerradas'),
+                ], fn ($v) => $v !== null)),
+                'negativo' => $sumCuadre < -0.004,
+            ];
             $resumenFilas[] = [
                 'tipo' => 'grupo',
                 'celdas' => array_pad(['DETALLE POR SEDE'], $nCols, ''),
@@ -409,13 +422,13 @@ class ReportesSuiteService
             '',
             '',
             '',
-            $totalCierres.' '.($totalCierres === 1 ? 'cierre' : 'cierres'),
+            '',
             (string) $sumFacturas,
             $conTotal ? $this->num($sumVenta) : null,
             $conTotal ? $this->num($sumCredito) : null,
             $conTotal ? $this->num($sumContado) : null,
             $this->num($sumCuadre),
-            '',
+            $totalCierres.' '.($totalCierres === 1 ? 'caja cerrada' : 'cajas cerradas'),
         ], fn ($v) => $v !== null));
 
         return [
@@ -424,9 +437,7 @@ class ReportesSuiteService
             'totales' => $totales,
             'total_filas' => $totalCierres,
             'agrupado' => true,
-            'nota' => $conTotal
-                ? 'Mismos totales que Tesorería (Detalle por caja): Diferencia = Total contado − Total ventas. La devolución resta en ventas y no suma a contado. Ventas a crédito no entran al arqueo ni a la diferencia.'
-                : null,
+            'nota' => $conTotal ? 'Resumen de arqueo de caja por sede' : null,
         ];
     }
 

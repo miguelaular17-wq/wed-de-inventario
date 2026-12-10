@@ -108,6 +108,125 @@ class TesoreriaCajaController extends Controller
         ]);
     }
 
+    public function reportePdf(Request $request, string $moneda)
+    {
+        abort_unless(Schema::hasTable('tesoreria_cajas'), 503, 'Falta migrar las tablas de caja de tesorería.');
+
+        $this->asegurarCajas();
+
+        $esBs = strtolower($moneda) === 'bs';
+        $codigo = $esBs ? TesoreriaCaja::CODIGO_BS : TesoreriaCaja::CODIGO_USD;
+        /** @var TesoreriaCaja $caja */
+        $caja = TesoreriaCaja::query()->where('codigo', $codigo)->firstOrFail();
+
+        $hoy = now()->toDateString();
+        $desde = $this->fecha($request->query('desde')) ?? $hoy;
+        $hasta = $this->fecha($request->query('hasta')) ?? $hoy;
+        if ($hasta < $desde) {
+            [$desde, $hasta] = [$hasta, $desde];
+        }
+
+        $soloValidados = function ($query): void {
+            if (Schema::hasColumn('tesoreria_caja_movimientos', 'validado_at')) {
+                $query->where(function ($w) {
+                    $w->whereNull('origen')
+                        ->orWhere('origen', '!=', TesoreriaCajaMovimiento::ORIGEN_COBRANZA)
+                        ->orWhereNotNull('validado_at');
+                });
+            }
+        };
+
+        // Saldo inicial al comienzo del período [desde, hasta].
+        $fechaCorte = $caja->fecha_corte?->toDateString();
+        $prevQuery = TesoreriaCajaMovimiento::query()
+            ->where('caja_id', $caja->id)
+            ->whereDate('fecha', '<', $desde);
+        $soloValidados($prevQuery);
+        if ($fechaCorte) {
+            $prevQuery->whereDate('fecha', '>=', $fechaCorte);
+        }
+
+        if ($esBs) {
+            $netoPrev = (float) ($prevQuery
+                ->selectRaw('COALESCE(SUM(CASE WHEN tipo = ? THEN monto ELSE -monto END), 0) AS neto', [TesoreriaCajaMovimiento::INGRESO])
+                ->value('neto') ?? 0);
+            $saldoInicial = ['BS' => round((float) ($caja->saldo_inicial ?? 0) + $netoPrev, 2)];
+        } else {
+            $prevRows = $prevQuery
+                ->selectRaw("COALESCE(moneda_divisa, 'USD') AS moneda, tipo, SUM(monto) AS total")
+                ->groupByRaw("COALESCE(moneda_divisa, 'USD'), tipo")
+                ->get();
+            $saldoInicial = [
+                'USD' => round((float) ($caja->saldo_inicial ?? 0), 2),
+                'EUR' => round((float) ($caja->saldo_inicial_eur ?? 0), 2),
+            ];
+            foreach ($prevRows as $row) {
+                $m = strtoupper((string) $row->moneda) === 'EUR' ? 'EUR' : 'USD';
+                $signo = $row->tipo === TesoreriaCajaMovimiento::INGRESO ? 1 : -1;
+                $saldoInicial[$m] = round($saldoInicial[$m] + $signo * (float) $row->total, 2);
+            }
+        }
+
+        // Movimientos cronológicos del período.
+        $movQuery = TesoreriaCajaMovimiento::query()
+            ->with('usuario:id,name')
+            ->where('caja_id', $caja->id)
+            ->whereDate('fecha', '>=', $desde)
+            ->whereDate('fecha', '<=', $hasta)
+            ->orderBy('fecha')
+            ->orderBy('id');
+        $soloValidados($movQuery);
+        $movimientos = $movQuery->get();
+
+        $saldo = $saldoInicial;
+        $totales = $esBs
+            ? ['BS' => ['ingresos' => 0.0, 'egresos' => 0.0]]
+            : [
+                'USD' => ['ingresos' => 0.0, 'egresos' => 0.0],
+                'EUR' => ['ingresos' => 0.0, 'egresos' => 0.0],
+            ];
+
+        $filas = [];
+        foreach ($movimientos as $m) {
+            $clave = $esBs ? 'BS' : $m->monedaDivisa();
+            $monto = round((float) $m->monto, 2);
+            if ($m->esIngreso()) {
+                $saldo[$clave] = round($saldo[$clave] + $monto, 2);
+                $totales[$clave]['ingresos'] = round($totales[$clave]['ingresos'] + $monto, 2);
+            } else {
+                $saldo[$clave] = round($saldo[$clave] - $monto, 2);
+                $totales[$clave]['egresos'] = round($totales[$clave]['egresos'] + $monto, 2);
+            }
+
+            $filas[] = [
+                'mov' => $m,
+                'moneda' => $clave,
+                'ingreso' => $m->esIngreso() ? $monto : null,
+                'egreso' => $m->esIngreso() ? null : $monto,
+                'saldo_linea' => $saldo[$clave],
+            ];
+        }
+
+        $etiquetas = config('inventario.display', []);
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('tesoreria.caja_reporte_pdf', [
+            'esBs' => $esBs,
+            'caja' => $caja,
+            'desde' => $desde,
+            'hasta' => $hasta,
+            'saldoInicial' => $saldoInicial,
+            'saldoFinal' => $saldo,
+            'totales' => $totales,
+            'filas' => $filas,
+            'etiquetas' => $etiquetas,
+            'generadoEn' => now()->format('d/m/Y H:i'),
+        ])->setPaper('letter', 'landscape');
+
+        $sufijo = $esBs ? 'Bs' : 'Divisas';
+        $rango = $desde === $hasta ? $desde : $desde.'_a_'.$hasta;
+
+        return $pdf->download("Reporte_Caja_{$sufijo}_{$rango}.pdf");
+    }
+
     public function store(Request $request): RedirectResponse
     {
         abort_unless(Schema::hasTable('tesoreria_caja_movimientos'), 503);

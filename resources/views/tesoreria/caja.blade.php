@@ -155,9 +155,9 @@
 
     <form method="GET" action="{{ route('tesoreria.caja.index') }}" class="tc-filter" style="margin-bottom:14px;">
         <label style="font-weight:600; color:#4b5563; font-size:.9rem;">Desde:</label>
-        <input type="date" name="desde" value="{{ $filtros['desde'] }}">
+        <input type="date" id="tc-filtro-desde" name="desde" value="{{ $filtros['desde'] }}">
         <label style="font-weight:600; color:#4b5563; font-size:.9rem;">Hasta:</label>
-        <input type="date" name="hasta" value="{{ $filtros['hasta'] }}">
+        <input type="date" id="tc-filtro-hasta" name="hasta" value="{{ $filtros['hasta'] }}">
         <select name="caja_id">
             <option value="">Todas las cajas</option>
             @foreach($cajas as $caja)
@@ -167,6 +167,18 @@
         <input type="search" name="q" value="{{ $filtros['q'] }}" placeholder="Buscar concepto o referencia…">
         <button type="submit" class="btn primary" style="padding:7px 14px;">Filtrar</button>
         <a href="{{ route('tesoreria.caja.index') }}" class="btn secondary" style="padding:7px 14px;">Limpiar</a>
+        <span style="margin-left:auto; display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="{{ route('tesoreria.caja.reporte_pdf', ['moneda' => 'bs', 'desde' => $filtros['desde'], 'hasta' => $filtros['hasta']]) }}"
+               onclick="this.href='{{ route('tesoreria.caja.reporte_pdf', ['moneda' => 'bs']) }}?desde='+encodeURIComponent(document.getElementById('tc-filtro-desde').value)+'&hasta='+encodeURIComponent(document.getElementById('tc-filtro-hasta').value)"
+               class="btn secondary" style="padding:7px 12px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; font-weight:600;">
+                📄 Reporte Bs (PDF)
+            </a>
+            <a href="{{ route('tesoreria.caja.reporte_pdf', ['moneda' => 'divisas', 'desde' => $filtros['desde'], 'hasta' => $filtros['hasta']]) }}"
+               onclick="this.href='{{ route('tesoreria.caja.reporte_pdf', ['moneda' => 'divisas']) }}?desde='+encodeURIComponent(document.getElementById('tc-filtro-desde').value)+'&hasta='+encodeURIComponent(document.getElementById('tc-filtro-hasta').value)"
+               class="btn secondary" style="padding:7px 12px; background:#ecfdf5; color:#15803d; border:1px solid #bbf7d0; font-weight:600;">
+                📄 Reporte Divisas (PDF)
+            </a>
+        </span>
     </form>
 
     {{-- EGRESOS --}}

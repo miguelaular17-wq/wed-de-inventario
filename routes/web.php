@@ -453,6 +453,7 @@ Route::middleware(['auth', 'permission:tesoreria'])->prefix('tesoreria')->name('
     Route::get('/dash/diferencia', [\App\Http\Controllers\TesoreriaController::class, 'dashDiferencia'])->name('dash.diferencia');
     Route::get('/dash.pdf', [\App\Http\Controllers\TesoreriaController::class, 'dashPdf'])->name('dash.pdf');
     Route::get('/caja', [\App\Http\Controllers\TesoreriaCajaController::class, 'index'])->name('caja.index');
+    Route::get('/caja/reporte/{moneda}', [\App\Http\Controllers\TesoreriaCajaController::class, 'reportePdf'])->whereIn('moneda', ['bs', 'divisas'])->name('caja.reporte_pdf');
     Route::post('/caja', [\App\Http\Controllers\TesoreriaCajaController::class, 'store'])->name('caja.store');
     Route::post('/caja/movimientos/{movimiento}/validar-cobranza', [\App\Http\Controllers\TesoreriaCajaController::class, 'validarCobranza'])->whereNumber('movimiento')->name('caja.validar_cobranza');
     Route::delete('/caja/movimientos/{movimiento}', [\App\Http\Controllers\TesoreriaCajaController::class, 'destroy'])->whereNumber('movimiento')->name('caja.destroy');
