@@ -155,6 +155,37 @@
     @if(! empty($resultado['nota']))
         <p style="margin:0 0 12px;font-size:1.15rem;font-weight:700;color:#1e3a5f;text-align:center;">{{ $resultado['nota'] }}</p>
     @endif
+    @if(! empty($resultado['resumen']))
+        <div class="panel" style="padding:0;margin-bottom:16px;">
+            <div class="table-wrap">
+                <table class="data-table rs-tabla" style="font-size:.92rem;">
+                    <thead>
+                        <tr>
+                            @foreach($resultado['resumen']['columnas'] as [$columna, $alineacion])
+                                <th class="{{ $alineacion }}">{{ $columna }}</th>
+                            @endforeach
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($resultado['resumen']['filas'] as $fila)
+                            <tr class="rs-resumen{{ ! empty($fila['negativo']) ? ' negativo' : '' }}">
+                                @foreach($fila['celdas'] as $i => $celda)
+                                    <td class="{{ $resultado['resumen']['columnas'][$i][1] ?? 'l' }}">{{ $celda }}</td>
+                                @endforeach
+                            </tr>
+                        @endforeach
+                    </tbody>
+                    <tfoot>
+                        <tr class="rs-subtotal{{ ! empty($resultado['resumen']['negativo']) ? ' negativo' : '' }}" style="font-size:1.05rem;font-weight:700;">
+                            @foreach($resultado['resumen']['totales'] as $i => $total)
+                                <td class="{{ $resultado['resumen']['columnas'][$i][1] ?? 'l' }}">{{ $total }}</td>
+                            @endforeach
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    @endif
     <div class="panel" style="padding:0;">
         <div class="table-wrap" style="max-height:70vh;overflow:auto;">
             <table class="data-table rs-tabla">

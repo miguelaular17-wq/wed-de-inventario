@@ -1466,15 +1466,33 @@ class CobranzaController extends Controller
         }
 
         usort($movimientos, function ($a, $b) {
-            $cmp = strcmp((string) $a['fecha_orden'], (string) $b['fecha_orden']);
+            $fechaA = substr((string) ($a['fecha_orden'] ?? ''), 0, 10);
+            $fechaB = substr((string) ($b['fecha_orden'] ?? ''), 0, 10);
+            $cmp = strcmp($fechaA, $fechaB);
             if ($cmp !== 0) {
                 return $cmp;
             }
-            // Misma fecha: factura → productos → pagos.
-            $prio = ['factura' => 0, 'producto' => 1, 'abono' => 2];
-            $cmpTipo = ($prio[$a['tipo']] ?? 3) <=> ($prio[$b['tipo']] ?? 3);
-            if ($cmpTipo !== 0) {
-                return $cmpTipo;
+            // Misma fecha: primero facturas con sus productos juntos, luego pagos/abonos.
+            $grupoA = ($a['tipo'] ?? '') === 'abono' ? 1 : 0;
+            $grupoB = ($b['tipo'] ?? '') === 'abono' ? 1 : 0;
+            if ($grupoA !== $grupoB) {
+                return $grupoA <=> $grupoB;
+            }
+            if ($grupoA === 0) {
+                $cmpFac = strcmp((string) ($a['factura'] ?? $a['numero'] ?? ''), (string) ($b['factura'] ?? $b['numero'] ?? ''));
+                if ($cmpFac !== 0) {
+                    return $cmpFac;
+                }
+                $subA = ($a['tipo'] ?? '') === 'factura' ? 0 : 1;
+                $subB = ($b['tipo'] ?? '') === 'factura' ? 0 : 1;
+                if ($subA !== $subB) {
+                    return $subA <=> $subB;
+                }
+            }
+
+            $cmpOrden = strcmp((string) ($a['fecha_orden'] ?? ''), (string) ($b['fecha_orden'] ?? ''));
+            if ($cmpOrden !== 0) {
+                return $cmpOrden;
             }
 
             return strcmp((string) ($a['factura'] ?? $a['numero'] ?? ''), (string) ($b['factura'] ?? $b['numero'] ?? ''));

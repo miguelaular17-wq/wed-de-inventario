@@ -21,8 +21,8 @@
     table.movs th { background: #0f172a; color: #fff; padding: 6px 6px; text-align: left; font-size: 8.2px; text-transform: uppercase; letter-spacing: .3px; }
     table.movs td { padding: 5px 6px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
     table.movs tr:nth-child(even) td { background: #f8fafc; }
-    .num { text-align: right; white-space: nowrap; }
-    .center { text-align: center; white-space: nowrap; }
+    .num, table.movs th.num, table.movs td.num { text-align: right; white-space: nowrap; }
+    .center, table.movs th.center, table.movs td.center { text-align: center; white-space: nowrap; }
     .badge-in { color: #15803d; font-weight: bold; }
     .badge-out { color: #b91c1c; font-weight: bold; }
     .muted { color: #64748b; font-size: 8.2px; }

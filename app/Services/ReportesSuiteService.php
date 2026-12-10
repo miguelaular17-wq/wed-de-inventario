@@ -326,9 +326,11 @@ class ReportesSuiteService
             }
 
             $nombreSede = $etiquetas[$sedeCodigo] ?? $sedeCodigo;
+            $sedeCerradas = $items->filter(fn ($c) => ! $c->pendiente())->count();
             $resumenSedes[] = [
                 'sede' => $nombreSede,
                 'cierres' => $items->count(),
+                'cerradas' => $sedeCerradas,
                 'facturas' => $sedeFacturas,
                 'venta' => $sedeVenta,
                 'credito' => $sedeCredito,
@@ -372,49 +374,52 @@ class ReportesSuiteService
             ];
         }
 
-        // Resumen al inicio: una fila por sede + total abajo.
-        $resumenFilas = [];
+        // Resumen separado sin columnas vacías (Caja, Usuario, Cajero, Observación).
+        $totalCerradas = array_sum(array_column($resumenSedes, 'cerradas'));
+        $resumen = null;
         if (count($resumenSedes) > 0) {
+            $resumenCols = array_values(array_filter([
+                ['Sede', 'l'],
+                ['Nº facturas', 'r'],
+                $conTotal ? ['Total ventas $', 'r'] : null,
+                $conTotal ? ['Ventas a crédito $', 'r'] : null,
+                $conTotal ? ['Total contado $', 'r'] : null,
+                ['Diferencia $', 'r'],
+                ['Cajas cerradas', 'r'],
+            ]));
+            $resumenFilas = [];
             foreach ($resumenSedes as $r) {
                 $resumenFilas[] = [
-                    'tipo' => 'resumen',
                     'celdas' => array_values(array_filter([
                         $r['sede'],
-                        '',
-                        '',
-                        '',
-                        '',
                         (string) $r['facturas'],
                         $conTotal ? $this->num($r['venta']) : null,
                         $conTotal ? $this->num($r['credito']) : null,
                         $conTotal ? $this->num($r['contado']) : null,
                         $this->num($r['diferencia']),
-                        $r['cierres'].' '.($r['cierres'] === 1 ? 'caja cerrada' : 'cajas cerradas'),
+                        $r['cerradas'].'/'.$r['cierres'],
                     ], fn ($v) => $v !== null)),
                     'negativo' => $r['diferencia'] < -0.004,
                 ];
             }
-            $resumenFilas[] = [
-                'tipo' => 'subtotal',
-                'celdas' => array_values(array_filter([
+            $resumen = [
+                'columnas' => $resumenCols,
+                'filas' => $resumenFilas,
+                'totales' => array_values(array_filter([
                     'Total general',
-                    '',
-                    '',
-                    '',
-                    '',
                     (string) $sumFacturas,
                     $conTotal ? $this->num($sumVenta) : null,
                     $conTotal ? $this->num($sumCredito) : null,
                     $conTotal ? $this->num($sumContado) : null,
                     $this->num($sumCuadre),
-                    $totalCierres.' '.($totalCierres === 1 ? 'caja cerrada' : 'cajas cerradas'),
+                    $totalCerradas.'/'.$totalCierres,
                 ], fn ($v) => $v !== null)),
                 'negativo' => $sumCuadre < -0.004,
             ];
-            $resumenFilas[] = [
+            array_unshift($filas, [
                 'tipo' => 'grupo',
                 'celdas' => array_pad(['DETALLE POR SEDE'], $nCols, ''),
-            ];
+            ]);
         }
 
         $totales = array_values(array_filter([
@@ -428,12 +433,13 @@ class ReportesSuiteService
             $conTotal ? $this->num($sumCredito) : null,
             $conTotal ? $this->num($sumContado) : null,
             $this->num($sumCuadre),
-            $totalCierres.' '.($totalCierres === 1 ? 'caja cerrada' : 'cajas cerradas'),
+            $totalCerradas.'/'.$totalCierres,
         ], fn ($v) => $v !== null));
 
         return [
             'columnas' => $columnas,
-            'filas' => array_merge($resumenFilas, $filas),
+            'resumen' => $resumen,
+            'filas' => $filas,
             'totales' => $totales,
             'total_filas' => $totalCierres,
             'agrupado' => true,
