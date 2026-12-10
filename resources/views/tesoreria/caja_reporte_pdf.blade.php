@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<title>Reporte de Caja Principal · {{ $esBs ? 'Bolívares' : 'Divisas' }}</title>
+<title>Caja Principal Tesorería · {{ $esBs ? 'Bolívares' : 'Divisas' }}</title>
 <style>
     @page { margin: 22px 24px; }
     body { font-family: DejaVu Sans, sans-serif; font-size: 10px; color: #1e293b; margin: 0; }
@@ -42,17 +42,29 @@
     $hastaFmt = \Carbon\Carbon::parse($hasta)->format('d/m/Y');
 @endphp
 
+@php
+    $logoIzq = is_file(public_path('images/logo_izq.png')) ? 'data:image/png;base64,'.base64_encode(file_get_contents(public_path('images/logo_izq.png'))) : null;
+    $logoDer = is_file(public_path('images/logo_der.png')) ? 'data:image/png;base64,'.base64_encode(file_get_contents(public_path('images/logo_der.png'))) : null;
+@endphp
+
 <div class="hdr">
     <table class="hdr-table">
         <tr>
-            <td>
-                <p class="hdr-title">Reporte de Caja Principal — {{ $esBs ? 'Bolívares (Bs)' : 'Divisas (USD / EUR)' }}</p>
+            @if($logoIzq)
+                <td style="width:170px; vertical-align:middle; text-align:left;">
+                    <img src="{{ $logoIzq }}" alt="Logos Izquierda" style="height:46px; width:auto;">
+                </td>
+            @endif
+            <td style="vertical-align:middle; text-align:center;">
+                <p class="hdr-title">Caja Principal Tesorería — {{ $esBs ? 'Bolívares (Bs)' : 'Divisas (USD / EUR)' }}</p>
                 <p class="hdr-sub">Movimientos cronológicos de ingresos y egresos · Período: {{ $desdeFmt }}{{ $desde !== $hasta ? ' al '.$hastaFmt : '' }}</p>
+                <p class="hdr-sub" style="font-size:8.5px;">Generado: {{ $generadoEn }} · Total movimientos: {{ count($filas) }}</p>
             </td>
-            <td class="hdr-meta">
-                <div>Generado: {{ $generadoEn }}</div>
-                <div>Total movimientos: {{ count($filas) }}</div>
-            </td>
+            @if($logoDer)
+                <td style="width:170px; vertical-align:middle; text-align:right;">
+                    <img src="{{ $logoDer }}" alt="Logos Derecha" style="height:46px; width:auto;">
+                </td>
+            @endif
         </tr>
     </table>
 </div>
