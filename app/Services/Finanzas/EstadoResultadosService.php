@@ -8,6 +8,7 @@ use App\Models\Nomina\NominaPeriodo;
 use App\Services\GerencialDashboardService;
 use App\Services\Nomina\PayrollSedeAreaTotals;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class EstadoResultadosService
@@ -22,11 +23,7 @@ class EstadoResultadosService
      *   desde: string,
      *   hasta: string,
      *   columnas: list<string>,
-     *   ingresos: list<array<string, mixed>>,
-     *   personal: list<array<string, mixed>>,
-     *   secciones: list<array<string, mixed>>,
-     *   otros_flujo: list<array<string, mixed>>,
-     *   totales: array<string, mixed>,
+     *   bloques: list<array{clave: string, titulo: ?string, lineas: list<array<string, mixed>>}>,
      *   nota: string
      * }
      */
@@ -35,73 +32,188 @@ class EstadoResultadosService
         $desde = $desde->copy()->startOfDay();
         $hasta = $hasta->copy()->startOfDay();
         $columnas = $this->columnas($sedeFiltro);
+        $sedesProrrateo = array_values(array_unique(array_map(
+            'strtoupper',
+            config('inventario.sedes_gerencial', [])
+        )));
         $sedesVenta = array_values(array_filter(
             $columnas,
             fn ($c) => $c !== 'ADMON' && $c !== 'OTROS'
         ));
+        $sedesKpi = array_values(array_unique([...$sedesProrrateo, ...$sedesVenta]));
 
-        $kpis = $sedesVenta === []
+        $kpis = $sedesKpi === []
             ? []
-            : $this->gerencial->kpisPorSede($desde, $hasta, $sedesVenta, false, null, null, null);
+            : $this->gerencial->kpisPorSede($desde, $hasta, $sedesKpi, false, null, null, null);
 
         $ventaBruta = $this->mapaVacio($columnas);
         $devoluciones = $this->mapaVacio($columnas);
         $ventaNeta = $this->mapaVacio($columnas);
+        $ventaNetaProrrateo = [];
+        foreach ($sedesProrrateo as $sede) {
+            $ventaNetaProrrateo[$sede] = 0.0;
+        }
 
-        foreach ($sedesVenta as $sede) {
+        foreach ($sedesKpi as $sede) {
             $kpi = $kpis[$sede] ?? [];
             $bruta = round((float) ($kpi['ventas_brutas'] ?? 0), 2);
             $dev = round((float) ($kpi['devoluciones_usd'] ?? 0), 2);
             $neta = round((float) ($kpi['ventas_usd'] ?? ($bruta - $dev)), 2);
-            $ventaBruta[$sede] = $bruta;
-            $devoluciones[$sede] = $dev;
-            $ventaNeta[$sede] = $neta;
+            if (in_array($sede, $columnas, true)) {
+                $ventaBruta[$sede] = $bruta;
+                $devoluciones[$sede] = $dev;
+                $ventaNeta[$sede] = $neta;
+            }
+            if (isset($ventaNetaProrrateo[$sede])) {
+                $ventaNetaProrrateo[$sede] = $neta;
+            }
         }
         $this->rellenarTotal($ventaBruta);
         $this->rellenarTotal($devoluciones);
         $this->rellenarTotal($ventaNeta);
 
-        $ingresos = [
+        $flujo = $this->agregarFlujoPorConcepto($desde, $hasta, $columnas);
+        $personalMaps = $this->personalPorSede($desde, $hasta, $columnas, $ventaNetaProrrateo);
+
+        $bloques = [];
+
+        // 1) INGRESOS OPERACIONALES
+        $ingresosLineas = [
             $this->linea('ventas_brutas', 'VENTAS BRUTAS', $ventaBruta, $ventaNeta, false),
             $this->linea('devoluciones', 'DEVOLUCIONES EN VENTA', $this->negarMapa($devoluciones), $ventaNeta, false),
             $this->linea('ventas_netas', 'VENTAS NETAS', $ventaNeta, $ventaNeta, true),
+            $this->linea('total_ingresos', 'TOTAL INGRESOS OPERACIONALES', $ventaNeta, $ventaNeta, true),
+        ];
+        $bloques[] = ['clave' => 'ingresos', 'titulo' => 'INGRESOS OPERACIONALES', 'lineas' => $ingresosLineas];
+
+        // 2) COSTO DE VENTAS
+        [$invInicial, $invFinal] = $this->inventariosManuales($desde->format('Y-m'), $columnas);
+        $trasladosCosto = $this->trasladosCostoPorSede($desde, $hasta, $columnas);
+        $costoDefs = config('estado_resultados.costo_ventas', []);
+        $costoLineas = [
+            $this->linea('inventario_inicial', 'INVENTARIO INICIAL', $invInicial, $ventaNeta, false),
+        ];
+        $mercanciaDisp = $this->mapaVacio($columnas);
+        $this->sumarMapa($mercanciaDisp, $invInicial);
+        foreach ($costoDefs as $def) {
+            $montos = ($def['clave'] ?? '') === 'compra_mercancia'
+                ? $trasladosCosto
+                : ($flujo['por_clave'][$def['clave']] ?? $this->mapaVacio($columnas));
+            $costoLineas[] = $this->linea($def['clave'], $def['concepto'], $montos, $ventaNeta, false);
+            $this->sumarMapa($mercanciaDisp, $montos);
+        }
+        $costoLineas[] = $this->linea('mercancia_disponible', 'MERCANCÍA DISPONIBLE PARA LA VENTA', $mercanciaDisp, $ventaNeta, true);
+        $costoLineas[] = $this->linea('inventario_final', 'INVENTARIO FINAL', $invFinal, $ventaNeta, false);
+
+        $totalCosto = $this->mapaVacio($columnas);
+        foreach ($columnas as $col) {
+            $totalCosto[$col] = round(($mercanciaDisp[$col] ?? 0) - ($invFinal[$col] ?? 0), 2);
+        }
+        $this->rellenarTotal($totalCosto);
+        $costoLineas[] = $this->linea('total_costo_ventas', 'TOTAL COSTOS DE VENTAS', $totalCosto, $ventaNeta, true);
+        $bloques[] = ['clave' => 'costo_ventas', 'titulo' => 'COSTO DE VENTAS', 'lineas' => $costoLineas];
+
+        // 3) RESULTADO BRUTO
+        $resultadoBruto = $this->mapaVacio($columnas);
+        foreach ($columnas as $col) {
+            $resultadoBruto[$col] = round(($ventaNeta[$col] ?? 0) - ($totalCosto[$col] ?? 0), 2);
+        }
+        $this->rellenarTotal($resultadoBruto);
+        $bloques[] = [
+            'clave' => 'resultado_bruto',
+            'titulo' => null,
+            'lineas' => [
+                $this->linea('resultado_bruto', 'RESULTADO BRUTO EN OPERACIONES', $resultadoBruto, $ventaNeta, true),
+            ],
         ];
 
-        $personalMaps = $this->personalPorSede($desde, $hasta, $columnas);
-        $personal = [
-            $this->linea('nomina', 'NÓMINA (módulo nómina)', $personalMaps['nomina'], $ventaNeta, false),
-            $this->linea('comisiones', 'COMISIONES VENTAS', $personalMaps['comisiones'], $ventaNeta, false),
-            $this->linea('personal_total', 'TOTAL GASTOS DE PERSONAL (nómina+comisión)', $personalMaps['total'], $ventaNeta, true),
-        ];
+        $gastosOperacionales = $this->mapaVacio($columnas);
 
-        $flujo = $this->agregarFlujoPorConcepto($desde, $hasta, $columnas);
-        $config = config('estado_resultados.secciones', []);
-        $secciones = [];
-        $gastosAcum = $this->mapaVacio($columnas);
-
-        foreach ($config as $sec) {
+        // 4) GASTOS OPERATIVOS (+ resto de secciones de config, con personal especial)
+        foreach (config('estado_resultados.secciones', []) as $sec) {
             $lineasSec = [];
+
+            if (($sec['clave'] ?? '') === 'gastos_personal_extra') {
+                // Orden Excel: nómina sede → comisiones sede → fracción áreas → extras flujo → vac/liq
+                $nominaOperativa = $personalMaps['nomina_sede'];
+                $comisionesVentas = $personalMaps['comisiones_sede'];
+                $fraccionAreas = $this->mapaVacio($columnas);
+                $this->sumarMapa($fraccionAreas, $personalMaps['nomina_areas']);
+                $this->sumarMapa($fraccionAreas, $personalMaps['comisiones_areas']);
+
+                $lineasSec[] = $this->linea('nomina_operativa', 'NÓMINA OPERATIVA', $nominaOperativa, $ventaNeta, false);
+                $lineasSec[] = $this->linea('comisiones_ventas', 'COMISIONES VENTAS', $comisionesVentas, $ventaNeta, false);
+                $lineasSec[] = $this->linea('fraccion_nomina_admin', 'FRACCIÓN NÓMINA ADMINISTRATIVA', $fraccionAreas, $ventaNeta, false);
+                $this->sumarMapa($gastosOperacionales, $nominaOperativa);
+                $this->sumarMapa($gastosOperacionales, $comisionesVentas);
+                $this->sumarMapa($gastosOperacionales, $fraccionAreas);
+            }
+
             $subtotal = $this->mapaVacio($columnas);
             foreach ($sec['lineas'] as $def) {
                 $montos = $flujo['por_clave'][$def['clave']] ?? $this->mapaVacio($columnas);
                 $lineasSec[] = $this->linea($def['clave'], $def['concepto'], $montos, $ventaNeta, false);
                 $this->sumarMapa($subtotal, $montos);
-                $this->sumarMapa($gastosAcum, $montos);
+                $this->sumarMapa($gastosOperacionales, $montos);
             }
+
+            if (($sec['clave'] ?? '') === 'gastos_personal_extra') {
+                $vac = $flujo['por_clave']['vacaciones_motivo'] ?? $this->mapaVacio($columnas);
+                $liq = $flujo['por_clave']['liquidaciones_motivo'] ?? $this->mapaVacio($columnas);
+                // Insertar vacaciones/liquidaciones después de agasajos (posición Excel):
+                // ya van al final de extras de flujo; se anteponen a utilidades si hace falta.
+                // Aquí se agregan explícitamente con el nombre del Excel.
+                array_splice($lineasSec, 5, 0, [
+                    $this->linea('vacaciones_motivo', 'VACACIONES EMPLEADO', $vac, $ventaNeta, false),
+                    $this->linea('liquidaciones_motivo', 'LIQUIDACIONES EMPLEADOS', $liq, $ventaNeta, false),
+                ]);
+                $this->sumarMapa($subtotal, $vac);
+                $this->sumarMapa($subtotal, $liq);
+                $this->sumarMapa($gastosOperacionales, $vac);
+                $this->sumarMapa($gastosOperacionales, $liq);
+            }
+
             $lineasSec[] = $this->linea(
                 $sec['clave'].'_total',
                 'TOTAL '.$sec['titulo'],
-                $subtotal,
+                $this->sumarLineasMontos($lineasSec, $columnas),
                 $ventaNeta,
                 true
             );
-            $secciones[] = [
+
+            $bloques[] = [
                 'clave' => $sec['clave'],
                 'titulo' => $sec['titulo'],
                 'lineas' => $lineasSec,
             ];
         }
 
+        // 5) GASTOS FINANCIEROS (estructura Excel; montos pendientes de tesorería/extractos)
+        $cero = $this->mapaVacio($columnas);
+        $finLineas = [
+            $this->linea('comisiones_bancarias', 'COMISIONES BANCARIAS', $cero, $ventaNeta, false),
+            $this->linea('comisiones_cashea', 'COMISIONES CASHEA', $cero, $ventaNeta, false),
+            $this->linea('comisiones_pos', 'COMISIONES PUNTO DE VENTA', $cero, $ventaNeta, false),
+        ];
+        $finTotal = $this->mapaVacio($columnas);
+        $finLineas[] = $this->linea('gastos_financieros_total', 'TOTAL GASTOS FINANCIEROS', $finTotal, $ventaNeta, true);
+        $bloques[] = ['clave' => 'gastos_financieros', 'titulo' => 'GASTOS FINANCIEROS', 'lineas' => $finLineas];
+
+        // 6) DIFERENCIAL CAMBIARIO
+        $difCompras = $flujo['diferencial_compras'] ?? $this->mapaVacio($columnas);
+        $difVentas = $flujo['diferencial_ventas'] ?? $this->mapaVacio($columnas);
+        $difTotal = $this->mapaVacio($columnas);
+        $this->sumarMapa($difTotal, $difCompras);
+        $this->sumarMapa($difTotal, $difVentas);
+        $this->sumarMapa($gastosOperacionales, $difTotal);
+        $difLineas = [
+            $this->linea('dif_compras', 'DIFERENCIAL CAMBIARIO COMPRAS', $difCompras, $ventaNeta, false),
+            $this->linea('dif_ventas', 'DIFERENCIAL CAMBIARIO VENTAS', $difVentas, $ventaNeta, false),
+            $this->linea('dif_total', 'TOTAL DIFERENCIAL CAMBIARIO', $difTotal, $ventaNeta, true),
+        ];
+        $bloques[] = ['clave' => 'diferencial', 'titulo' => 'DIFERENCIAL CAMBIARIO', 'lineas' => $difLineas];
+
+        // 7) Otros egresos sin mapear
         $otrosLineas = [];
         foreach ($flujo['otros_detalle'] ?? [] as $det) {
             $otrosLineas[] = $this->linea(
@@ -111,37 +223,62 @@ class EstadoResultadosService
                 $ventaNeta,
                 false
             );
-            $this->sumarMapa($gastosAcum, $det['montos']);
+            $this->sumarMapa($gastosOperacionales, $det['montos']);
         }
-        $otros = $flujo['otros'] ?? $this->mapaVacio($columnas);
-        if (($otros['_TOTAL'] ?? 0) > 0.009 && $otrosLineas === []) {
-            $otrosLineas[] = $this->linea('otros_flujo', 'OTROS EGRESOS (sin mapear)', $otros, $ventaNeta, false);
-            $this->sumarMapa($gastosAcum, $otros);
+        if ($otrosLineas !== []) {
+            $otrosTotal = $this->sumarLineasMontos($otrosLineas, $columnas);
+            $otrosLineas[] = $this->linea('otros_total', 'TOTAL OTROS EGRESOS', $otrosTotal, $ventaNeta, true);
+            $bloques[] = ['clave' => 'otros', 'titulo' => 'OTROS EGRESOS SIN MAPEAR', 'lineas' => $otrosLineas];
         }
 
-        $this->sumarMapa($gastosAcum, $personalMaps['total']);
-        $this->rellenarTotal($gastosAcum);
+        $this->rellenarTotal($gastosOperacionales);
+        $bloques[] = [
+            'clave' => 'total_gastos',
+            'titulo' => null,
+            'lineas' => [
+                $this->linea('total_gastos_operacionales', 'TOTAL GASTOS OPERACIONALES', $gastosOperacionales, $ventaNeta, true),
+            ],
+        ];
 
-        $resultado = $this->mapaVacio($columnas);
+        // 8) Reserva legal + resultado del periodo
+        $reserva = $this->mapaVacio($columnas);
+        $resultadoPeriodo = $this->mapaVacio($columnas);
         foreach ($columnas as $col) {
-            $resultado[$col] = round(($ventaNeta[$col] ?? 0) - ($gastosAcum[$col] ?? 0), 2);
+            $resultadoPeriodo[$col] = round(
+                ($resultadoBruto[$col] ?? 0) - ($gastosOperacionales[$col] ?? 0) - ($reserva[$col] ?? 0),
+                2
+            );
         }
-        $this->rellenarTotal($resultado);
+        $this->rellenarTotal($resultadoPeriodo);
+
+        $bloques[] = [
+            'clave' => 'cierre',
+            'titulo' => null,
+            'lineas' => [
+                $this->linea('reserva_legal', 'APARTADO DE RESERVA LEGAL', $reserva, $ventaNeta, false),
+                $this->linea('resultado_periodo', 'RESULTADO DEL PERIODO', $resultadoPeriodo, $ventaNeta, true),
+            ],
+        ];
 
         return [
             'desde' => $desde->toDateString(),
             'hasta' => $hasta->toDateString(),
             'columnas' => $columnas,
-            'ingresos' => $ingresos,
-            'personal' => $personal,
-            'secciones' => $secciones,
+            'bloques' => $bloques,
+            // Compatibilidad export/vistas antiguas
+            'ingresos' => $ingresosLineas,
+            'personal' => [],
+            'secciones' => [],
             'otros_flujo' => $otrosLineas,
             'totales' => [
-                'venta_neta' => $this->linea('tn', 'TOTAL INGRESOS (venta neta)', $ventaNeta, $ventaNeta, true),
-                'gastos' => $this->linea('tg', 'TOTAL GASTOS (sin costo de ventas)', $gastosAcum, $ventaNeta, true),
-                'resultado' => $this->linea('tr', 'RESULTADO OPERACIONAL (sin costo de ventas)', $resultado, $ventaNeta, true),
+                'venta_neta' => $this->linea('tn', 'TOTAL INGRESOS OPERACIONALES', $ventaNeta, $ventaNeta, true),
+                'gastos' => $this->linea('tg', 'TOTAL GASTOS OPERACIONALES', $gastosOperacionales, $ventaNeta, true),
+                'resultado' => $this->linea('tr', 'RESULTADO DEL PERIODO', $resultadoPeriodo, $ventaNeta, true),
             ],
-            'nota' => 'ER intermedio automático: ventas (FAC/DEV), gastos de flujo mapeados y nómina/comisiones del módulo. No incluye costo de ventas (inventario/compras/fletes) ni fracciones contables del Excel.',
+            'nota' => 'ER mensual alineado al Excel (Estado del Resultado Intermedio). '
+                .'Mes calendario completo. Personal de sede 100% a su sede; áreas prorrateadas por % de ventas netas. '
+                .'Costo de ventas: compras/fletes/insumos/repuestos del flujo; inventario inicial/final aún manual (0). '
+                .'Comisiones bancarias / Cashea / POS pendientes de tesorería.',
         ];
     }
 
@@ -169,16 +306,36 @@ class EstadoResultadosService
 
     /**
      * @param  list<string>  $columnas
-     * @return array{nomina: array<string, float>, comisiones: array<string, float>, total: array<string, float>}
+     * @param  array<string, float>  $ventaNetaProrrateo
+     * @return array{
+     *   nomina_sede: array<string, float>,
+     *   nomina_areas: array<string, float>,
+     *   comisiones_sede: array<string, float>,
+     *   comisiones_areas: array<string, float>,
+     *   nomina: array<string, float>,
+     *   comisiones: array<string, float>,
+     *   total: array<string, float>
+     * }
      */
-    private function personalPorSede(Carbon $desde, Carbon $hasta, array $columnas): array
+    private function personalPorSede(Carbon $desde, Carbon $hasta, array $columnas, array $ventaNetaProrrateo): array
     {
-        $nomina = $this->mapaVacio($columnas);
-        $comisiones = $this->mapaVacio($columnas);
-        $total = $this->mapaVacio($columnas);
+        $nominaSede = $this->mapaVacio($columnas);
+        $comisionesSede = $this->mapaVacio($columnas);
+        $poolNominaAreas = 0.0;
+        $poolComisionesAreas = 0.0;
+
+        $vacio = [
+            'nomina_sede' => $nominaSede,
+            'nomina_areas' => $this->mapaVacio($columnas),
+            'comisiones_sede' => $comisionesSede,
+            'comisiones_areas' => $this->mapaVacio($columnas),
+            'nomina' => $this->mapaVacio($columnas),
+            'comisiones' => $this->mapaVacio($columnas),
+            'total' => $this->mapaVacio($columnas),
+        ];
 
         if (! Schema::hasTable('nomina_periodos')) {
-            return compact('nomina', 'comisiones', 'total');
+            return $vacio;
         }
 
         $periodos = NominaPeriodo::query()
@@ -203,38 +360,72 @@ class EstadoResultadosService
 
             $grupos = $this->payroll->gastosPersonal($regs, $liqs, $tasa);
             foreach ($grupos as $g) {
-                $col = $this->columnaDesdeGrupo($g, $columnas);
+                $n = round((float) ($g['total_nomina'] ?? 0), 2);
+                $c = round((float) ($g['total_comisiones'] ?? 0), 2);
+                if (abs($n) < 0.005 && abs($c) < 0.005) {
+                    continue;
+                }
+
+                if ($this->grupoEsArea($g)) {
+                    $poolNominaAreas = round($poolNominaAreas + $n, 2);
+                    $poolComisionesAreas = round($poolComisionesAreas + $c, 2);
+
+                    continue;
+                }
+
+                $col = $this->columnaSedeDeGrupo($g, $columnas);
                 if ($col === null) {
                     continue;
                 }
-                $n = round((float) ($g['total_nomina'] ?? 0), 2);
-                $c = round((float) ($g['total_comisiones'] ?? 0), 2);
-                $nomina[$col] = round(($nomina[$col] ?? 0) + $n, 2);
-                $comisiones[$col] = round(($comisiones[$col] ?? 0) + $c, 2);
-                $total[$col] = round(($total[$col] ?? 0) + $n + $c, 2);
+                $nominaSede[$col] = round(($nominaSede[$col] ?? 0) + $n, 2);
+                $comisionesSede[$col] = round(($comisionesSede[$col] ?? 0) + $c, 2);
             }
         }
 
-        $this->rellenarTotal($nomina);
-        $this->rellenarTotal($comisiones);
-        $this->rellenarTotal($total);
+        $nominaAreas = $this->prorratearPoolPorVentas($poolNominaAreas, $ventaNetaProrrateo, $columnas);
+        $comisionesAreas = $this->prorratearPoolPorVentas($poolComisionesAreas, $ventaNetaProrrateo, $columnas);
 
-        return compact('nomina', 'comisiones', 'total');
+        $this->rellenarTotal($nominaSede);
+        $this->rellenarTotal($comisionesSede);
+
+        $nomina = $this->mapaVacio($columnas);
+        $comisiones = $this->mapaVacio($columnas);
+        $total = $this->mapaVacio($columnas);
+        $this->sumarMapa($nomina, $nominaSede);
+        $this->sumarMapa($nomina, $nominaAreas);
+        $this->sumarMapa($comisiones, $comisionesSede);
+        $this->sumarMapa($comisiones, $comisionesAreas);
+        $this->sumarMapa($total, $nomina);
+        $this->sumarMapa($total, $comisiones);
+
+        return [
+            'nomina_sede' => $nominaSede,
+            'nomina_areas' => $nominaAreas,
+            'comisiones_sede' => $comisionesSede,
+            'comisiones_areas' => $comisionesAreas,
+            'nomina' => $nomina,
+            'comisiones' => $comisiones,
+            'total' => $total,
+        ];
+    }
+
+    /** @param  array<string, mixed>  $grupo */
+    private function grupoEsArea(array $grupo): bool
+    {
+        $tipo = (string) ($grupo['tipo'] ?? '');
+        $clave = (string) ($grupo['clave'] ?? '');
+
+        return $tipo === 'AREA' || str_starts_with($clave, 'AREA|');
     }
 
     /**
      * @param  array<string, mixed>  $grupo
      * @param  list<string>  $columnas
      */
-    private function columnaDesdeGrupo(array $grupo, array $columnas): ?string
+    private function columnaSedeDeGrupo(array $grupo, array $columnas): ?string
     {
-        $tipo = (string) ($grupo['tipo'] ?? '');
         $clave = (string) ($grupo['clave'] ?? '');
         $nombre = mb_strtoupper((string) ($grupo['nombre'] ?? ''), 'UTF-8');
-
-        if ($tipo === 'AREA' || str_starts_with($clave, 'AREA|')) {
-            return in_array('ADMON', $columnas, true) ? 'ADMON' : ($columnas[0] ?? null);
-        }
 
         $codigo = $clave;
         if (str_contains($clave, '|')) {
@@ -245,14 +436,101 @@ class EstadoResultadosService
             return $codigo;
         }
 
-        // Alias por nombre
         foreach ($columnas as $col) {
-            if ($col === $nombre || str_contains($nombre, $col)) {
+            if ($col === 'ADMON' || $col === 'OTROS') {
+                continue;
+            }
+            if ($col === $nombre || str_contains($nombre, $col) || str_contains($col, $nombre)) {
                 return $col;
             }
         }
 
-        return in_array('ADMON', $columnas, true) ? 'ADMON' : null;
+        return null;
+    }
+
+    /**
+     * @param  array<string, float>  $ventaNetaProrrateo
+     * @param  list<string>  $columnas
+     * @return array<string, float>
+     */
+    private function prorratearPoolPorVentas(float $pool, array $ventaNetaProrrateo, array $columnas): array
+    {
+        $out = $this->mapaVacio($columnas);
+        if (abs($pool) < 0.005) {
+            return $out;
+        }
+
+        $sedesPeso = array_values(array_filter(
+            array_keys($ventaNetaProrrateo),
+            fn ($c) => $c !== '_TOTAL' && $c !== 'ADMON' && $c !== 'OTROS'
+        ));
+        if ($sedesPeso === []) {
+            $sedesPeso = array_values(array_filter(
+                $columnas,
+                fn ($c) => $c !== 'ADMON' && $c !== 'OTROS'
+            ));
+        }
+        if ($sedesPeso === []) {
+            if (in_array('ADMON', $columnas, true)) {
+                $out['ADMON'] = round($pool, 2);
+                $this->rellenarTotal($out);
+            }
+
+            return $out;
+        }
+
+        $pesos = [];
+        $sumaPesos = 0.0;
+        foreach ($sedesPeso as $sede) {
+            $peso = max(0.0, (float) ($ventaNetaProrrateo[$sede] ?? 0));
+            $pesos[$sede] = $peso;
+            $sumaPesos += $peso;
+        }
+
+        $repartoCompleto = [];
+        if ($sumaPesos < 0.01) {
+            $igual = round($pool / count($sedesPeso), 2);
+            $acum = 0.0;
+            foreach ($sedesPeso as $i => $sede) {
+                if ($i === count($sedesPeso) - 1) {
+                    $repartoCompleto[$sede] = round($pool - $acum, 2);
+                } else {
+                    $repartoCompleto[$sede] = $igual;
+                    $acum = round($acum + $igual, 2);
+                }
+            }
+        } else {
+            $partes = [];
+            $asignado = 0.0;
+            foreach ($sedesPeso as $sede) {
+                $raw = ($pool * $pesos[$sede]) / $sumaPesos;
+                $entero = floor($raw * 100) / 100;
+                $partes[$sede] = ['monto' => $entero, 'frac' => $raw - $entero];
+                $asignado = round($asignado + $entero, 2);
+            }
+            $restanteCents = (int) round(($pool - $asignado) * 100);
+            uasort($partes, fn ($a, $b) => $b['frac'] <=> $a['frac']);
+            foreach (array_keys($partes) as $sede) {
+                if ($restanteCents === 0) {
+                    break;
+                }
+                $delta = $restanteCents > 0 ? 0.01 : -0.01;
+                $partes[$sede]['monto'] = round($partes[$sede]['monto'] + $delta, 2);
+                $restanteCents += $restanteCents > 0 ? -1 : 1;
+            }
+            foreach ($partes as $sede => $p) {
+                $repartoCompleto[$sede] = round((float) $p['monto'], 2);
+            }
+        }
+
+        foreach ($repartoCompleto as $sede => $monto) {
+            if (in_array($sede, $columnas, true)) {
+                $out[$sede] = $monto;
+            }
+        }
+        $this->rellenarTotal($out);
+
+        return $out;
     }
 
     /**
@@ -260,52 +538,66 @@ class EstadoResultadosService
      * @return array{
      *   por_clave: array<string, array<string, float>>,
      *   otros: array<string, float>,
-     *   otros_detalle: list<array{codigo: string, etiqueta: string, montos: array<string, float>}>
+     *   otros_detalle: list<array{codigo: string, etiqueta: string, montos: array<string, float>}>,
+     *   diferencial_compras: array<string, float>,
+     *   diferencial_ventas: array<string, float>
      * }
      */
     private function agregarFlujoPorConcepto(Carbon $desde, Carbon $hasta, array $columnas): array
     {
-        $porClave = [];
+        $porClave = [
+            'vacaciones_motivo' => $this->mapaVacio($columnas),
+            'liquidaciones_motivo' => $this->mapaVacio($columnas),
+        ];
         $codigoAClave = [];
+        $tipoAClave = [];
+
+        foreach (config('estado_resultados.costo_ventas', []) as $linea) {
+            $this->registrarFichaTipoGasto($linea, $columnas, $porClave, $codigoAClave, $tipoAClave);
+        }
         foreach (config('estado_resultados.secciones', []) as $sec) {
             foreach ($sec['lineas'] as $linea) {
-                $porClave[$linea['clave']] = $this->mapaVacio($columnas);
-                foreach ($linea['codigos'] as $cod) {
-                    $codigoAClave[$this->normCodigo($cod)] = $linea['clave'];
-                }
+                $this->registrarFichaTipoGasto($linea, $columnas, $porClave, $codigoAClave, $tipoAClave);
             }
         }
-        $excluidos = array_map(fn ($c) => $this->normCodigo($c), config('estado_resultados.excluidos', []));
-        $otros = $this->mapaVacio($columnas);
-        $otrosPorCodigo = [];
-
-        if (! Schema::hasTable('flujo_cajas')) {
-            return ['por_clave' => $porClave, 'otros' => $otros, 'otros_detalle' => []];
+        // Excel: vacaciones = motivo VACACIONAL y/o tipo 026 - VACACIONES PERSONAL
+        $codigoAClave['026'] = 'vacaciones_motivo';
+        foreach (config('finanzas_tipos_gasto.tipos_gasto', []) as $label) {
+            if ($this->codigoDeTipoGasto((string) $label) === '026') {
+                $tipoAClave[$this->normTipo((string) $label)] = 'vacaciones_motivo';
+            }
         }
 
-        $select = ['sede', 'tipo_gasto', 'monto_usd'];
+        $excluidos = array_map(fn ($c) => $this->normCodigo($c), config('estado_resultados.excluidos', []));
+        $codigosConocidos = array_keys($codigoAClave);
+        usort($codigosConocidos, fn ($a, $b) => strlen((string) $b) <=> strlen((string) $a));
+
+        $otros = $this->mapaVacio($columnas);
+        $otrosPorCodigo = [];
+        $difCompras = $this->mapaVacio($columnas);
+        $difVentas = $this->mapaVacio($columnas);
+
+        if (! Schema::hasTable('flujo_cajas')) {
+            return [
+                'por_clave' => $porClave,
+                'otros' => $otros,
+                'otros_detalle' => [],
+                'diferencial_compras' => $difCompras,
+                'diferencial_ventas' => $difVentas,
+            ];
+        }
+
+        $select = ['sede', 'tipo_gasto', 'monto_usd', 'motivo', 'diferencial_cambiario', 'tipo', 'categoria_egreso'];
 
         $rows = FlujoCaja::query()
             ->vigentes()
             ->where('oculto', false)
-            ->where('tipo', 'egreso')
             ->whereBetween('fecha', [$desde->toDateString(), $hasta->toDateString()])
             ->get($select);
 
         $soloUna = count($columnas) === 1 ? $columnas[0] : null;
 
         foreach ($rows as $row) {
-            $tipoGasto = trim((string) ($row->tipo_gasto ?? ''));
-            $codigo = $this->codigoDeTipoGasto($tipoGasto);
-            if ($codigo !== '' && in_array($codigo, $excluidos, true)) {
-                continue;
-            }
-
-            $monto = round((float) ($row->monto_usd ?? 0), 2);
-            if (abs($monto) < 0.005) {
-                continue;
-            }
-
             $sede = $this->normalizarSede((string) ($row->sede ?? ''));
             if ($sede === '') {
                 $sede = 'ADMON';
@@ -318,7 +610,46 @@ class EstadoResultadosService
                 $sede = in_array('ADMON', $columnas, true) ? 'ADMON' : ($columnas[0] ?? 'ADMON');
             }
 
-            $clave = $codigo !== '' ? ($codigoAClave[$codigo] ?? null) : null;
+            $dif = round((float) ($row->diferencial_cambiario ?? 0), 2);
+            if (abs($dif) >= 0.005) {
+                $tipoMov = strtolower((string) ($row->tipo ?? ''));
+                if ($tipoMov === 'ingreso') {
+                    $difVentas[$sede] = round(($difVentas[$sede] ?? 0) + $dif, 2);
+                } else {
+                    $difCompras[$sede] = round(($difCompras[$sede] ?? 0) + $dif, 2);
+                }
+            }
+
+            if (strtolower((string) ($row->tipo ?? '')) !== 'egreso') {
+                continue;
+            }
+
+            $monto = round((float) ($row->monto_usd ?? 0), 2);
+            if (abs($monto) < 0.005) {
+                continue;
+            }
+
+            $motivo = mb_strtoupper(trim((string) ($row->motivo ?? '')), 'UTF-8');
+            if ($motivo !== '' && (str_contains($motivo, 'VACACIONAL') || str_contains($motivo, 'VACACION'))) {
+                $porClave['vacaciones_motivo'][$sede] = round(($porClave['vacaciones_motivo'][$sede] ?? 0) + $monto, 2);
+
+                continue;
+            }
+            if ($motivo !== '' && str_contains($motivo, 'LIQUIDACION')) {
+                $porClave['liquidaciones_motivo'][$sede] = round(($porClave['liquidaciones_motivo'][$sede] ?? 0) + $monto, 2);
+
+                continue;
+            }
+
+            $tipoGasto = trim((string) ($row->tipo_gasto ?? ''));
+            $codigo = $this->codigoDeTipoGasto($tipoGasto, $codigosConocidos);
+            if ($codigo !== '' && in_array($codigo, $excluidos, true)) {
+                continue;
+            }
+
+            $clave = $tipoAClave[$this->normTipo($tipoGasto)]
+                ?? ($codigo !== '' ? ($codigoAClave[$codigo] ?? null) : null);
+
             if ($clave === null) {
                 $otros[$sede] = round(($otros[$sede] ?? 0) + $monto, 2);
                 $ck = $codigo !== '' ? $codigo : '_sin';
@@ -343,6 +674,8 @@ class EstadoResultadosService
         }
         unset($mapa);
         $this->rellenarTotal($otros);
+        $this->rellenarTotal($difCompras);
+        $this->rellenarTotal($difVentas);
 
         $otrosDetalle = [];
         foreach ($otrosPorCodigo as $det) {
@@ -351,12 +684,92 @@ class EstadoResultadosService
         }
         usort($otrosDetalle, fn ($a, $b) => ($b['montos']['_TOTAL'] <=> $a['montos']['_TOTAL']));
 
-        return ['por_clave' => $porClave, 'otros' => $otros, 'otros_detalle' => $otrosDetalle];
+        return [
+            'por_clave' => $porClave,
+            'otros' => $otros,
+            'otros_detalle' => $otrosDetalle,
+            'diferencial_compras' => $difCompras,
+            'diferencial_ventas' => $difVentas,
+        ];
     }
 
-    private function codigoDeTipoGasto(string $tipoGasto): string
+    /**
+     * Registra una ficha del Excel: suma todos los tipo_gasto (código + etiqueta catálogo).
+     *
+     * @param  array{clave: string, concepto: string, codigos: list<string>, tipos?: list<string>}  $linea
+     * @param  list<string>  $columnas
+     * @param  array<string, array<string, float>>  $porClave
+     * @param  array<string, string>  $codigoAClave
+     * @param  array<string, string>  $tipoAClave
+     */
+    private function registrarFichaTipoGasto(
+        array $linea,
+        array $columnas,
+        array &$porClave,
+        array &$codigoAClave,
+        array &$tipoAClave
+    ): void {
+        $clave = (string) $linea['clave'];
+        if (! isset($porClave[$clave])) {
+            $porClave[$clave] = $this->mapaVacio($columnas);
+        }
+
+        foreach ($linea['codigos'] ?? [] as $cod) {
+            $c = $this->normCodigo((string) $cod);
+            if ($c === '') {
+                continue;
+            }
+            $codigoAClave[$c] = $clave;
+            foreach (config('finanzas_tipos_gasto.tipos_gasto', []) as $label) {
+                if ($this->codigoDeTipoGasto((string) $label) === $c) {
+                    $tipoAClave[$this->normTipo((string) $label)] = $clave;
+                }
+            }
+        }
+        foreach ($linea['tipos'] ?? [] as $tipo) {
+            $tipoAClave[$this->normTipo((string) $tipo)] = $clave;
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $lineas
+     * @param  list<string>  $columnas
+     * @return array<string, float>
+     */
+    private function sumarLineasMontos(array $lineas, array $columnas): array
     {
-        if (preg_match('/^(\d+)/', trim($tipoGasto), $m)) {
+        $out = $this->mapaVacio($columnas);
+        foreach ($lineas as $l) {
+            if (! empty($l['es_total'])) {
+                continue;
+            }
+            $this->sumarMapa($out, $l['montos'] ?? []);
+        }
+
+        return $out;
+    }
+
+    /**
+     * Extrae el código del tipo_gasto. Si hay lista de códigos conocidos,
+     * prioriza el más largo (0141 antes que 014).
+     *
+     * @param  list<string>  $codigosConocidos
+     */
+    private function codigoDeTipoGasto(string $tipoGasto, array $codigosConocidos = []): string
+    {
+        $t = trim($tipoGasto);
+        if ($t === '') {
+            return '';
+        }
+
+        foreach ($codigosConocidos as $cod) {
+            $cod = (string) $cod;
+            if ($cod !== '' && (str_starts_with($t, $cod.' ') || str_starts_with($t, $cod.'-') || $t === $cod)) {
+                return $this->normCodigo($cod);
+            }
+        }
+
+        if (preg_match('/^(\d+)/', $t, $m)) {
             return $this->normCodigo($m[1]);
         }
 
@@ -366,6 +779,15 @@ class EstadoResultadosService
     private function normCodigo(string $codigo): string
     {
         return trim($codigo);
+    }
+
+    private function normTipo(string $tipo): string
+    {
+        $t = mb_strtoupper(trim($tipo), 'UTF-8');
+        $t = str_replace(['Á', 'É', 'Í', 'Ó', 'Ú', 'Ñ'], ['A', 'E', 'I', 'O', 'U', 'N'], $t);
+        $t = preg_replace('/\s+/', ' ', $t) ?? $t;
+
+        return $t;
     }
 
     private function normalizarSede(string $sede): string
@@ -436,6 +858,73 @@ class EstadoResultadosService
         }
 
         return $out;
+    }
+
+    /**
+     * Inventario inicial y final ingresados manualmente por mes y sede.
+     *
+     * @param  list<string>  $columnas
+     * @return array{0: array<string, float>, 1: array<string, float>}
+     */
+    private function inventariosManuales(string $mes, array $columnas): array
+    {
+        $ini = $this->mapaVacio($columnas);
+        $fin = $this->mapaVacio($columnas);
+
+        if (! Schema::hasTable('estado_resultados_inventarios')) {
+            return [$ini, $fin];
+        }
+
+        $rows = DB::table('estado_resultados_inventarios')
+            ->where('mes', $mes)
+            ->get(['sede', 'inventario_inicial', 'inventario_final']);
+
+        foreach ($rows as $row) {
+            $sede = strtoupper(trim((string) $row->sede));
+            if (array_key_exists($sede, $ini)) {
+                $ini[$sede] = round((float) $row->inventario_inicial, 2);
+                $fin[$sede] = round((float) $row->inventario_final, 2);
+            }
+        }
+
+        $this->rellenarTotal($ini);
+        $this->rellenarTotal($fin);
+
+        return [$ini, $fin];
+    }
+
+    /**
+     * Suma algebraica del costo de los traslados de mercancía entre sedes (TRA en ajustes_inventario).
+     *
+     * @param  list<string>  $columnas
+     * @return array<string, float>
+     */
+    private function trasladosCostoPorSede(Carbon $desde, Carbon $hasta, array $columnas): array
+    {
+        $mapa = $this->mapaVacio($columnas);
+
+        if (! Schema::hasTable('ajustes_inventario') || ! Schema::hasColumn('ajustes_inventario', 'costo_unitario')) {
+            return $mapa;
+        }
+
+        $rows = DB::table('ajustes_inventario')
+            ->whereRaw("UPPER(TRIM(tipo_movimiento)) = 'TRA'")
+            ->whereBetween('fecha', [$desde->toDateString(), $hasta->toDateString()])
+            ->selectRaw('UPPER(TRIM(sede)) as sede')
+            ->selectRaw('SUM(cantidad * COALESCE(costo_unitario, 0)) as valor')
+            ->groupBy(DB::raw('UPPER(TRIM(sede))'))
+            ->get();
+
+        foreach ($rows as $row) {
+            $sede = strtoupper(trim((string) $row->sede));
+            if (array_key_exists($sede, $mapa)) {
+                $mapa[$sede] = round((float) $row->valor, 2);
+            }
+        }
+
+        $this->rellenarTotal($mapa);
+
+        return $mapa;
     }
 
     /**

@@ -15,11 +15,7 @@ class EstadoResultadosController extends Controller
 
     public function index(Request $request)
     {
-        $desde = Carbon::parse($request->input('desde', now()->startOfMonth()->toDateString()))->startOfDay();
-        $hasta = Carbon::parse($request->input('hasta', now()->toDateString()))->startOfDay();
-        if ($hasta->lt($desde)) {
-            [$desde, $hasta] = [$hasta, $desde];
-        }
+        [$mes, $desde, $hasta] = $this->periodoMensual($request);
 
         $sede = trim((string) $request->input('sede', ''));
         $sede = $sede !== '' ? $sede : null;
@@ -29,6 +25,7 @@ class EstadoResultadosController extends Controller
 
         return view('finanzas.estado_resultados', [
             'reporte' => $reporte,
+            'mes' => $mes,
             'desde' => $desde->toDateString(),
             'hasta' => $hasta->toDateString(),
             'sede' => $sede,
@@ -36,18 +33,62 @@ class EstadoResultadosController extends Controller
         ]);
     }
 
+    public function guardarInventarios(Request $request)
+    {
+        $data = $request->validate([
+            'mes' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'sede' => ['nullable', 'string', 'max:40'],
+            'inventario_inicial' => ['nullable', 'array'],
+            'inventario_inicial.*' => ['nullable', 'numeric'],
+            'inventario_final' => ['nullable', 'array'],
+            'inventario_final.*' => ['nullable', 'numeric'],
+        ]);
+
+        $mes = $data['mes'];
+        $iniciales = $data['inventario_inicial'] ?? [];
+        $finales = $data['inventario_final'] ?? [];
+        $sedes = array_values(array_unique(array_merge(array_keys($iniciales), array_keys($finales))));
+        $ahora = now();
+        $userId = auth()->id();
+
+        foreach ($sedes as $sedeKey) {
+            $sedeNorm = strtoupper(trim((string) $sedeKey));
+            if ($sedeNorm === '') {
+                continue;
+            }
+            $ini = round((float) ($iniciales[$sedeKey] ?? 0), 2);
+            $fin = round((float) ($finales[$sedeKey] ?? 0), 2);
+
+            \Illuminate\Support\Facades\DB::table('estado_resultados_inventarios')->updateOrInsert(
+                ['mes' => $mes, 'sede' => $sedeNorm],
+                [
+                    'inventario_inicial' => $ini,
+                    'inventario_final' => $fin,
+                    'updated_by' => $userId,
+                    'updated_at' => $ahora,
+                    'created_at' => $ahora,
+                ]
+            );
+        }
+
+        $query = ['mes' => $mes];
+        if (! empty($data['sede'])) {
+            $query['sede'] = $data['sede'];
+        }
+
+        return redirect()
+            ->route('finanzas.estado_resultados', $query)
+            ->with('status', 'Inventarios inicial y final guardados para '.$mes.'.');
+    }
+
     public function export(Request $request): StreamedResponse
     {
-        $desde = Carbon::parse($request->input('desde', now()->startOfMonth()->toDateString()))->startOfDay();
-        $hasta = Carbon::parse($request->input('hasta', now()->toDateString()))->startOfDay();
-        if ($hasta->lt($desde)) {
-            [$desde, $hasta] = [$hasta, $desde];
-        }
+        [$mes, $desde, $hasta] = $this->periodoMensual($request);
         $sede = trim((string) $request->input('sede', ''));
         $sede = $sede !== '' ? $sede : null;
 
         $reporte = $this->er->armar($desde, $hasta, $sede);
-        $filename = 'estado_resultados_'.$desde->format('Ymd').'_'.$hasta->format('Ymd').'.csv';
+        $filename = 'estado_resultados_'.$mes.'.csv';
 
         return response()->streamDownload(function () use ($reporte) {
             $out = fopen('php://output', 'w');
@@ -66,33 +107,14 @@ class EstadoResultadosController extends Controller
                 fputcsv($out, $row);
             };
 
-            fputcsv($out, ['INGRESOS OPERACIONALES']);
-            foreach ($reporte['ingresos'] as $l) {
-                $writeLinea($l);
-            }
-            fputcsv($out, []);
-            fputcsv($out, ['GASTOS DE PERSONAL (NÓMINA)']);
-            foreach ($reporte['personal'] as $l) {
-                $writeLinea($l);
-            }
-            foreach ($reporte['secciones'] as $sec) {
-                fputcsv($out, []);
-                fputcsv($out, [$sec['titulo']]);
-                foreach ($sec['lineas'] as $l) {
+            foreach ($reporte['bloques'] ?? [] as $bloque) {
+                if (! empty($bloque['titulo'])) {
+                    fputcsv($out, []);
+                    fputcsv($out, [$bloque['titulo']]);
+                }
+                foreach ($bloque['lineas'] ?? [] as $l) {
                     $writeLinea($l);
                 }
-            }
-            if (! empty($reporte['otros_flujo'])) {
-                fputcsv($out, []);
-                fputcsv($out, ['OTROS']);
-                foreach ($reporte['otros_flujo'] as $l) {
-                    $writeLinea($l);
-                }
-            }
-            fputcsv($out, []);
-            fputcsv($out, ['RESUMEN']);
-            foreach (['venta_neta', 'gastos', 'resultado'] as $k) {
-                $writeLinea($reporte['totales'][$k]);
             }
             fputcsv($out, []);
             fputcsv($out, [$reporte['nota']]);
@@ -100,5 +122,27 @@ class EstadoResultadosController extends Controller
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+    /**
+     * El ER es mensual: un mes calendario completo (01 → último día).
+     *
+     * @return array{0: string, 1: Carbon, 2: Carbon} mes Y-m, desde, hasta
+     */
+    private function periodoMensual(Request $request): array
+    {
+        $raw = trim((string) $request->input('mes', ''));
+        if ($raw === '' && $request->filled('desde')) {
+            // Compatibilidad con enlaces viejos que mandaban desde/hasta.
+            $raw = Carbon::parse($request->input('desde'))->format('Y-m');
+        }
+        if ($raw === '' || ! preg_match('/^\d{4}-\d{2}$/', $raw)) {
+            $raw = now()->format('Y-m');
+        }
+
+        $inicio = Carbon::createFromFormat('Y-m-d', $raw.'-01')->startOfMonth()->startOfDay();
+        $fin = $inicio->copy()->endOfMonth()->startOfDay();
+
+        return [$raw, $inicio, $fin];
     }
 }

@@ -766,6 +766,7 @@ Route::middleware(['auth', 'permission:finanzas.ver'])->prefix('finanzas')->grou
     Route::get('/gasto-directivos', [\App\Http\Controllers\GastoDirectivosController::class, 'index'])->name('finanzas.gasto_directivos');
     Route::get('/gasto-directivos/reporte', [\App\Http\Controllers\GastoDirectivosController::class, 'reporte'])->name('finanzas.gasto_directivos.reporte');
     Route::get('/estado-resultados', [\App\Http\Controllers\EstadoResultadosController::class, 'index'])->name('finanzas.estado_resultados');
+    Route::post('/estado-resultados/inventarios', [\App\Http\Controllers\EstadoResultadosController::class, 'guardarInventarios'])->name('finanzas.estado_resultados.inventarios');
     Route::get('/estado-resultados/export', [\App\Http\Controllers\EstadoResultadosController::class, 'export'])->name('finanzas.estado_resultados.export');
     Route::get('/gastos-fijos', [FinanzasController::class, 'gastosFijos'])->name('finanzas.gastos_fijos');
     Route::get('/gastos-fijos/pendientes', [FinanzasController::class, 'getGastosFijosParaVincular'])->name('finanzas.gastos_fijos.pendientes');
