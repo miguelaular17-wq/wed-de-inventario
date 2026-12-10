@@ -115,7 +115,7 @@
 @section('content')
 <div class="tesoreria-page">
     <div class="tesoreria-head">
-        <h1>Panel de Tesorería</h1>
+        <h1>Lotes de punto de venta</h1>
         <div class="tesoreria-actions">
             <button type="button" onclick="document.getElementById('modalBanco').style.display='flex'" style="padding: 8px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; border: none; background: #3b82f6; color: white;">
                 + Registrar Ingreso Banco
@@ -124,6 +124,11 @@
                 + Registrar Lote POS
             </button>
         </div>
+    </div>
+
+    <div style="display:flex; gap:6px; border-bottom:1px solid #e2e8f0; margin:0 0 16px;">
+        <a href="{{ route('tesoreria.lote_pos.index') }}" style="padding:9px 16px; border-radius:8px 8px 0 0; font-weight:700; font-size:.88rem; text-decoration:none; border:1px solid transparent; margin-bottom:-1px; color:#475569;">Lotes de punto de venta</a>
+        <a href="{{ route('tesoreria.dashboard') }}" style="padding:9px 16px; border-radius:8px 8px 0 0; font-weight:700; font-size:.88rem; text-decoration:none; border:1px solid #e2e8f0; border-bottom-color:white; margin-bottom:-1px; background:white; color:#1d4ed8;">Ingresos bancarios y Tesorería</a>
     </div>
 
     @if(session('success'))

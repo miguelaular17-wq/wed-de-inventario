@@ -22,14 +22,37 @@ class TesoreriaCajaController extends Controller
 
         $this->asegurarCajas();
 
-        $cajaId = $request->filled('caja_id') ? (int) $request->query('caja_id') : null;
         $hoy = now()->toDateString();
-        $desde = $this->fecha($request->query('desde')) ?? $hoy;
-        $hasta = $this->fecha($request->query('hasta')) ?? $hoy;
-        if ($hasta < $desde) {
-            [$desde, $hasta] = [$hasta, $desde];
+        if ($request->boolean('limpiar')) {
+            $request->session()->forget('tesoreria.caja.filtros');
+            $desde = $hoy;
+            $hasta = $hoy;
+            $cajaId = null;
+            $q = '';
+        } elseif ($request->hasAny(['desde', 'hasta', 'caja_id', 'q'])) {
+            $cajaId = $request->filled('caja_id') ? (int) $request->query('caja_id') : null;
+            $desde = $this->fecha($request->query('desde')) ?? $hoy;
+            $hasta = $this->fecha($request->query('hasta')) ?? $hoy;
+            if ($hasta < $desde) {
+                [$desde, $hasta] = [$hasta, $desde];
+            }
+            $q = trim((string) $request->query('q', ''));
+            $request->session()->put('tesoreria.caja.filtros', [
+                'desde' => $desde,
+                'hasta' => $hasta,
+                'caja_id' => $cajaId,
+                'q' => $q,
+            ]);
+        } else {
+            $guardados = (array) $request->session()->get('tesoreria.caja.filtros', []);
+            $desde = $this->fecha($guardados['desde'] ?? null) ?? $hoy;
+            $hasta = $this->fecha($guardados['hasta'] ?? null) ?? $hoy;
+            if ($hasta < $desde) {
+                [$desde, $hasta] = [$hasta, $desde];
+            }
+            $cajaId = ! empty($guardados['caja_id']) ? (int) $guardados['caja_id'] : null;
+            $q = trim((string) ($guardados['q'] ?? ''));
         }
-        $q = trim((string) $request->query('q', ''));
 
         $cajas = TesoreriaCaja::query()->orderBy('orden')->orderBy('id')->get();
 
@@ -353,6 +376,8 @@ class TesoreriaCajaController extends Controller
         return redirect()->route('tesoreria.caja.index', array_filter([
             'desde' => $request->input('volver_desde'),
             'hasta' => $request->input('volver_hasta'),
+            'caja_id' => $request->input('volver_caja_id'),
+            'q' => $request->input('volver_q'),
         ]))->with('success', $etiqueta.' registrado.');
     }
 

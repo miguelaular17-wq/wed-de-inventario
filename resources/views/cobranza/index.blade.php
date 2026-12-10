@@ -4,22 +4,22 @@
 
 @section('content')
 <div class="dashboard-container py-4" style="padding: 20px; max-width: 1400px; margin: 0 auto;">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-        <h2 style="color: var(--blue); font-weight: 600; margin: 0;">Dashboard Global de Cobranza</h2>
+    <div class="cob-head">
+        <h2 class="cob-titulo">Dashboard Global de Cobranza</h2>
         
-        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-            <a href="{{ route('cobranza.facturas_cerradas') }}" class="btn" style="background-color: #475569; border: none; padding: 10px 20px; font-weight: 600; cursor: pointer; color: white; border-radius: 6px; text-decoration: none;">
+        <div class="cob-acciones">
+            <a href="{{ route('cobranza.facturas_cerradas') }}" class="cob-btn cob-btn--gris">
                 Facturas cerradas
             </a>
-            <a href="{{ route('cobranza.pdf', ['mostrar_clientes' => $mostrar_clientes ?? 'todos']) }}" target="_blank" class="btn" style="background-color: #dc3545; border: none; padding: 10px 20px; font-weight: 600; cursor: pointer; color: white; border-radius: 6px; text-decoration: none;">
+            <a href="{{ route('cobranza.pdf', ['mostrar_clientes' => $mostrar_clientes ?? 'todos']) }}" target="_blank" class="cob-btn cob-btn--rojo">
                 📄 Descargar PDF
             </a>
-            <a href="{{ route('cobranza.pdf_deudores_unicos', array_filter(['mostrar_clientes' => $mostrar_clientes ?? 'todos', 'filtro_sede' => $filtro_sede ?? null, 'buscar_cliente' => $buscar_cliente ?? null, 'fecha_desde' => $fecha_desde ?? null, 'fecha_hasta' => $fecha_hasta ?? null, 'filtro_estatus' => $filtro_estatus ?? null])) }}" target="_blank" class="btn" style="background-color: #1e3a8a; border: none; padding: 10px 20px; font-weight: 600; cursor: pointer; color: white; border-radius: 6px; text-decoration: none;">
+            <a href="{{ route('cobranza.pdf_deudores_unicos', array_filter(['mostrar_clientes' => $mostrar_clientes ?? 'todos', 'filtro_sede' => $filtro_sede ?? null, 'buscar_cliente' => $buscar_cliente ?? null, 'fecha_desde' => $fecha_desde ?? null, 'fecha_hasta' => $fecha_hasta ?? null, 'filtro_estatus' => $filtro_estatus ?? null])) }}" target="_blank" class="cob-btn cob-btn--azul">
                 👥 Deudores únicos
             </a>
             <form action="{{ route('cobranza.guardar_resumen') }}" method="POST">
                 @csrf
-                <button type="submit" class="btn" style="background-color: #198754; border: none; padding: 10px 20px; font-weight: 600; cursor: pointer; color: white; border-radius: 6px;">
+                <button type="submit" class="cob-btn cob-btn--verde">
                     💾 Guardar Resumen
                 </button>
             </form>
@@ -120,67 +120,120 @@
             color: #334155;
             transition: all 0.2s ease;
         }
+        /* Organización: cabecera, acciones, indicadores y filtros */
+        .cob-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px 16px; margin-bottom: 20px; }
+        .cob-titulo { color: var(--blue); font-weight: 600; margin: 0; font-size: 1.5rem; }
+        .cob-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .cob-acciones form { margin: 0; }
+        .cob-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: 8px; color: #fff; font-family: inherit; font-size: .85rem; font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; cursor: pointer; }
+        .cob-btn:hover { color: #fff; filter: brightness(.92); }
+        .cob-btn--gris { background: #475569; }
+        .cob-btn--rojo { background: #dc3545; }
+        .cob-btn--azul { background: #1e3a8a; }
+        .cob-btn--verde { background: #198754; }
+        .cob-btn--primario { background: var(--blue); }
+        .cob-btn--neutro { background: #6c757d; }
+        .cob-indicadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; align-items: start; margin-bottom: 28px; }
+        .cob-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(15, 23, 42, .05); }
+        .cob-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 18px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
+        .cob-card-head h4 { margin: 0; font-size: .95rem; font-weight: 700; color: #0f172a; letter-spacing: .01em; }
+        .cob-card-date { font-size: .75rem; font-weight: 600; color: #475569; background: #e2e8f0; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+        .cob-bar-wrap { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; }
+        .cob-bar { width: 54px; height: 6px; background: #e2e8f0; border-radius: 999px; overflow: hidden; flex-shrink: 0; }
+        .cob-bar > span { display: block; height: 100%; border-radius: 999px; background: #2563eb; }
+        .indicadores-table td, .indicadores-table th { font-variant-numeric: tabular-nums; }
+        .cob-detalle-head { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+        .cob-filtros-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(15, 23, 42, .04); }
+        .cob-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+        .cob-filtros label { font-weight: 600; color: #475569; font-size: .8rem; white-space: nowrap; }
+        .cob-filtros input[type="text"],
+        .cob-filtros input[type="date"],
+        .cob-filtros select { padding: 6px 9px; border: 1px solid #cbd5e1; border-radius: 7px; outline: none; background: #fff; font-size: .83rem; color: #0f172a; }
+        .cob-filtros input[type="text"]:focus,
+        .cob-filtros input[type="date"]:focus,
+        .cob-filtros select:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.1); }
+        .cob-badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: .72rem; font-weight: 700; white-space: nowrap; letter-spacing: .02em; }
+        .cob-badge--critico { background: #fee2e2; color: #b91c1c; }
+        .cob-badge--moroso { background: #fef3c7; color: #a16207; }
+        .cob-badge--reciente { background: #dcfce7; color: #15803d; }
+        .cob-badge--mayor { background: #dbeafe; color: #1d4ed8; }
+        .cob-badge--apartado { background: #f1f5f9; color: #475569; }
+        .cob-row-actions { display: grid; grid-template-columns: repeat(3, minmax(72px, 1fr)); gap: 4px; min-width: 224px; }
+        .cob-act { display: inline-flex; align-items: center; justify-content: center; gap: 3px; width: 100%; padding: 4px 6px; font-size: .71rem; font-weight: 600; border-radius: 6px; cursor: pointer; text-decoration: none; white-space: nowrap; border: 1px solid transparent; font-family: inherit; line-height: 1.25; box-sizing: border-box; }
+        .cob-act:hover { filter: brightness(.95); }
+        .cob-act--abonar { background: #f0fdf4; border-color: #86efac; color: #166534; }
+        .cob-act--pagado { background: #f8fafc; border-color: #cbd5e1; color: #334155; }
+        .cob-act--apartado { background: #f8fafc; border-color: #cbd5e1; color: #475569; }
+        .cob-act--apartado.is-on { background: #e2e8f0; border-color: #64748b; color: #1e293b; }
+        .cob-act--mayor { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+        .cob-act--mayor.is-on { background: #dbeafe; border-color: #2563eb; color: #1e40af; }
+        .cob-act--llamadas { background: #eff6ff; border-color: #93c5fd; color: #1e40af; }
+        .cob-act--edocuenta { background: #fef3c7; border-color: #fbbf24; color: #b45309; }
+        .client-table td { padding: 10px 12px; font-variant-numeric: tabular-nums; }
+        .client-table th { padding: 10px 12px; font-size: .76rem; white-space: nowrap; }
         .client-table tbody tr:hover td {
             background-color: #f8fafc;
         }
     </style>
 
-    <div style="display: flex; gap: 40px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 40px;">
+    <div class="cob-indicadores">
         <!-- TABLA 1: POR SEDE -->
-        <div style="flex: 1; min-width: 350px;">
-            <h4 style="text-align: center; color: black; font-weight: bold; font-size: 1.1rem; margin-bottom: 10px;">
-                INDICADORES DE COBRANZA POR SEDE AL<br>
-                {{ date('d/m/Y') }}
-            </h4>
-            <div class="panel shadow-sm" style="border-radius: 10px; overflow: hidden; border: 1px solid #e5e7eb;">
-                <table class="indicadores-table">
-                    <thead>
-                        <tr>
-                            <th style="text-align: left;">SEDE <span>▼</span></th>
-                            <th>CLIENTE</th>
-                            <th style="text-align: right;">SALDO</th>
-                            <th style="text-align: right;">% GLOBAL</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach($porSede as $s)
-                            @php
-                                $porcentaje = $gran_total_saldo > 0 ? round(($s->total_saldo / $gran_total_saldo) * 100) : 0;
-                            @endphp
-                            <tr>
-                                <td style="text-align: left; text-transform: uppercase;">{{ str_replace('INVERSIONES DORAL PARAGUANA', 'DORAL', $s->sede_nombre) }}</td>
-                                <td style="text-align: center;">{{ $s->total_clientes }}</td>
-                                <td style="text-align: right;">{{ number_format($s->total_saldo, 2, ',', '.') }}</td>
-                                <td style="text-align: right;">{{ $porcentaje }}%</td>
-                            </tr>
-                        @endforeach
-                        <tr class="row-total">
-                            <td style="text-align: left;">Total general</td>
-                            <td style="text-align: center;">{{ $gran_total_clientes }}</td>
-                            <td style="text-align: right;">{{ number_format($gran_total_saldo, 2, ',', '.') }}</td>
-                            <td style="text-align: right;">100%</td>
-                        </tr>
-                    </tbody>
-                </table>
+        <div class="cob-card">
+            <div class="cob-card-head">
+                <h4>Indicadores por Sede</h4>
+                <span class="cob-card-date">Al {{ date('d/m/Y') }}</span>
             </div>
+            <table class="indicadores-table">
+                <thead>
+                    <tr>
+                        <th style="text-align: left;">Sede</th>
+                        <th>Clientes</th>
+                        <th style="text-align: right;">Saldo ($)</th>
+                        <th style="text-align: right;">% Global</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($porSede as $s)
+                        @php
+                            $porcentaje = $gran_total_saldo > 0 ? round(($s->total_saldo / $gran_total_saldo) * 100) : 0;
+                        @endphp
+                        <tr>
+                            <td style="text-align: left; text-transform: uppercase; font-weight: 600;">{{ str_replace('INVERSIONES DORAL PARAGUANA', 'DORAL', $s->sede_nombre) }}</td>
+                            <td style="text-align: center;">{{ $s->total_clientes }}</td>
+                            <td style="text-align: right;">{{ number_format($s->total_saldo, 2, ',', '.') }}</td>
+                            <td style="text-align: right;">
+                                <span class="cob-bar-wrap">
+                                    <span class="cob-bar"><span style="width: {{ min(100, $porcentaje) }}%;"></span></span>
+                                    <span style="min-width: 34px; text-align: right;">{{ $porcentaje }}%</span>
+                                </span>
+                            </td>
+                        </tr>
+                    @endforeach
+                    <tr class="row-total">
+                        <td style="text-align: left;">Total general</td>
+                        <td style="text-align: center;">{{ $gran_total_clientes }}</td>
+                        <td style="text-align: right;">{{ number_format($gran_total_saldo, 2, ',', '.') }}</td>
+                        <td style="text-align: right;">100%</td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
 
         <!-- TABLA 2: POR ESTATUS -->
-        <div style="flex: 1; min-width: 350px;">
-            <h4 style="text-align: center; color: black; font-weight: bold; font-size: 1.1rem; margin-bottom: 10px;">
-                INDICADORES DE COBRANZA POR ESTATUS<br>
-                AL {{ date('d/m/Y') }}
-            </h4>
-            <div class="panel shadow-sm" style="border-radius: 10px; overflow: hidden; border: 1px solid #e5e7eb;">
-                <table class="indicadores-table">
-                    <thead>
-                        <tr>
-                            <th style="text-align: left;">ESTATUS <span>▼</span></th>
-                            <th>CLIENTE</th>
-                            <th style="text-align: right;">SALDO</th>
-                            <th style="text-align: right;">% GLOBAL</th>
-                        </tr>
-                    </thead>
+        <div class="cob-card">
+            <div class="cob-card-head">
+                <h4>Indicadores por Estatus</h4>
+                <span class="cob-card-date">Al {{ date('d/m/Y') }}</span>
+            </div>
+            <table class="indicadores-table">
+                <thead>
+                    <tr>
+                        <th style="text-align: left;">Estatus</th>
+                        <th>Clientes</th>
+                        <th style="text-align: right;">Saldo ($)</th>
+                        <th style="text-align: right;">% Global</th>
+                    </tr>
+                </thead>
                     <tbody>
                         @php
                             // Inicializar estatus para que aparezcan siempre, aunque esten en 0
@@ -209,6 +262,13 @@
                                 $slugEstatus = str_replace(' ', '-', strtolower($estatus));
                                 $class = 'row-' . $slugEstatus;
                                 $hasBreakdown = in_array($estatus, ['CRITICO','MOROSO','RECIENTE','APARTADO','VENTAS AL MAYOR']);
+                                $barColor = match($estatus) {
+                                    'CRITICO' => '#ef4444',
+                                    'MOROSO' => '#eab308',
+                                    'RECIENTE' => '#22c55e',
+                                    'VENTAS AL MAYOR' => '#3b82f6',
+                                    default => '#94a3b8',
+                                };
                             @endphp
                             <tr class="{{ $class }} estatus-toggle-row" data-estatus="{{ $estatus }}"
                                 onclick="toggleBreakdown('{{ $estatus }}')"
@@ -221,7 +281,12 @@
                                 </td>
                                 <td style="text-align: center;">{{ $datos['clientes'] }}</td>
                                 <td style="text-align: right;">{{ number_format($datos['saldo'], 2, ',', '.') }}</td>
-                                <td style="text-align: right;">{{ $porcentaje }}%</td>
+                                <td style="text-align: right;">
+                                    <span class="cob-bar-wrap">
+                                        <span class="cob-bar"><span style="width: {{ min(100, $porcentaje) }}%; background: {{ $barColor }};"></span></span>
+                                        <span style="min-width: 34px; text-align: right;">{{ $porcentaje }}%</span>
+                                    </span>
+                                </td>
                             </tr>
                             @if($hasBreakdown)
                             @php
@@ -252,25 +317,25 @@
                         </tr>
                     </tbody>
                 </table>
-            </div>
         </div>
     </div>
 
     <!-- TABLA COMPARATIVA SEMANAL -->
     @if(!empty($fechas_semanal) && count($fechas_semanal) > 1)
-        <div style="margin-bottom: 40px; overflow-x: auto;">
-            <h4 style="text-align: center; color: black; font-weight: bold; font-size: 1.1rem; margin-bottom: 10px;">
-                COMPARATIVA SEMANAL DE EFECTIVIDAD
-            </h4>
-            <div class="panel shadow-sm" style="border-radius: 10px; overflow: hidden; border: 1px solid #e5e7eb;">
+        <div class="cob-card" style="margin-bottom: 32px;">
+            <div class="cob-card-head">
+                <h4>Comparativa Semanal de Efectividad</h4>
+                <span class="cob-card-date">{{ count($fechas_semanal) }} cortes</span>
+            </div>
+            <div style="overflow-x: auto;">
                 <table class="indicadores-table" style="text-align: center;">
                     <thead>
-                        <tr style="background-color: #5b9bd5; color: white;">
-                            <th style="background-color: #5b9bd5; color: white; border-right: 1px solid #fff;">ESTATUS</th>
+                        <tr>
+                            <th style="text-align: left;">Estatus</th>
                             @foreach($fechas_semanal as $index => $fecha)
-                                <th style="background-color: #5b9bd5; color: white; border-right: 1px solid #fff;">LUNES<br>{{ $fecha }}</th>
+                                <th style="text-align: right; border-left: 1px solid #e2e8f0;">Lunes {{ $fecha }}</th>
                                 @if($index > 0)
-                                    <th style="background-color: #5b9bd5; color: white; border-right: 1px solid #fff;">% DE<br>EFECTIVIDAD<br>AL {{ $fecha }}</th>
+                                    <th style="text-align: right; background: #f1f5f9; color: #334155;">% Efect. {{ $fecha }}</th>
                                 @endif
                             @endforeach
                         </tr>
@@ -279,29 +344,32 @@
                         @foreach($semanal_list as $row)
                             @php $class = 'row-' . strtolower($row['estatus']); @endphp
                             <tr class="{{ $class }}">
-                                <td style="text-align: left; font-weight: bold;">{{ $row['estatus'] }}</td>
+                                <td style="text-align: left; font-weight: 700;">{{ $row['estatus'] }}</td>
                                 @foreach($row['lunes'] as $index => $data)
-                                    <td style="text-align: right;">
-                                        {{ $data['saldo'] > 0 ? number_format($data['saldo'], 2, ',', '.') : '-' }}
+                                    <td style="text-align: right; border-left: 1px solid rgba(148,163,184,.2);">
+                                        {{ $data['saldo'] > 0 ? number_format($data['saldo'], 2, ',', '.') : '—' }}
                                     </td>
                                     @if($index > 0)
                                         @php
-                                            $efectColor = '#334155';
+                                            $efectBg = '#f1f5f9';
+                                            $efectColor = '#475569';
                                             if ($data['efectividad'] !== '-') {
                                                 $efectVal = floatval(str_replace('%', '', $data['efectividad']));
-                                                if ($efectVal > 0) $efectColor = '#dc2626';
-                                                elseif ($efectVal < 0) $efectColor = '#16a34a';
+                                                if ($efectVal > 0) { $efectBg = '#fee2e2'; $efectColor = '#b91c1c'; }
+                                                elseif ($efectVal < 0) { $efectBg = '#dcfce7'; $efectColor = '#15803d'; }
                                             }
                                         @endphp
-                                        <td style="text-align: right; font-weight: 600; color: {{ $efectColor }} !important;">
-                                            {{ $data['efectividad'] }}
+                                        <td style="text-align: right;">
+                                            <span style="display:inline-block; min-width:44px; text-align:center; padding:2px 7px; border-radius:999px; font-size:.78rem; font-weight:700; background:{{ $efectBg }}; color:{{ $efectColor }};">
+                                                {{ $data['efectividad'] }}
+                                            </span>
                                         </td>
                                     @endif
                                 @endforeach
                             </tr>
                         @endforeach
                         <tr class="row-total">
-                            <td style="text-align: left;">TOTALES</td>
+                            <td style="text-align: left;">Totales</td>
                             @foreach($fechas_semanal as $index => $fecha)
                                 @php
                                     $colTotal = 0;
@@ -309,8 +377,8 @@
                                         $colTotal += $row['lunes'][$index]['saldo'];
                                     }
                                 @endphp
-                                <td style="text-align: right;">
-                                    {{ $colTotal > 0 ? number_format($colTotal, 2, ',', '.') : '-' }}
+                                <td style="text-align: right; border-left: 1px solid #e2e8f0;">
+                                    {{ $colTotal > 0 ? number_format($colTotal, 2, ',', '.') : '—' }}
                                 </td>
                                 @if($index > 0)
                                     @php
@@ -323,7 +391,7 @@
                                             $totalEfect = round((($prevTotal - $colTotal) / $prevTotal) * 100, 0) . '%';
                                         }
                                     @endphp
-                                    <td style="text-align: right;">{{ $totalEfect }}</td>
+                                    <td style="text-align: right; font-weight: 700;">{{ $totalEfect }}</td>
                                 @endif
                             @endforeach
                         </tr>
@@ -336,25 +404,25 @@
     <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 40px 0;">
 
     <!-- TABLA DETALLADA DE CLIENTES -->
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+    <div class="cob-detalle-head">
         <h3 style="color: var(--blue); font-weight: 600; margin: 0;">Detalle de Clientes</h3>
         
-        <form method="GET" action="{{ route('cobranza.index') }}" style="display: flex; gap: 10px; align-items: center; margin: 0; flex-wrap: wrap; justify-content: flex-end;">
-            <input type="text" name="buscar_cliente" value="{{ $buscar_cliente ?? '' }}" placeholder="Buscar cliente..." style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; outline: none; background: #fff; min-width: 200px;">
+        <form method="GET" action="{{ route('cobranza.index') }}" class="cob-filtros-card cob-filtros">
+            <input type="text" name="buscar_cliente" value="{{ $buscar_cliente ?? '' }}" placeholder="Buscar cliente..." style="flex: 1 1 160px; min-width: 140px;">
             
-            <div style="display: flex; align-items: center; gap: 5px;">
-                <label style="font-weight: 600; color: #4b5563; font-size: 0.9rem;">Desde:</label>
-                <input type="date" name="fecha_desde" value="{{ $fecha_desde ?? '' }}" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; outline: none; background: #fff;">
+            <div style="display: flex; align-items: center; gap: 4px;">
+                <label>Desde:</label>
+                <input type="date" name="fecha_desde" value="{{ $fecha_desde ?? '' }}">
             </div>
             
-            <div style="display: flex; align-items: center; gap: 5px;">
-                <label style="font-weight: 600; color: #4b5563; font-size: 0.9rem;">Hasta:</label>
-                <input type="date" name="fecha_hasta" value="{{ $fecha_hasta ?? '' }}" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; outline: none; background: #fff;">
+            <div style="display: flex; align-items: center; gap: 4px;">
+                <label>Hasta:</label>
+                <input type="date" name="fecha_hasta" value="{{ $fecha_hasta ?? '' }}">
             </div>
 
-            <div style="display: flex; align-items: center; gap: 5px;">
-                <label style="font-weight: 600; color: #4b5563; font-size: 0.9rem;">Sede:</label>
-                <select name="filtro_sede" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; outline: none; background: #fff; min-width: 150px;">
+            <div style="display: flex; align-items: center; gap: 4px;">
+                <label>Sede:</label>
+                <select name="filtro_sede" style="min-width: 115px;">
                     <option value="">Todas</option>
                     @foreach($sedes as $s)
                         <option value="{{ $s }}" {{ ($filtro_sede ?? '') === $s ? 'selected' : '' }}>{{ $s }}</option>
@@ -362,9 +430,9 @@
                 </select>
             </div>
 
-            <div style="display: flex; align-items: center; gap: 5px;">
-                <label style="font-weight: 600; color: #4b5563; font-size: 0.9rem;">Estatus:</label>
-                <select name="filtro_estatus" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; outline: none; background: #fff; min-width: 140px;">
+            <div style="display: flex; align-items: center; gap: 4px;">
+                <label>Estatus:</label>
+                <select name="filtro_estatus" style="min-width: 115px;">
                     <option value="">Todos</option>
                     <option value="CRITICO" {{ ($filtro_estatus ?? '') === 'CRITICO' ? 'selected' : '' }}>🔴 Crítico</option>
                     <option value="MOROSO" {{ ($filtro_estatus ?? '') === 'MOROSO' ? 'selected' : '' }}>🟡 Moroso</option>
@@ -374,28 +442,28 @@
                 </select>
             </div>
 
-            <div style="display: flex; align-items: center; gap: 5px;">
-                <label style="font-weight: 600; color: #4b5563; font-size: 0.9rem;">Tipo Cliente:</label>
+            <div style="display: flex; align-items: center; gap: 4px;">
+                <label>Tipo:</label>
                 @if($puede_cambiar_tipo_cliente ?? true)
-                    <select name="mostrar_clientes" style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; outline: none; background: #fff; min-width: 150px;">
+                    <select name="mostrar_clientes" style="min-width: 115px;">
                         <option value="todos" {{ ($mostrar_clientes ?? 'todos') === 'todos' ? 'selected' : '' }}>Todos</option>
                         <option value="regulares" {{ ($mostrar_clientes ?? 'todos') === 'regulares' ? 'selected' : '' }}>Solo Regulares</option>
                         <option value="personales" {{ ($mostrar_clientes ?? 'todos') === 'personales' ? 'selected' : '' }}>Solo Personales</option>
                     </select>
                 @else
                     <input type="hidden" name="mostrar_clientes" value="{{ $mostrar_clientes }}">
-                    <span style="padding: 8px 12px; border: 1px solid #ccc; border-radius: 6px; background: #f8fafc; min-width: 150px; display:inline-block; font-weight:600; color:#334155;">
+                    <span style="padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 7px; background: #f8fafc; font-size: .83rem; font-weight: 600; color: #334155;">
                         {{ \App\Models\User::COBRANZA_CLIENTES_OPCIONES[$mostrar_clientes] ?? 'Todos' }}
                     </span>
                 @endif
             </div>
             
-            <button type="submit" class="btn primary" style="background-color: var(--blue); border: none; padding: 8px 16px; font-weight: 600; cursor: pointer; color: white; border-radius: 6px;">
+            <button type="submit" class="cob-btn cob-btn--primario" style="padding: 7px 14px;">
                 Buscar
             </button>
 
             @if(($filtro_sede ?? '') || ($buscar_cliente ?? '') || ($fecha_desde ?? '') || ($fecha_hasta ?? '') || ($filtro_estatus ?? '') || (($mostrar_clientes ?? 'todos') !== 'todos'))
-                <a href="{{ route('cobranza.index') }}" class="btn secondary" style="padding: 8px 12px; font-size: 0.85rem; border-radius: 6px; text-decoration: none; background-color: #6c757d; color: white;">Limpiar Filtros</a>
+                <a href="{{ route('cobranza.index') }}" class="cob-btn cob-btn--neutro" style="padding: 7px 12px;">Limpiar</a>
             @endif
         </form>
     </div>
@@ -460,38 +528,40 @@
                             <td style="text-align: center; color: #4b5563; font-weight: 500;">{{ $dias }}</td>
                             <td style="text-align: center;">
                                 @if($c->estatus === 'CRITICO')
-                                    <span style="background: #ff0000; color: white; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: bold;">CRÍTICO</span>
+                                    <span class="cob-badge cob-badge--critico">CRÍTICO</span>
                                 @elseif($c->estatus === 'MOROSO')
-                                    <span style="background: #ffff00; color: black; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: bold;">MOROSO</span>
+                                    <span class="cob-badge cob-badge--moroso">MOROSO</span>
                                 @elseif($c->estatus === 'RECIENTE')
-                                    <span style="background: #92d050; color: black; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: bold;">RECIENTE</span>
+                                    <span class="cob-badge cob-badge--reciente">RECIENTE</span>
                                 @elseif($c->estatus === 'VENTAS AL MAYOR')
-                                    <span style="background: #dbeafe; color: #1d4ed8; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: bold;">VENTAS AL MAYOR</span>
+                                    <span class="cob-badge cob-badge--mayor">VENTAS AL MAYOR</span>
                                 @else
-                                    <span style="background: #f3f4f6; color: black; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; font-weight: bold;">APARTADO</span>
+                                    <span class="cob-badge cob-badge--apartado">APARTADO</span>
                                 @endif
                             </td>
-                            <td style="text-align: center;" onclick="event.stopPropagation();">
-                                @if($c->id_documento && $c->sede)
-                                    <a class="btn secondary" href="{{ route('cobranza.flujo.index', ['factura_sede' => $c->sede, 'factura_doc' => $c->id_documento]) }}" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; border: 1px solid #86efac; background-color: #f0fdf4; color: #166534; text-decoration: none; margin-right: 4px;" title="Registrar el pago en el flujo de caja de Cobranza">
-                                        💵 Abonar
-                                    </a>
-                                @endif
-                                <button type="button" class="btn secondary" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; border: 1px solid #ccc; background-color: #f8f9fa; cursor: pointer; color: #333;" onclick='marcarPagado(@json($claveNota), this)'>
-                                    Pagado
-                                </button>
-                                <button type="button" class="btn secondary" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; margin-left: 4px; cursor: pointer; {{ !empty($c->es_apartado) ? 'border: 1px solid #64748b; background-color: #e2e8f0; color: #334155;' : 'border: 1px solid #cbd5e1; background-color: #f8fafc; color: #475569;' }}" onclick='marcarApartado(@json($claveNota), this)' title="{{ !empty($c->es_apartado) ? 'Quitar de apartado' : 'Marcar como apartado (sale en el indicador de arriba)' }}">
-                                    {{ !empty($c->es_apartado) ? '✓ Apartado' : 'Apartado' }}
-                                </button>
-                                <button type="button" class="btn secondary" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; margin-left: 4px; cursor: pointer; {{ !empty($c->es_ventas_mayor) ? 'border: 1px solid #2563eb; background-color: #dbeafe; color: #1d4ed8;' : 'border: 1px solid #93c5fd; background-color: #eff6ff; color: #1d4ed8;' }}" onclick='marcarVentasMayor(@json($claveNota), this)' title="{{ !empty($c->es_ventas_mayor) ? 'Quitar de Ventas al Mayor' : 'Marcar como Ventas al Mayor (sale en el indicador de arriba)' }}">
-                                    {{ !empty($c->es_ventas_mayor) ? '✓ Mayor' : 'Mayor' }}
-                                </button>
-                                <button type="button" class="btn secondary" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; border: 1px solid #93c5fd; background-color: #eff6ff; cursor: pointer; color: #1e40af; margin-left: 4px;" onclick="abrirModalLlamadas(@json($c->codigo), @json($c->cliente), @json($c->telefono_celular ?? ''))">
-                                    📞 Llamadas
-                                </button>
-                                <button type="button" class="btn secondary" style="padding: 2px 8px; font-size: 0.7rem; font-weight: 600; border-radius: 4px; border: 1px solid #fbbf24; background-color: #fef3c7; cursor: pointer; color: #d97706; margin-left: 4px;" onclick='abrirModalEstadoCuenta(@json($c->codigo), @json($c->cliente))'>
-                                    📝 Edo. Cuenta
-                                </button>
+                            <td onclick="event.stopPropagation();">
+                                <div class="cob-row-actions">
+                                    @if($c->id_documento && $c->sede)
+                                        <a class="cob-act cob-act--abonar" href="{{ route('cobranza.flujo.index', ['factura_sede' => $c->sede, 'factura_doc' => $c->id_documento]) }}" title="Registrar el pago en el flujo de caja de Cobranza">
+                                            💵 Abonar
+                                        </a>
+                                    @endif
+                                    <button type="button" class="cob-act cob-act--pagado" onclick='marcarPagado(@json($claveNota), this)'>
+                                        Pagado
+                                    </button>
+                                    <button type="button" class="cob-act cob-act--edocuenta" onclick='abrirModalEstadoCuenta(@json($c->codigo), @json($c->cliente))'>
+                                        📝 Edo. Cta
+                                    </button>
+                                    <button type="button" class="cob-act cob-act--apartado {{ !empty($c->es_apartado) ? 'is-on' : '' }}" onclick='marcarApartado(@json($claveNota), this)' title="{{ !empty($c->es_apartado) ? 'Quitar de apartado' : 'Marcar como apartado (sale en el indicador de arriba)' }}">
+                                        {{ !empty($c->es_apartado) ? '✓ Apartado' : 'Apartado' }}
+                                    </button>
+                                    <button type="button" class="cob-act cob-act--mayor {{ !empty($c->es_ventas_mayor) ? 'is-on' : '' }}" onclick='marcarVentasMayor(@json($claveNota), this)' title="{{ !empty($c->es_ventas_mayor) ? 'Quitar de Ventas al Mayor' : 'Marcar como Ventas al Mayor (sale en el indicador de arriba)' }}">
+                                        {{ !empty($c->es_ventas_mayor) ? '✓ Mayor' : 'Mayor' }}
+                                    </button>
+                                    <button type="button" class="cob-act cob-act--llamadas" onclick='abrirModalLlamadas(@json($c->codigo), @json($c->cliente), @json($c->telefono_celular ?? ""))'>
+                                        📞 Llamadas
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                     @empty

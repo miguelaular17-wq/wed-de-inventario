@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Lotes de PV')
+@section('title', 'Lotes de punto de venta')
 
 @php
     $bancos = config('cuadre_caja.bancos_punto_venta', []);
@@ -75,12 +75,17 @@
 <div class="tesoreria-page">
     <div class="tesoreria-head">
         <div>
-            <h1>Lotes de PV</h1>
+            <h1>Lotes de punto de venta</h1>
             <p class="muted" style="margin:4px 0 0;">Lotes de punto de venta (incluye los que vienen del arqueo de caja).</p>
         </div>
         <div class="tesoreria-actions">
             <button type="button" class="btn-pv" onclick="document.getElementById('modalPos').style.display='flex'">+ Registrar lote</button>
         </div>
+    </div>
+
+    <div style="display:flex; gap:6px; border-bottom:1px solid #e2e8f0; margin:0 0 16px;">
+        <a href="{{ route('tesoreria.lote_pos.index') }}" style="padding:9px 16px; border-radius:8px 8px 0 0; font-weight:700; font-size:.88rem; text-decoration:none; border:1px solid #e2e8f0; border-bottom-color:white; margin-bottom:-1px; background:white; color:#1d4ed8;">Lotes de punto de venta</a>
+        <a href="{{ route('tesoreria.dashboard') }}" style="padding:9px 16px; border-radius:8px 8px 0 0; font-weight:700; font-size:.88rem; text-decoration:none; border:1px solid transparent; margin-bottom:-1px; color:#475569;">Ingresos bancarios y Tesorería</a>
     </div>
 
     @if(session('success'))

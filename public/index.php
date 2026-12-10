@@ -16,7 +16,10 @@ $response = $kernel->handle(
     $request = Illuminate\Http\Request::capture()
 );
 
-\Illuminate\Support\Facades\Log::info('TOTAL REQUEST: ' . round((microtime(true) - $inicioGlobal) * 1000, 2) . ' ms');
+$duracionMs = round((microtime(true) - $inicioGlobal) * 1000, 2);
+if ($duracionMs >= 1000) {
+    \Illuminate\Support\Facades\Log::warning('SLOW REQUEST (' . $request->method() . ' ' . $request->path() . '): ' . $duracionMs . ' ms');
+}
 
 $response->send();
 

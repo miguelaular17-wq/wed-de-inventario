@@ -199,7 +199,7 @@
                                         @endphp
                                         <span class="cat-sede {{ $stock > 0 ? 'has-stock' : 'no-stock' }} {{ $modoJrz && $esJrz ? 'cat-sede-jrz' : '' }} {{ $modoJrz ? 'cat-sede-con-ventas' : '' }}">
                                             <span class="cat-sede-top">
-                                                {{ config('inventario.display.'.$sedeCol, $sedeCol) }}
+                                                <span class="cat-sede-nombre" title="{{ config('inventario.display.'.$sedeCol, $sedeCol) }}">{{ config('inventario.display.'.$sedeCol, $sedeCol) }}</span>
                                                 <b>{{ $stock }}</b>
                                             </span>
                                             @if($modoJrz)

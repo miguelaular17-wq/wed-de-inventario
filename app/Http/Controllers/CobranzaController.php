@@ -13,9 +13,6 @@ class CobranzaController extends Controller
 {
     public function index(Request $request, CobranzaIndicatorService $indicadores, CobranzaHeaderHydrator $encabezados) {
         $t0 = microtime(true);
-        \Log::info('========== COBRANZA ==========');
-        \Log::info('URL: '.$request->fullUrl());
-        \Log::info('Método: '.$request->method());
 
         // Listener de diagnóstico solo activo en modo debug
         if (config('app.debug')) {
@@ -24,8 +21,6 @@ class CobranzaController extends Controller
                 \Log::info(sprintf('[SQL #%d] %.2f ms | %s', $queryCount, $query->time, $query->sql));
             });
         }
-
-        \Log::info('Inicio controlador');
 
         $t = microtime(true);
         $sedes = config('inventario.sedes_stock');

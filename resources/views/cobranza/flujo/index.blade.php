@@ -127,10 +127,6 @@
                 <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 5v14m7-7l-7 7-7-7"/></svg>
                 Nuevo Egreso
             </button>
-            <button type="button" class="cf-btn cf-btn-asiento" onclick="document.getElementById('cf-modal-asiento').classList.add('abierto')">
-                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-                Asiento contable
-            </button>
         </div>
     </div>
 

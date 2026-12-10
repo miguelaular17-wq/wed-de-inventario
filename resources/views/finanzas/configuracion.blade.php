@@ -13,7 +13,12 @@
 @endphp
 <div style="max-width: 1200px; margin: 0 auto;">
     <h1 style="margin: 0 0 4px;">Configuración de Finanzas</h1>
-    <p class="muted" style="margin: 0 0 18px;">Agrega opciones a los formularios sin tocar el sistema. Lo desactivado deja de aparecer en los formularios, pero los movimientos que ya lo usan no cambian.</p>
+    <p class="muted" style="margin: 0 0 14px;">Agrega opciones a los formularios sin tocar el sistema. Lo desactivado deja de aparecer en los formularios, pero los movimientos que ya lo usan no cambian.</p>
+
+    <div style="display:flex; gap:6px; border-bottom:1px solid #e2e8f0; margin:0 0 18px;">
+        <a href="{{ route('finanzas.configuracion') }}" style="padding:9px 16px; border-radius:8px 8px 0 0; font-weight:700; font-size:.88rem; text-decoration:none; border:1px solid #e2e8f0; border-bottom-color:white; margin-bottom:-1px; background:white; color:#1d4ed8;">Tipos de gasto y beneficiarios</a>
+        <a href="{{ route('finanzas.cuentas') }}" style="padding:9px 16px; border-radius:8px 8px 0 0; font-weight:700; font-size:.88rem; text-decoration:none; border:1px solid transparent; margin-bottom:-1px; color:#475569;">Cuentas bancarias</a>
+    </div>
 
     @if($errors->any())<div class="alert error" style="margin-bottom:12px;">{{ $errors->first() }}</div>@endif
 

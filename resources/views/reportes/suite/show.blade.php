@@ -23,19 +23,14 @@
 .rs-tab.activo { background:#1a4480; color:#fff; border-color:#1a4480; }
 .rs-filtros-card { padding:14px 16px; overflow:hidden; }
 .rs-filtros {
-    display:grid;
-    grid-template-columns:repeat(4, minmax(0, 1fr));
-    gap:12px 14px;
-    align-items:end;
+    display:flex;
+    flex-wrap:wrap;
+    align-items:flex-end;
+    gap:10px 12px;
 }
-@media (max-width: 1100px) {
-    .rs-filtros { grid-template-columns:repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 780px) {
-    .rs-filtros { grid-template-columns:repeat(2, minmax(0, 1fr)); }
-}
+.rs-filtros > label { flex:1 1 150px; max-width:240px; min-width:0; }
 @media (max-width: 520px) {
-    .rs-filtros { grid-template-columns:1fr; }
+    .rs-filtros > label { flex:1 1 100%; max-width:none; }
 }
 .rs-filtros label {
     display:flex;
@@ -68,8 +63,8 @@
     gap:8px;
     flex-wrap:wrap;
     align-items:center;
-    grid-column:1 / -1;
-    padding-top:2px;
+    margin-left:auto;
+    flex-shrink:0;
 }
 .rs-center { text-align:center; }
 .rs-panel-fit { display:inline-block; width:auto; max-width:100%; padding:0; text-align:left; vertical-align:top; }

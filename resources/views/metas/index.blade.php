@@ -10,18 +10,33 @@
         ? collect($sedesDisponibles ?? [])
         : $conteoPorSede->keys()->sort()->values();
     $inicioQ = $quincena['inicio']->toDateString();
-    $chip = fn (bool $activo, bool $conDatos) => 'display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;font-size:.78rem;font-weight:600;text-decoration:none;border:1px solid '
-        .($activo ? '#1a4480' : ($conDatos ? '#bfdbfe' : 'var(--border)')).';background:'
-        .($activo ? '#1a4480' : ($conDatos ? '#eff6ff' : '#f8fafc')).';color:'
-        .($activo ? '#fff' : ($conDatos ? '#1a4480' : 'var(--muted)')).';';
-    $burbuja = fn (bool $activo, bool $conDatos) => 'min-width:1.35rem;height:1.35rem;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;font-size:.72rem;line-height:1;background:'
-        .($activo ? '#fff' : ($conDatos ? '#1a4480' : '#cbd5e1')).';color:'.($activo ? '#1a4480' : '#fff').';';
+    $chip = fn (bool $activo, bool $conDatos) => 'display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;font-size:.75rem;font-weight:600;text-decoration:none;border:1px solid '
+        .($activo ? '#1a4480' : ($conDatos ? '#bfdbfe' : '#e2e8f0')).';background:'
+        .($activo ? '#1a4480' : ($conDatos ? '#eff6ff' : '#fff')).';color:'
+        .($activo ? '#fff' : ($conDatos ? '#1e40af' : '#94a3b8')).';';
+    $burbuja = fn (bool $activo, bool $conDatos) => 'min-width:1.25rem;height:1.25rem;padding:0 4px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;font-size:.69rem;font-weight:700;line-height:1;background:'
+        .($activo ? 'rgba(255,255,255,.22)' : ($conDatos ? '#1a4480' : '#cbd5e1')).';color:#fff;';
 @endphp
+<style>
+    .metas-top { display:flex; justify-content:space-between; align-items:flex-end; gap:14px; flex-wrap:wrap; margin-bottom:14px; }
+    .metas-filtros { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0; }
+    .metas-filtros input[type="search"], .metas-filtros select { padding:7px 10px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; font-size:.84rem; color:#0f172a; }
+    .metas-sedes-bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:12px; padding:10px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; }
+    .metas-pdf-link { font-size:.67rem; font-weight:700; text-decoration:none; color:inherit; opacity:.75; padding-left:5px; border-left:1px solid currentColor; }
+    .metas-pdf-link:hover { opacity:1; text-decoration:underline; }
+    #tabla-metas th { position:sticky; top:0; z-index:2; background:#f8fafc; font-size:.74rem; text-transform:uppercase; letter-spacing:.03em; color:#475569; padding:10px 10px; white-space:nowrap; border-bottom:2px solid #e2e8f0; }
+    #tabla-metas td { padding:9px 10px; vertical-align:middle; font-size:.83rem; font-variant-numeric:tabular-nums; }
+    #tabla-metas tbody tr:hover td { background:#f8fafc; }
+    .meta-quitar { background:#fef2f2 !important; color:#b91c1c !important; border:1px solid #fecaca !important; padding:4px 9px !important; font-size:.73rem !important; font-weight:600 !important; border-radius:6px !important; }
+    .meta-quitar:hover { background:#fee2e2 !important; }
+    .meta-resp-cambiar { background:#f1f5f9 !important; color:#334155 !important; border:1px solid #cbd5e1 !important; padding:2px 8px !important; font-size:.7rem !important; font-weight:600 !important; border-radius:6px !important; white-space:nowrap; }
+    .meta-resp-cambiar:hover { background:#e2e8f0 !important; }
+</style>
 <div class="panel nomina-page">
-    <div class="panel-header-flex">
+    <div class="metas-top">
         <div>
-            <h1 style="margin:0;">Metas de la quincena</h1>
-            <p class="muted" style="margin:4px 0 0;">
+            <h1 style="margin:0; font-size:1.45rem;">Metas de la quincena</h1>
+            <p class="muted" style="margin:4px 0 0; font-size:.84rem;">
                 {{ $quincena['etiqueta'] }}
                 @if($soloSusMetas)
                     · Productos meta donde eres el responsable.
@@ -29,10 +44,10 @@
                     · Solo las metas de tu sede. Asigna el responsable de cada producto.
                 @elseif($puedeMarcar)
                     · Marca productos desde Marketing → Sobre Stock
-                    @if(!empty($puedeEditarValor)) · Solo la gerente define el valor $/u. de comisión (por unidades vendidas, hasta la meta).@endif
+                    @if(!empty($puedeEditarValor)) · Solo la gerente define el valor $/u. de comisión.@endif
                 @else
                     · Productos asignados a tu sede
-                    @if(!empty($puedeEditarValor)) · Solo la gerente puede definir el valor $/u. de comisión del responsable.@endif
+                    @if(!empty($puedeEditarValor)) · Solo la gerente puede definir el valor $/u. de comisión.@endif
                 @endif
             </p>
         </div>
@@ -42,46 +57,42 @@
                 'q' => ($busqueda ?? '') !== '' ? $busqueda : null,
             ]);
         @endphp
-        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-            <form method="get" action="{{ route('metas.index') }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0;">
-                @if($sedeFiltro !== '')
-                    <input type="hidden" name="sede" value="{{ $sedeFiltro }}">
-                @endif
-                <label for="meta-buscar" class="muted" style="font-size:.8rem;font-weight:600;">Buscar</label>
-                <input
-                    id="meta-buscar"
-                    type="search"
-                    name="q"
-                    value="{{ $busqueda ?? '' }}"
-                    placeholder="Producto o responsable…"
-                    minlength="2"
-                    style="min-width:200px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:#fff;font-size:.85rem;"
-                >
-                <label for="meta-quincena" class="muted" style="font-size:.8rem;font-weight:600;">Quincena</label>
-                <select
-                    id="meta-quincena"
-                    name="inicio"
-                    @if(empty($buscaGlobal)) onchange="this.form.submit()" @endif
-                    style="padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:#fff;font-size:.85rem;{{ !empty($buscaGlobal) ? 'opacity:.55;' : '' }}"
-                    @if(!empty($buscaGlobal)) title="La búsqueda mira todas las quincenas" @endif
-                >
-                    @foreach($quincenas as $opc)
-                        <option
-                            value="{{ $opc['inicio'] }}"
-                            @selected($opc['inicio'] === $quincena['inicio']->toDateString())
-                        >
-                            {{ $opc['etiqueta'] }}
-                            @if($opc['es_actual']) (actual) @endif
-                            · {{ $opc['total'] }}
-                        </option>
-                    @endforeach
-                </select>
-                <button type="submit" class="btn secondary" style="padding:7px 12px;font-size:.82rem;">Buscar</button>
-                @if(($busqueda ?? '') !== '')
-                    <a href="{{ route('metas.index', array_filter(['inicio' => $inicioQ, 'sede' => $sedeFiltro ?: null])) }}" class="muted" style="font-size:.8rem;">Limpiar</a>
-                @endif
-            </form>
-        </div>
+        <form method="get" action="{{ route('metas.index') }}" class="metas-filtros">
+            @if($sedeFiltro !== '')
+                <input type="hidden" name="sede" value="{{ $sedeFiltro }}">
+            @endif
+            <input
+                id="meta-buscar"
+                type="search"
+                name="q"
+                value="{{ $busqueda ?? '' }}"
+                placeholder="Buscar producto o responsable…"
+                minlength="2"
+                style="min-width:210px;"
+            >
+            <select
+                id="meta-quincena"
+                name="inicio"
+                @if(empty($buscaGlobal)) onchange="this.form.submit()" @endif
+                style="{{ !empty($buscaGlobal) ? 'opacity:.55;' : '' }}"
+                @if(!empty($buscaGlobal)) title="La búsqueda mira todas las quincenas" @endif
+            >
+                @foreach($quincenas as $opc)
+                    <option
+                        value="{{ $opc['inicio'] }}"
+                        @selected($opc['inicio'] === $quincena['inicio']->toDateString())
+                    >
+                        {{ $opc['etiqueta'] }}
+                        @if($opc['es_actual']) (actual) @endif
+                        · {{ $opc['total'] }}
+                    </option>
+                @endforeach
+            </select>
+            <button type="submit" class="btn primary" style="padding:7px 14px; font-size:.84rem;">Buscar</button>
+            @if(($busqueda ?? '') !== '')
+                <a href="{{ route('metas.index', array_filter(['inicio' => $inicioQ, 'sede' => $sedeFiltro ?: null])) }}" class="muted" style="font-size:.8rem;">Limpiar</a>
+            @endif
+        </form>
     </div>
 
     @if(!empty($buscaGlobal))
@@ -102,8 +113,8 @@
     @endif
 
     @if($sedesMarcador->isNotEmpty())
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center;">
-            <span class="muted" style="font-size:.78rem;font-weight:600;margin-right:4px;">Sede</span>
+        <div class="metas-sedes-bar">
+            <span class="muted" style="font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin-right:2px;">Sede</span>
             @php $activo = $sedeFiltro === ''; @endphp
             <a href="{{ route('metas.index', $queryBase) }}" style="{{ $chip($activo, true) }}">
                 Todas
@@ -115,11 +126,11 @@
                     $activo = $sedeFiltro === $sede;
                 @endphp
                 <span style="{{ $chip($activo, $n > 0) }}">
-                    <a href="{{ route('metas.index', $queryBase + ['sede' => $sede]) }}" title="Ver solo {{ $sede }}" style="display:inline-flex;align-items:center;gap:6px;color:inherit;text-decoration:none;">
+                    <a href="{{ route('metas.index', $queryBase + ['sede' => $sede]) }}" title="Ver solo {{ $sede }}" style="display:inline-flex;align-items:center;gap:5px;color:inherit;text-decoration:none;">
                         {{ $sede }}
                         <span style="{{ $burbuja($activo, $n > 0) }}">{{ $n }}</span>
                     </a>
-                    <a href="{{ route('metas.reporte_avances', ['inicio' => $inicioQ, 'sede' => $sede]) }}" title="Descargar PDF de avances · {{ $sede }}" style="font-size:.68rem;opacity:.85;color:inherit;">PDF</a>
+                    <a href="{{ route('metas.reporte_avances', ['inicio' => $inicioQ, 'sede' => $sede]) }}" title="Descargar PDF de avances · {{ $sede }}" class="metas-pdf-link">PDF</a>
                 </span>
             @endforeach
         </div>
@@ -182,23 +193,23 @@
                                 </div>
                             @endif
                         </td>
-                        <td style="text-align:right;font-weight:600;">
+                        <td style="text-align:right;font-weight:600;white-space:nowrap;">
                             {{ $fmt($fila['cantidad_actual']) }} u.
                             @if(!empty($fila['es_area']))
-                                <div class="muted" style="font-size:.72rem;font-weight:400;">por vender</div>
+                                <div class="muted" style="font-size:.7rem;font-weight:400;">por vender</div>
                             @endif
                         </td>
-                        <td style="text-align:right;color:{{ $fila['vendido'] > 0 ? '#15803d' : 'var(--muted)' }};">
+                        <td style="text-align:right;white-space:nowrap;font-weight:700;color:{{ $fila['vendido'] > 0 ? '#15803d' : 'var(--muted)' }};">
                             {{ $fmt($fila['vendido']) }} u.
                         </td>
                         <td style="white-space:nowrap;{{ empty($fila['ultima_venta']) ? 'color:var(--muted);' : '' }}">
                             {{ !empty($fila['ultima_venta']) ? \Carbon\Carbon::parse($fila['ultima_venta'])->format('d/m/Y') : '—' }}
                         </td>
                         <td>
-                            <div style="min-width:110px;">
-                                <div class="muted" style="font-size:.75rem;margin-bottom:4px;">{{ $fmt($fila['avance_pct'], 1) }}%</div>
-                                <div style="height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
-                                    <div style="height:100%;width:{{ min(100, $fila['avance_pct']) }}%;background:{{ $fila['avance_pct'] >= 100 ? '#16a34a' : '#1a4480' }};"></div>
+                            <div style="min-width:96px;">
+                                <div style="font-size:.75rem;font-weight:700;color:{{ $fila['avance_pct'] >= 100 ? '#15803d' : ($fila['avance_pct'] > 0 ? '#1e40af' : '#94a3b8') }};margin-bottom:4px;">{{ $fmt($fila['avance_pct'], 1) }}%</div>
+                                <div style="height:6px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+                                    <div style="height:100%;width:{{ min(100, $fila['avance_pct']) }}%;background:{{ $fila['avance_pct'] >= 100 ? '#16a34a' : '#2563eb' }};"></div>
                                 </div>
                             </div>
                         </td>
@@ -212,7 +223,7 @@
                                     step="0.01"
                                     placeholder="0.00"
                                     value="{{ $fila['valor_unitario'] !== null ? number_format((float) $fila['valor_unitario'], 2, '.', '') : '' }}"
-                                    style="width:88px;padding:5px 8px;border-radius:8px;border:1px solid var(--border);text-align:right;font-size:.82rem;"
+                                    style="width:74px;padding:4px 7px;border-radius:7px;border:1px solid #cbd5e1;text-align:right;font-size:.82rem;"
                                     title="USD por unidad vendida (hasta la meta)"
                                 >
                                 <div class="muted meta-comision-est" style="font-size:.72rem;margin-top:3px;">
@@ -241,9 +252,9 @@
                                 $opts = $equiposPorSede[$fila['sede']] ?? [];
                                 $asignado = $fila['responsable_empleado_id'] ? (int) $fila['responsable_empleado_id'] : null;
                             @endphp
-                            <div class="meta-resp-nombre" style="display:{{ $asignado ? 'flex' : 'none' }};align-items:center;gap:8px;">
-                                <strong class="meta-resp-texto" style="font-size:.82rem;">{{ $fila['responsable_nombre'] }}</strong>
-                                <button type="button" class="btn secondary meta-resp-cambiar" style="padding:2px 8px;font-size:.72rem;">Cambiar</button>
+                            <div class="meta-resp-nombre" style="display:{{ $asignado ? 'flex' : 'none' }};align-items:center;justify-content:space-between;gap:8px;min-width:170px;">
+                                <strong class="meta-resp-texto" style="font-size:.8rem;line-height:1.25;">{{ $fila['responsable_nombre'] }}</strong>
+                                <button type="button" class="btn secondary meta-resp-cambiar">Cambiar</button>
                             </div>
                             <select
                                 class="meta-responsable"

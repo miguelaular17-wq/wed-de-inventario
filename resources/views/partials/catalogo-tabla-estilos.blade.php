@@ -94,7 +94,7 @@ main:has(.cat-page) {
 }
 .cat-table td {
     vertical-align: middle;
-    padding: 16px 20px;
+    padding: 10px 16px;
 }
 
 .cat-product { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
@@ -122,44 +122,46 @@ main:has(.cat-page) {
     padding: 2px 9px;
 }
 
-.cat-stock { display: flex; align-items: center; gap: 16px; }
+.cat-stock { display: flex; align-items: center; gap: 10px; }
 .cat-stock-global {
-    min-width: 78px;
+    min-width: 64px;
     text-align: center;
     background: #eff6ff;
     border: 1px solid #bfdbfe;
-    border-radius: 12px;
-    padding: 10px 12px;
+    border-radius: 10px;
+    padding: 7px 8px;
+    flex-shrink: 0;
 }
 .cat-stock-global strong {
     display: block;
-    font-size: 1.35rem;
+    font-size: 1.15rem;
     color: #1d4ed8;
     line-height: 1.1;
 }
 .cat-stock-global span {
-    font-size: 0.68rem;
+    font-size: 0.64rem;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: #64748b;
 }
 .cat-stock-ventas-total {
-    min-width: 78px;
+    min-width: 66px;
     text-align: center;
     background: #f0fdf4;
     border: 1px solid #bbf7d0;
-    border-radius: 12px;
-    padding: 10px 12px;
+    border-radius: 10px;
+    padding: 7px 8px;
+    flex-shrink: 0;
 }
 .cat-stock-ventas-total strong {
     display: block;
-    font-size: 1.35rem;
+    font-size: 1.15rem;
     color: #166534;
     line-height: 1.1;
 }
 .cat-stock-ventas-total span {
-    font-size: 0.68rem;
+    font-size: 0.64rem;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -167,31 +169,37 @@ main:has(.cat-page) {
 }
 .cat-stock-sedes {
     display: grid;
-    grid-template-columns: repeat(3, minmax(110px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(5, minmax(88px, 1fr));
+    gap: 5px;
     flex: 1;
 }
 .cat-sede {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 4px;
-    padding: 8px 10px;
-    border-radius: 10px;
-    font-size: 0.78rem;
+    gap: 2px;
+    padding: 5px 7px;
+    border-radius: 8px;
+    font-size: 0.72rem;
     font-weight: 600;
     border: 1px solid #e2e8f0;
     background: #f8fafc;
     color: #64748b;
+    min-width: 0;
 }
 .cat-sede-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 4px;
     width: 100%;
+    white-space: nowrap;
 }
-.cat-sede b { font-size: 0.95rem; }
+.cat-sede-nombre {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cat-sede b { font-size: 0.84rem; flex-shrink: 0; }
 .cat-sede.has-stock {
     background: #f0fdf4;
     border-color: #bbf7d0;
@@ -204,18 +212,19 @@ main:has(.cat-page) {
     color: #1e3a8a;
 }
 .cat-sede-con-ventas {
-    min-height: 52px;
+    min-height: 0;
 }
 .cat-sede-ventas {
     display: block;
     width: 100%;
     margin-top: 1px;
-    padding-top: 4px;
+    padding-top: 2px;
     border-top: 1px dashed #cbd5e1;
-    font-size: 0.72rem;
+    font-size: 0.66rem;
     font-weight: 700;
     color: #334155;
-    line-height: 1.25;
+    line-height: 1.15;
+    white-space: nowrap;
 }
 .cat-sede-jrz .cat-sede-ventas {
     border-top-color: #bfdbfe;
@@ -273,8 +282,11 @@ main:has(.cat-page) {
 }
 .cat-cashea-btn:hover { background: #ede9fe; }
 
+@media (max-width: 1360px) {
+    .cat-stock-sedes { grid-template-columns: repeat(4, minmax(84px, 1fr)); }
+}
 @media (max-width: 1100px) {
-    .cat-stock-sedes { grid-template-columns: repeat(2, minmax(100px, 1fr)); }
+    .cat-stock-sedes { grid-template-columns: repeat(3, minmax(84px, 1fr)); }
 }
 @media (max-width: 900px) {
     .cat-page { padding: 0 16px 32px; }

@@ -203,25 +203,40 @@
     let currentManuales = [];   // array of {sede_origen, cantidad, pendiente, accion}
     let since          = @json($stockUpdatedAt);
 
-    /* ── Métricas ── */
+    /* ── Métricas (con debounce y sin duplicados) ── */
+    let metricasTimer = null;
+    let metricasLastKey = null;
+    let metricasAbort = null;
     function updateMetricas() {
         if (!currentCod) return;
         const origen = document.getElementById('manual-origen').value;
         const cant   = document.getElementById('manual-cantidad').value || 1;
-        const box    = document.getElementById('manual-metricas');
-        box.textContent = 'Calculando…';
-        fetch(metricasUrl + '?codigo=' + encodeURIComponent(currentCod) + '&sede_origen=' + encodeURIComponent(origen) + '&cantidad=' + encodeURIComponent(cant))
-            .then(r => r.json())
-            .then(j => {
-                const m = j.metricas || {};
-                let html = 'Stock origen: <strong>' + m.stock + '</strong> · Demanda: <strong>' + m.demanda + '</strong> · Excedente: <strong>' + m.excedente + '</strong>';
-                if (j.faltante) {
-                    html += '<div class="warn">' + j.mensaje + ' Faltante: ' + j.faltante + '</div>';
-                } else if (j.mensaje) {
-                    html += '<div class="ok">' + j.mensaje + '</div>';
-                }
-                box.innerHTML = html;
-            }).catch(() => { box.textContent = 'No se pudieron cargar métricas.'; });
+        const key    = currentCod + '|' + origen + '|' + cant;
+        if (key === metricasLastKey) return;
+        clearTimeout(metricasTimer);
+        metricasTimer = setTimeout(function () {
+            metricasLastKey = key;
+            if (metricasAbort) metricasAbort.abort();
+            metricasAbort = new AbortController();
+            const box = document.getElementById('manual-metricas');
+            box.textContent = 'Calculando…';
+            fetch(metricasUrl + '?codigo=' + encodeURIComponent(currentCod) + '&sede_origen=' + encodeURIComponent(origen) + '&cantidad=' + encodeURIComponent(cant), { signal: metricasAbort.signal })
+                .then(r => r.json())
+                .then(j => {
+                    const m = j.metricas || {};
+                    let html = 'Stock origen: <strong>' + m.stock + '</strong> · Demanda: <strong>' + m.demanda + '</strong> · Excedente: <strong>' + m.excedente + '</strong>';
+                    if (j.faltante) {
+                        html += '<div class="warn">' + j.mensaje + ' Faltante: ' + j.faltante + '</div>';
+                    } else if (j.mensaje) {
+                        html += '<div class="ok">' + j.mensaje + '</div>';
+                    }
+                    box.innerHTML = html;
+                }).catch((err) => {
+                    if (err && err.name === 'AbortError') return;
+                    metricasLastKey = null;
+                    box.textContent = 'No se pudieron cargar métricas.';
+                });
+        }, 300);
     }
 
     /* ── Render de requisiciones existentes en el modal ── */

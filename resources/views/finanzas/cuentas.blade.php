@@ -46,15 +46,17 @@
 </style>
 
 <div style="max-width: 1280px; margin: 0 auto;">
-    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
-        <div>
-            <h1 style="margin:0;">Cuentas bancarias</h1>
-            <p class="muted" style="margin:4px 0 0;">
-                Las cuentas de la empresa en un solo lugar: dónde salen en Flujo de Caja (Disponibilidad) y en el reporte consolidado,
-                y en qué grupos aparecen en «Banco y Titular» al registrar un egreso.
-            </p>
-        </div>
-        <a href="{{ route('finanzas.configuracion') }}" class="cb-btn">Tipos de gasto y beneficiarios →</a>
+    <div>
+        <h1 style="margin:0;">Configuración de Finanzas</h1>
+        <p class="muted" style="margin:4px 0 14px;">
+            Las cuentas de la empresa en un solo lugar: dónde salen en Flujo de Caja (Disponibilidad) y en el reporte consolidado,
+            y en qué grupos aparecen en «Banco y Titular» al registrar un egreso.
+        </p>
+    </div>
+
+    <div class="cb-tabs" style="margin-top:0;">
+        <a class="cb-tab" href="{{ route('finanzas.configuracion') }}">Tipos de gasto y beneficiarios</a>
+        <a class="cb-tab activa" href="{{ route('finanzas.cuentas') }}">Cuentas bancarias</a>
     </div>
 
     @if(session('success'))<div class="alert success" style="margin-top:12px;">{{ session('success') }}</div>@endif

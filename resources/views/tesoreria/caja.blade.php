@@ -43,8 +43,6 @@
             <p class="muted" style="margin:4px 0 0;">Disponibilidad · ingresos y egresos · Caja Principal Bolívares y Divisas</p>
         </div>
         <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-            <a href="{{ route('tesoreria.dashboard') }}" class="btn secondary" style="padding:10px 16px; border-radius:8px;">← Panel Tesorería</a>
-            <a href="{{ route('tesoreria.dash') }}" class="btn secondary" style="padding:10px 16px; border-radius:8px;">Dashboard</a>
             <button type="button" class="btn btn-primary" style="background-color:#1a4273; color:#fff; padding:10px 20px; border:none; border-radius:8px; cursor:pointer; font-weight:500; display:flex; align-items:center; gap:8px; box-shadow:0 2px 4px rgba(26,66,115,0.2); transition:all 0.2s;" onclick="tcAbrirModal('egreso')" onmouseover="this.style.transform='translateY(-1px)'; this.style.boxShadow='0 4px 6px rgba(26,66,115,0.3)';" onmouseout="this.style.transform='none'; this.style.boxShadow='0 2px 4px rgba(26,66,115,0.2)';">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                 Nuevo Egreso
@@ -153,32 +151,38 @@
         </table>
     </div>
 
-    <form method="GET" action="{{ route('tesoreria.caja.index') }}" class="tc-filter" style="margin-bottom:14px;">
-        <label style="font-weight:600; color:#4b5563; font-size:.9rem;">Desde:</label>
-        <input type="date" id="tc-filtro-desde" name="desde" value="{{ $filtros['desde'] }}">
-        <label style="font-weight:600; color:#4b5563; font-size:.9rem;">Hasta:</label>
-        <input type="date" id="tc-filtro-hasta" name="hasta" value="{{ $filtros['hasta'] }}">
-        <select name="caja_id">
-            <option value="">Todas las cajas</option>
-            @foreach($cajas as $caja)
-                <option value="{{ $caja->id }}" @selected((int) $filtros['caja_id'] === (int) $caja->id)>{{ $caja->nombre }}</option>
-            @endforeach
-        </select>
-        <input type="search" name="q" value="{{ $filtros['q'] }}" placeholder="Buscar concepto o referencia…">
-        <button type="submit" class="btn primary" style="padding:7px 14px;">Filtrar</button>
-        <a href="{{ route('tesoreria.caja.index') }}" class="btn secondary" style="padding:7px 14px;">Limpiar</a>
-        <span style="margin-left:auto; display:flex; gap:8px; flex-wrap:wrap;">
+    <form method="GET" action="{{ route('tesoreria.caja.index') }}" class="tc-filter" style="margin-bottom:16px; background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; box-shadow:0 1px 3px rgba(15,23,42,.04);">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1; min-width:0;">
+            <label style="display:inline-flex; align-items:center; gap:5px; font-weight:600; color:#475569; font-size:.82rem; white-space:nowrap;">
+                Desde
+                <input type="date" id="tc-filtro-desde" name="desde" value="{{ $filtros['desde'] }}" style="padding:6px 8px; font-size:.84rem;">
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:5px; font-weight:600; color:#475569; font-size:.82rem; white-space:nowrap;">
+                Hasta
+                <input type="date" id="tc-filtro-hasta" name="hasta" value="{{ $filtros['hasta'] }}" style="padding:6px 8px; font-size:.84rem;">
+            </label>
+            <select name="caja_id" style="padding:6px 8px; font-size:.84rem; max-width:170px;">
+                <option value="">Todas las cajas</option>
+                @foreach($cajas as $caja)
+                    <option value="{{ $caja->id }}" @selected((int) $filtros['caja_id'] === (int) $caja->id)>{{ $caja->nombre }}</option>
+                @endforeach
+            </select>
+            <input type="search" name="q" value="{{ $filtros['q'] }}" placeholder="Buscar concepto o ref…" style="padding:6px 9px; font-size:.84rem; width:175px;">
+            <button type="submit" class="btn primary" style="padding:6px 12px; font-size:.84rem;">Filtrar</button>
+            <a href="{{ route('tesoreria.caja.index', ['limpiar' => 1]) }}" class="btn secondary" style="padding:6px 12px; font-size:.84rem;">Limpiar</a>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex-shrink:0;">
             <a href="{{ route('tesoreria.caja.reporte_pdf', ['moneda' => 'bs', 'desde' => $filtros['desde'], 'hasta' => $filtros['hasta']]) }}"
                onclick="this.href='{{ route('tesoreria.caja.reporte_pdf', ['moneda' => 'bs']) }}?desde='+encodeURIComponent(document.getElementById('tc-filtro-desde').value)+'&hasta='+encodeURIComponent(document.getElementById('tc-filtro-hasta').value)"
-               class="btn secondary" style="padding:7px 12px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; font-weight:600;">
+               class="btn secondary" style="padding:6px 10px; font-size:.8rem; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; font-weight:600; white-space:nowrap;">
                 📄 Reporte Bs (PDF)
             </a>
             <a href="{{ route('tesoreria.caja.reporte_pdf', ['moneda' => 'divisas', 'desde' => $filtros['desde'], 'hasta' => $filtros['hasta']]) }}"
                onclick="this.href='{{ route('tesoreria.caja.reporte_pdf', ['moneda' => 'divisas']) }}?desde='+encodeURIComponent(document.getElementById('tc-filtro-desde').value)+'&hasta='+encodeURIComponent(document.getElementById('tc-filtro-hasta').value)"
-               class="btn secondary" style="padding:7px 12px; background:#ecfdf5; color:#15803d; border:1px solid #bbf7d0; font-weight:600;">
+               class="btn secondary" style="padding:6px 10px; font-size:.8rem; background:#ecfdf5; color:#15803d; border:1px solid #bbf7d0; font-weight:600; white-space:nowrap;">
                 📄 Reporte Divisas (PDF)
             </a>
-        </span>
+        </div>
     </form>
 
     {{-- EGRESOS --}}

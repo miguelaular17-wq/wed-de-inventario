@@ -17,32 +17,19 @@
 @section('content')
 <div class="page-header">
     <h1>Arqueo de caja</h1>
-    <p class="lead">
-        Lo que cobró cada caja en el día según Suite, por forma de pago, contra lo que contó Tesorería.
-        Cada día aparece a partir del día siguiente, sin esperar el cierre de Suite.
-        Diferencia = Tesorería − Suite: negativa es faltante, positiva es sobrante.
-    </p>
-    @if($ultimaCarga)
-        <p class="muted" style="font-size:.8rem;margin:4px 0 0;">
-            Última subida del sincronizador:
-            @foreach($ultimaCarga as $s => $cuando)
-                <span style="white-space:nowrap;">{{ $etiquetas[$s] ?? $s }} {{ $cuando }}</span>@if(! $loop->last) · @endif
-            @endforeach
-        </p>
-    @endif
 </div>
 
-<form method="GET" action="{{ route('cuadre_caja.index') }}" class="nomina-card gerencial-filtros" style="margin-bottom:14px;">
-    <div class="nomina-form-grid">
-        <div class="field">
+<form method="GET" action="{{ route('cuadre_caja.index') }}" class="nomina-card gerencial-filtros" style="margin-bottom:14px; padding:14px 16px;">
+    <div style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px;">
+        <div class="field" style="flex:0 1 145px; min-width:130px; margin:0;">
             <label for="cc-desde">Desde</label>
             <input id="cc-desde" type="date" name="desde" value="{{ $desde }}" required>
         </div>
-        <div class="field">
+        <div class="field" style="flex:0 1 145px; min-width:130px; margin:0;">
             <label for="cc-hasta">Hasta</label>
             <input id="cc-hasta" type="date" name="hasta" value="{{ $hasta }}" required>
         </div>
-        <div class="field">
+        <div class="field" style="flex:1 1 130px; min-width:120px; margin:0;">
             <label for="cc-sede">Sede</label>
             <select id="cc-sede" name="sede">
                 <option value="">Todas</option>
@@ -51,11 +38,11 @@
                 @endforeach
             </select>
         </div>
-        <div class="field">
+        <div class="field" style="flex:1 1 160px; min-width:140px; margin:0;">
             <label for="cc-cajera">Cajera</label>
             <input id="cc-cajera" type="search" name="cajera" value="{{ $cajera }}" placeholder="Nombre o cédula">
         </div>
-        <div class="field">
+        <div class="field" style="flex:0 1 135px; min-width:115px; margin:0;">
             <label for="cc-estado">Estado</label>
             <select id="cc-estado" name="estado">
                 <option value="">Todos</option>
@@ -64,15 +51,11 @@
                 @endforeach
             </select>
         </div>
-        <div class="field" style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;">
-            <button class="btn" type="submit">Aplicar</button>
-            <a class="btn secondary" href="{{ route('cuadre_caja.pdf', request()->only(['desde','hasta','sede','cajera'])) }}"
-               style="text-decoration:none;" title="PDF de cajas cerradas, separadas por sede">
-                ⬇ PDF cerradas
-            </a>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-left:auto; flex-shrink:0;">
+            <button class="btn" type="submit" style="white-space:nowrap;">Aplicar</button>
             @if(! empty($puedeVerCodigoReapertura))
                 <a class="btn secondary" href="{{ route('cuadre_caja.codigo_reapertura') }}"
-                   style="text-decoration:none;" title="Código del día para autorizar reaperturas">
+                   style="text-decoration:none; white-space:nowrap;" title="Código del día para autorizar reaperturas">
                     Código del día
                 </a>
             @endif
