@@ -5,16 +5,21 @@
 @section('content')
 @php
     $nombreSede = config('inventario.display.'.$sede, $sede);
+    $alerta = $alerta ?? ['vencidos' => 0, 'por_vencer' => 0, 'sin_estado' => 0];
+    $diasPorVencer = $diasPorVencer ?? 30;
 @endphp
 <div class="panel nomina-page">
-    <div class="panel-header-flex" style="flex-wrap:wrap;gap:12px;align-items:flex-start;">
+    <div class="panel-header-flex" style="flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between;">
         <div>
             <h1 style="margin:0;">Vencimientos por lotes</h1>
             <p class="muted" style="margin:6px 0 0;">
                 Sede: <strong>{{ $nombreSede }}</strong>.
-                Indica cuántas unidades maneja un lote y ponle fecha de vencimiento a cada uno.
+                Define lotes, cantidad y fecha de vencimiento. Si está vencido, indica el estado del producto.
             </p>
         </div>
+        @if($tablasListas)
+            <a class="btn primary" href="{{ route('vencimientos.reporte.pdf') }}">PDF vencidos / por vencer</a>
+        @endif
     </div>
 
     @if(session('success'))
@@ -29,6 +34,23 @@
             Falta migrar las tablas. Un administrador debe ejecutar <code>php artisan migrate</code>.
         </div>
     @endunless
+
+    @if($tablasListas && (($alerta['vencidos'] ?? 0) > 0 || ($alerta['por_vencer'] ?? 0) > 0))
+        <div style="margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+            <a href="{{ route('vencimientos.index', ['filtro' => 'vencidos']) }}" style="text-decoration:none;padding:12px 14px;border-radius:10px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;">
+                <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;">⚠ Lotes vencidos</div>
+                <div style="font-size:1.5rem;font-weight:800;margin-top:2px;">{{ number_format($alerta['vencidos'], 0) }}</div>
+                @if(($alerta['sin_estado'] ?? 0) > 0)
+                    <div style="font-size:.78rem;margin-top:4px;">{{ $alerta['sin_estado'] }} sin estado del producto</div>
+                @endif
+            </a>
+            <a href="{{ route('vencimientos.index', ['filtro' => 'por_vencer']) }}" style="text-decoration:none;padding:12px 14px;border-radius:10px;border:1px solid #fde68a;background:#fffbeb;color:#92400e;">
+                <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;">⏰ Por vencer ({{ $diasPorVencer }} días)</div>
+                <div style="font-size:1.5rem;font-weight:800;margin-top:2px;">{{ number_format($alerta['por_vencer'], 0) }}</div>
+                <div style="font-size:.78rem;margin-top:4px;">Revisar y sacar del stock a tiempo</div>
+            </a>
+        </div>
+    @endif
 
     <div class="nomina-card" style="margin-top:16px;padding:14px;">
         <form method="GET" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
@@ -48,9 +70,11 @@
             </div>
             <div>
                 <label style="display:block;font-size:.8rem;font-weight:600;margin-bottom:4px;">Estado</label>
-                <select name="filtro" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;min-width:180px;">
+                <select name="filtro" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;min-width:200px;">
                     <option value="todos" @selected($filtro === 'todos')>Todos con stock</option>
-                    <option value="sin_config" @selected($filtro === 'sin_config')>Sin tamaño de lote</option>
+                    <option value="vencidos" @selected($filtro === 'vencidos')>Con lotes vencidos</option>
+                    <option value="por_vencer" @selected($filtro === 'por_vencer')>Por vencer ({{ $diasPorVencer }} días)</option>
+                    <option value="sin_config" @selected($filtro === 'sin_config')>Sin lotes</option>
                     <option value="con_lotes" @selected($filtro === 'con_lotes')>Con lotes definidos</option>
                     <option value="sin_fecha" @selected($filtro === 'sin_fecha')>Lotes sin vencimiento</option>
                 </select>
@@ -60,9 +84,6 @@
                 <a class="btn secondary" href="{{ route('vencimientos.index') }}">Limpiar</a>
             @endif
         </form>
-        <p class="muted" style="margin:10px 0 0;font-size:.85rem;">
-            Ejemplo: si el lote es de 5 y hay 14 unidades → 2 lotes de 5 + 1 parcial de 4 (lo que “falta” se entiende vendido).
-        </p>
     </div>
 
     <div class="nomina-card" style="margin-top:16px;padding:0;overflow:hidden;">
@@ -73,7 +94,7 @@
                         <th>Producto</th>
                         <th>Código</th>
                         <th style="text-align:right;">Existencia</th>
-                        <th>Lote</th>
+                        <th>Lotes</th>
                         <th>Vencimientos</th>
                         <th></th>
                     </tr>
@@ -82,7 +103,7 @@
                     @forelse($productos as $p)
                         @php
                             $res = $resumenLotes->get($p->id);
-                            $tam = (int) ($p->cantidad_por_lote ?? 0);
+                            $tieneLotes = $res && ($res['total'] ?? 0) > 0;
                         @endphp
                         <tr>
                             <td>
@@ -94,15 +115,23 @@
                             <td style="font-family:ui-monospace,monospace;font-size:.85rem;">{{ \App\Support\Sku::principal($p->codigo) }}</td>
                             <td style="text-align:right;font-weight:700;">{{ number_format((float) $p->existencia, 0) }}</td>
                             <td>
-                                @if($tam > 0)
-                                    {{ $tam }} und. / lote
+                                @if($tieneLotes)
+                                    {{ $res['total'] }} lote(s)
                                 @else
                                     <span class="muted">Sin definir</span>
                                 @endif
                             </td>
                             <td>
                                 @if($res)
-                                    {{ $res['con_fecha'] }}/{{ $res['total'] }} con fecha
+                                    @if(($res['vencidos'] ?? 0) > 0)
+                                        <div style="font-weight:700;color:#b91c1c;">⚠ {{ $res['vencidos'] }} vencido(s)</div>
+                                    @endif
+                                    @if(($res['por_vencer'] ?? 0) > 0)
+                                        <div style="font-weight:700;color:#b45309;">⏰ {{ $res['por_vencer'] }} por vencer</div>
+                                    @endif
+                                    @if(($res['vencidos'] ?? 0) === 0 && ($res['por_vencer'] ?? 0) === 0)
+                                        {{ $res['con_fecha'] }}/{{ $res['total'] }} con fecha
+                                    @endif
                                     @if($res['proxima'])
                                         <div class="muted" style="font-size:.75rem;">Próx. {{ $res['proxima']->format('d/m/Y') }}</div>
                                     @endif
@@ -112,7 +141,7 @@
                             </td>
                             <td style="white-space:nowrap;">
                                 <a class="btn primary" style="padding:6px 12px;font-size:.85rem;" href="{{ route('vencimientos.show', $p->id) }}">
-                                    {{ $tam > 0 ? 'Editar lotes' : 'Definir lotes' }}
+                                    {{ $tieneLotes ? 'Ver lotes' : 'Definir lotes' }}
                                 </a>
                             </td>
                         </tr>

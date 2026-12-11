@@ -5,8 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\V2\Producto;
 use App\Models\V2\ProductoLote;
 use App\Services\ProductoLoteService;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
@@ -31,9 +34,11 @@ class ProductoVencimientoController extends Controller
 
         $q = trim((string) $request->query('q', ''));
         $categoria = trim((string) $request->query('categoria', ''));
-        $filtro = (string) $request->query('filtro', 'todos'); // todos|con_lotes|sin_fecha|sin_config
+        $filtro = (string) $request->query('filtro', 'todos'); // todos|con_lotes|sin_fecha|sin_config|vencidos|por_vencer
         $perPage = 40;
         $page = max(1, (int) $request->query('page', 1));
+        $hoy = now()->toDateString();
+        $limitePorVencer = now()->addDays(ProductoLoteService::DIAS_POR_VENCER)->toDateString();
 
         $baseStock = DB::connection('pgsql')
             ->table('inventario_v2.productos as p')
@@ -83,6 +88,25 @@ class ProductoVencimientoController extends Controller
                         ->where('pl.sede', $sede)
                         ->whereNull('pl.fecha_vencimiento');
                 });
+            } elseif ($filtro === 'vencidos' && Schema::hasTable('producto_lotes')) {
+                $query->whereExists(function ($sub) use ($sede, $hoy) {
+                    $sub->selectRaw('1')
+                        ->from('producto_lotes as pl')
+                        ->whereColumn('pl.producto_id', 'p.id')
+                        ->where('pl.sede', $sede)
+                        ->whereNotNull('pl.fecha_vencimiento')
+                        ->whereDate('pl.fecha_vencimiento', '<', $hoy);
+                });
+            } elseif ($filtro === 'por_vencer' && Schema::hasTable('producto_lotes')) {
+                $query->whereExists(function ($sub) use ($sede, $hoy, $limitePorVencer) {
+                    $sub->selectRaw('1')
+                        ->from('producto_lotes as pl')
+                        ->whereColumn('pl.producto_id', 'p.id')
+                        ->where('pl.sede', $sede)
+                        ->whereNotNull('pl.fecha_vencimiento')
+                        ->whereDate('pl.fecha_vencimiento', '>=', $hoy)
+                        ->whereDate('pl.fecha_vencimiento', '<=', $limitePorVencer);
+                });
             }
         }
 
@@ -102,18 +126,25 @@ class ProductoVencimientoController extends Controller
         $ids = $rows->pluck('id')->all();
         $resumenLotes = collect();
         if ($tieneTablas && $ids !== []) {
+            $hoyCarbon = now()->startOfDay();
+            $limiteCarbon = now()->startOfDay()->addDays(ProductoLoteService::DIAS_POR_VENCER);
             $resumenLotes = ProductoLote::query()
                 ->where('sede', $sede)
                 ->whereIn('producto_id', $ids)
                 ->get()
                 ->groupBy('producto_id')
-                ->map(function ($group) {
-                    $conFecha = $group->filter(fn ($l) => $l->fecha_vencimiento !== null)->count();
+                ->map(function ($group) use ($hoyCarbon, $limiteCarbon) {
+                    $conFecha = $group->filter(fn ($l) => $l->fecha_vencimiento !== null);
+                    $vencidos = $conFecha->filter(fn ($l) => $l->fecha_vencimiento->lt($hoyCarbon))->count();
+                    $porVencer = $conFecha->filter(fn ($l) => ! $l->fecha_vencimiento->lt($hoyCarbon) && $l->fecha_vencimiento->lte($limiteCarbon))->count();
+                    $proxima = optional($conFecha->sortBy('fecha_vencimiento')->first())->fecha_vencimiento;
 
                     return [
                         'total' => $group->count(),
-                        'con_fecha' => $conFecha,
-                        'proxima' => optional($group->filter(fn ($l) => $l->fecha_vencimiento)->sortBy('fecha_vencimiento')->first())->fecha_vencimiento,
+                        'con_fecha' => $conFecha->count(),
+                        'vencidos' => $vencidos,
+                        'por_vencer' => $porVencer,
+                        'proxima' => $proxima,
                     ];
                 });
         }
@@ -135,6 +166,8 @@ class ProductoVencimientoController extends Controller
             'productos' => $paginator,
             'resumenLotes' => $resumenLotes,
             'tablasListas' => $tieneTablas,
+            'alerta' => $tieneTablas ? $this->lotes->alertaResumen($sede) : ['vencidos' => 0, 'por_vencer' => 0, 'sin_estado' => 0],
+            'diasPorVencer' => ProductoLoteService::DIAS_POR_VENCER,
         ]);
     }
 
@@ -168,6 +201,7 @@ class ProductoVencimientoController extends Controller
             'existencia' => $existencia,
             'lotesGuardados' => $lotesGuardados,
             'tablasListas' => $this->lotes->tablasListas(),
+            'diasPorVencer' => ProductoLoteService::DIAS_POR_VENCER,
         ]);
     }
 
@@ -204,6 +238,20 @@ class ProductoVencimientoController extends Controller
             'lotes.*.fecha_vencimiento.date' => 'La fecha de vencimiento no es válida.',
         ]);
 
+        $hoy = now()->startOfDay();
+        foreach ($data['lotes'] as $i => $fila) {
+            $fecha = Carbon::parse($fila['fecha_vencimiento'])->startOfDay();
+            $nota = trim((string) ($fila['notas'] ?? ''));
+            if ($fecha->lt($hoy) && mb_strlen($nota) < 3) {
+                return redirect()
+                    ->back()
+                    ->withInput()
+                    ->withErrors([
+                        "lotes.$i.notas" => 'Si el lote está vencido, indica el estado del producto (mín. 3 caracteres).',
+                    ]);
+            }
+        }
+
         $this->lotes->guardarManual(
             $producto->id,
             $sede,
@@ -214,5 +262,40 @@ class ProductoVencimientoController extends Controller
         return redirect()
             ->route('vencimientos.show', $producto->id)
             ->with('success', 'Lotes y fechas de vencimiento guardados para '.config('inventario.display.'.$sede, $sede).'.');
+    }
+
+    public function actualizarEstado(Request $request, int $id): RedirectResponse
+    {
+        return redirect()
+            ->route('vencimientos.show', $id)
+            ->withErrors(['lotes' => 'Los lotes ya están guardados y no se pueden editar (tampoco las notas).']);
+    }
+
+    public function reportePdf(Request $request): Response|RedirectResponse
+    {
+        if (config('database.default') !== 'pgsql') {
+            return redirect()->route('vencimientos.index')->with('error', 'No disponible.');
+        }
+
+        $sede = strtoupper((string) $request->session()->get('sede_local', ''));
+        if ($sede === '') {
+            return redirect()->route('admin.sedes.index');
+        }
+
+        $alerta = $this->lotes->lotesAlerta($sede);
+        $nombreSede = config('inventario.display.'.$sede, $sede);
+
+        $pdf = Pdf::loadView('vencimientos.reporte_pdf', [
+            'sede' => $sede,
+            'nombreSede' => $nombreSede,
+            'vencidos' => $alerta['vencidos'],
+            'porVencer' => $alerta['por_vencer'],
+            'diasPorVencer' => ProductoLoteService::DIAS_POR_VENCER,
+            'generadoEn' => now()->format('d/m/Y H:i'),
+        ])->setPaper('letter', 'landscape');
+
+        $filename = 'vencimientos_'.$sede.'_'.now()->format('Ymd_His').'.pdf';
+
+        return $pdf->download($filename);
     }
 }

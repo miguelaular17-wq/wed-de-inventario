@@ -11,6 +11,9 @@ use Illuminate\Validation\ValidationException;
 
 class ProductoLoteService
 {
+    /** Días hacia adelante para considerar un lote “por vencer”. */
+    public const DIAS_POR_VENCER = 30;
+
     /**
      * Parte la existencia en lotes del tamaño indicado.
      * Ej.: tamaño 5 y stock 14 → [5, 5, 4]; stock 15 → [5, 5, 5].
@@ -156,11 +159,18 @@ class ProductoLoteService
                     'lotes' => 'No se puede guardar ningún lote sin fecha de vencimiento.',
                 ]);
             }
+            $notas = isset($fila['notas']) ? trim((string) $fila['notas']) : '';
+            $fechaCarbon = \Carbon\Carbon::parse($fecha)->startOfDay();
+            if ($fechaCarbon->lt(now()->startOfDay()) && mb_strlen($notas) < 3) {
+                throw ValidationException::withMessages([
+                    'lotes' => 'Los lotes vencidos requieren una nota con el estado del producto (mín. 3 caracteres).',
+                ]);
+            }
             $limpios[] = [
                 'numero' => $n++,
                 'cantidad' => $cant,
                 'fecha_vencimiento' => $fecha,
-                'notas' => isset($fila['notas']) ? (string) $fila['notas'] : null,
+                'notas' => $notas !== '' ? $notas : null,
             ];
             $suma += $cant;
         }
@@ -221,5 +231,159 @@ class ProductoLoteService
                 ->orderBy('numero')
                 ->get();
         });
+    }
+
+    /**
+     * Actualiza solo notas/estado de lotes guardados (no cambia cantidad ni fecha).
+     * En vencidos la nota es obligatoria.
+     *
+     * @param  array<int, array{id?: int, notas?: string|null}>  $estados
+     */
+    public function actualizarNotas(int $productoId, string $sede, array $estados, ?int $userId = null): void
+    {
+        if (! $this->tablasListas()) {
+            throw ValidationException::withMessages([
+                'lotes' => 'Falta migrar las tablas de lotes.',
+            ]);
+        }
+
+        $sede = strtoupper(trim($sede));
+        $hoy = now()->startOfDay();
+        $porId = [];
+        foreach ($estados as $fila) {
+            $id = (int) ($fila['id'] ?? 0);
+            if ($id > 0) {
+                $porId[$id] = trim((string) ($fila['notas'] ?? ''));
+            }
+        }
+        if ($porId === []) {
+            throw ValidationException::withMessages([
+                'estados' => 'No hay notas para guardar.',
+            ]);
+        }
+
+        $lotes = ProductoLote::query()
+            ->where('producto_id', $productoId)
+            ->where('sede', $sede)
+            ->whereIn('id', array_keys($porId))
+            ->get();
+
+        if ($lotes->isEmpty()) {
+            throw ValidationException::withMessages([
+                'estados' => 'No se encontraron lotes para actualizar.',
+            ]);
+        }
+
+        foreach ($lotes as $lote) {
+            $nota = $porId[$lote->id] ?? '';
+            $vencido = $lote->fecha_vencimiento && $lote->fecha_vencimiento->lt($hoy);
+            if ($vencido && mb_strlen($nota) < 3) {
+                throw ValidationException::withMessages([
+                    'estados' => 'Cada lote vencido debe tener una nota con el estado del producto (mín. 3 caracteres).',
+                ]);
+            }
+            $lote->notas = $nota !== '' ? $nota : null;
+            $lote->actualizado_by = $userId;
+            $lote->save();
+        }
+    }
+
+    /** @deprecated Usa actualizarNotas */
+    public function actualizarEstadosVencidos(int $productoId, string $sede, array $estados, ?int $userId = null): void
+    {
+        $this->actualizarNotas($productoId, $sede, $estados, $userId);
+    }
+
+    /** @return Collection<int, int> */
+    private function productoIdsConStock(string $sede): Collection
+    {
+        return DB::connection('pgsql')
+            ->table('inventario_v2.stock_actual')
+            ->where('sede', $sede)
+            ->where('existencia', '>', 0)
+            ->pluck('producto_id');
+    }
+
+    /**
+     * Contadores de alerta para la sede (lotes con stock de producto > 0).
+     *
+     * @return array{vencidos: int, por_vencer: int, sin_estado: int}
+     */
+    public function alertaResumen(string $sede): array
+    {
+        if (! $this->tablasListas()) {
+            return ['vencidos' => 0, 'por_vencer' => 0, 'sin_estado' => 0];
+        }
+
+        $sede = strtoupper(trim($sede));
+        $ids = $this->productoIdsConStock($sede);
+        if ($ids->isEmpty()) {
+            return ['vencidos' => 0, 'por_vencer' => 0, 'sin_estado' => 0];
+        }
+
+        $hoy = now()->toDateString();
+        $limite = now()->addDays(self::DIAS_POR_VENCER)->toDateString();
+
+        $base = ProductoLote::query()
+            ->where('sede', $sede)
+            ->whereIn('producto_id', $ids)
+            ->whereNotNull('fecha_vencimiento');
+
+        $vencidos = (clone $base)->whereDate('fecha_vencimiento', '<', $hoy)->count();
+        $porVencer = (clone $base)
+            ->whereDate('fecha_vencimiento', '>=', $hoy)
+            ->whereDate('fecha_vencimiento', '<=', $limite)
+            ->count();
+        $sinEstado = (clone $base)
+            ->whereDate('fecha_vencimiento', '<', $hoy)
+            ->where(function ($w) {
+                $w->whereNull('notas')
+                    ->orWhereRaw("TRIM(notas) = ''")
+                    ->orWhereRaw('LENGTH(TRIM(notas)) < 3');
+            })
+            ->count();
+
+        return [
+            'vencidos' => $vencidos,
+            'por_vencer' => $porVencer,
+            'sin_estado' => $sinEstado,
+        ];
+    }
+
+    /**
+     * Lotes vencidos y por vencer de la sede (con producto), para reporte.
+     *
+     * @return array{vencidos: Collection<int, ProductoLote>, por_vencer: Collection<int, ProductoLote>}
+     */
+    public function lotesAlerta(string $sede): array
+    {
+        if (! $this->tablasListas()) {
+            return ['vencidos' => collect(), 'por_vencer' => collect()];
+        }
+
+        $sede = strtoupper(trim($sede));
+        $ids = $this->productoIdsConStock($sede);
+        if ($ids->isEmpty()) {
+            return ['vencidos' => collect(), 'por_vencer' => collect()];
+        }
+
+        $hoy = now()->startOfDay();
+        $limite = now()->startOfDay()->addDays(self::DIAS_POR_VENCER);
+
+        $rows = ProductoLote::query()
+            ->with('producto')
+            ->where('sede', $sede)
+            ->whereIn('producto_id', $ids)
+            ->whereNotNull('fecha_vencimiento')
+            ->whereDate('fecha_vencimiento', '<=', $limite->toDateString())
+            ->orderBy('fecha_vencimiento')
+            ->orderBy('producto_id')
+            ->orderBy('numero')
+            ->get();
+
+        return [
+            'vencidos' => $rows->filter(fn (ProductoLote $l) => $l->fecha_vencimiento && $l->fecha_vencimiento->lt($hoy))->values(),
+            'por_vencer' => $rows->filter(fn (ProductoLote $l) => $l->fecha_vencimiento && ! $l->fecha_vencimiento->lt($hoy) && $l->fecha_vencimiento->lte($limite))->values(),
+        ];
     }
 }

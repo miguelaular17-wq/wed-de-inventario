@@ -309,8 +309,10 @@ Route::middleware(['auth', EnsureSedeSelected::class, 'permission:operacion'])->
     Route::get('/inventario/metricas-manual', [InventarioController::class, 'metricasManual'])->name('inventario.manual.metricas');
     Route::get('/inventario/sync', [InventarioController::class, 'sync'])->name('inventario.sync');
     Route::get('/vencimientos', [\App\Http\Controllers\ProductoVencimientoController::class, 'index'])->name('vencimientos.index');
+    Route::get('/vencimientos/reporte/pdf', [\App\Http\Controllers\ProductoVencimientoController::class, 'reportePdf'])->name('vencimientos.reporte.pdf');
     Route::get('/vencimientos/{id}', [\App\Http\Controllers\ProductoVencimientoController::class, 'show'])->whereNumber('id')->name('vencimientos.show');
     Route::post('/vencimientos/{id}', [\App\Http\Controllers\ProductoVencimientoController::class, 'store'])->whereNumber('id')->name('vencimientos.store');
+    Route::post('/vencimientos/{id}/estado', [\App\Http\Controllers\ProductoVencimientoController::class, 'actualizarEstado'])->whereNumber('id')->name('vencimientos.estado');
     Route::get('/requisicion', [RequisicionController::class, 'form'])->name('requisicion.form');
     Route::post('/requisicion/exportar', [RequisicionController::class, 'export'])->name('requisicion.export');
     Route::post('/requisicion/exportar-hecha', [RequisicionController::class, 'exportHecha'])->name('requisicion.export_hecha');
