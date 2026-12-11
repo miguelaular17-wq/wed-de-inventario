@@ -182,7 +182,15 @@
                                             $diaCaja = $d->cuadre?->fecha_cierre?->format('d/m/Y');
                                         @endphp
                                         <tr>
-                                            <td class="caja">{{ $cajaTxt }}@if($cajeraTxt) · {{ $cajeraTxt }}@endif@if($diaCaja) · <strong>del {{ $diaCaja }}</strong>@endif</td>
+                                            <td class="caja">
+                                                {{ $cajaTxt }}
+                                                @if($cajeraTxt)
+                                                    · {{ $cajeraTxt }}
+                                                @endif
+                                                @if($diaCaja)
+                                                    · <strong>del {{ $diaCaja }}</strong>
+                                                @endif
+                                            </td>
                                             <td class="num pos">{{ $fmt($mon, (float) $d->monto) }}</td>
                                         </tr>
                                     @endforeach
