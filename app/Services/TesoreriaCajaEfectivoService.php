@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Al procesar/cerrar un cuadre, el efectivo contado (Bs y $) entra a Caja de Tesorería
- * como un ingreso diario (uno por moneda) con detalle por sede/caja.
+ * como un ingreso normal por cada caja/cuadre (no un solo movimiento agrupado).
  */
 class TesoreriaCajaEfectivoService
 {
@@ -22,7 +22,6 @@ class TesoreriaCajaEfectivoService
             return;
         }
 
-        // Cajas excluidas (p. ej. CAJA COBRANZA): su efectivo Bs/divisa no afecta Caja de Tesorería.
         if ($this->esCajaExcluidaDeTesoreria($cuadre)) {
             $this->quitarDesdeCuadre($cuadre);
 
@@ -58,6 +57,93 @@ class TesoreriaCajaEfectivoService
                 $this->eliminarDetalle($detalle);
             }
         });
+    }
+
+    /**
+     * Parte movimientos viejos agrupados (CUADRE_DIA) en un ingreso por cada detalle.
+     *
+     * @return int Cantidad de ingresos individuales creados/actualizados
+     */
+    public function separarMovimientosAgrupados(?User $user = null): int
+    {
+        if (! Schema::hasTable('tesoreria_caja_movimientos') || ! Schema::hasTable('tesoreria_caja_movimiento_detalles')) {
+            return 0;
+        }
+
+        $this->asegurarCajas();
+        $hechos = 0;
+
+        DB::transaction(function () use ($user, &$hechos) {
+            $idsAgrupados = TesoreriaCajaMovimientoDetalle::query()
+                ->select('movimiento_id')
+                ->groupBy('movimiento_id')
+                ->havingRaw('count(*) > 1')
+                ->pluck('movimiento_id');
+
+            $padres = TesoreriaCajaMovimiento::query()
+                ->where('origen', TesoreriaCajaMovimiento::ORIGEN_CUADRE_DIARIO)
+                ->where(function ($q) use ($idsAgrupados) {
+                    $q->where('referencia', 'like', 'CUADRE_DIA:%')
+                        ->orWhereIn('id', $idsAgrupados);
+                })
+                ->with(['detalles.cuadre', 'caja'])
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($padres as $padre) {
+                $detalles = $padre->detalles;
+                if ($detalles->isEmpty()) {
+                    continue;
+                }
+
+                // Un solo detalle: solo renombrar a ingreso individual.
+                if ($detalles->count() === 1) {
+                    $d = $detalles->first();
+                    $cuadre = $d->cuadre;
+                    if ($cuadre) {
+                        $this->aplicarDatosMovimiento($padre, $cuadre, (string) $d->moneda, (float) $d->monto, $user ?: $padre->usuario);
+                        $hechos++;
+                    }
+                    continue;
+                }
+
+                $caja = TesoreriaCaja::query()->lockForUpdate()->find($padre->caja_id);
+                if (! $caja) {
+                    continue;
+                }
+
+                foreach ($detalles as $detalle) {
+                    $cuadre = $detalle->cuadre;
+                    if (! $cuadre) {
+                        continue;
+                    }
+                    $mov = TesoreriaCajaMovimiento::query()->create([
+                        'caja_id' => $caja->id,
+                        'tipo' => TesoreriaCajaMovimiento::INGRESO,
+                        'origen' => TesoreriaCajaMovimiento::ORIGEN_CUADRE_DIARIO,
+                        'fecha' => $padre->fecha?->toDateString() ?: now()->toDateString(),
+                        'monto' => (float) $detalle->monto,
+                        'moneda_divisa' => $caja->esBolivares() ? null : TesoreriaCajaMovimiento::DIVISA_USD,
+                        'concepto' => $this->conceptoCuadre($cuadre),
+                        'referencia' => $this->referenciaCuadre($cuadre, (string) $detalle->moneda),
+                        'sede' => strtoupper(trim((string) $cuadre->sede)) ?: null,
+                        'user_id' => $user?->id ?? $padre->user_id,
+                    ]);
+                    $detalle->update([
+                        'movimiento_id' => $mov->id,
+                        'sede' => strtoupper(trim((string) $cuadre->sede)),
+                        'codigo_caja' => $cuadre->codigo_caja ?: $cuadre->descripcion_caja,
+                        'monto' => (float) $detalle->monto,
+                    ]);
+                    $hechos++;
+                }
+
+                $padre->delete();
+                $caja->recalcularSaldo();
+            }
+        });
+
+        return $hechos;
     }
 
     private function esCajaExcluidaDeTesoreria(CuadreCaja $cuadre): bool
@@ -107,22 +193,49 @@ class TesoreriaCajaEfectivoService
             return;
         }
 
-        // Fecha del movimiento = día en que Tesorería arquéa/procesa (hoy).
-        // El día de la caja (fecha_cierre) se identifica en el desglose / enunciado.
         $fecha = now()->toDateString();
-        $padre = $this->padreDelDia($caja, $fecha, $user);
         $padreAnteriorId = $detalle?->movimiento_id;
+
+        $mov = null;
+        if ($detalle) {
+            $mov = TesoreriaCajaMovimiento::query()->lockForUpdate()->find($detalle->movimiento_id);
+            // Si el movimiento es un agrupado viejo (varios detalles o ref CUADRE_DIA), sacar este detalle a uno propio.
+            if ($mov) {
+                $compartido = $mov->detalles()->count() > 1
+                    || str_starts_with((string) $mov->referencia, 'CUADRE_DIA:');
+                if ($compartido) {
+                    $mov = null;
+                }
+            }
+        }
+
+        if ($mov) {
+            $this->aplicarDatosMovimiento($mov, $cuadre, $moneda, $monto, $user);
+        } else {
+            $mov = TesoreriaCajaMovimiento::query()->create([
+                'caja_id' => $caja->id,
+                'tipo' => TesoreriaCajaMovimiento::INGRESO,
+                'origen' => TesoreriaCajaMovimiento::ORIGEN_CUADRE_DIARIO,
+                'fecha' => $fecha,
+                'monto' => $monto,
+                'moneda_divisa' => $caja->esBolivares() ? null : TesoreriaCajaMovimiento::DIVISA_USD,
+                'concepto' => $this->conceptoCuadre($cuadre),
+                'referencia' => $this->referenciaCuadre($cuadre, $moneda),
+                'sede' => strtoupper(trim((string) $cuadre->sede)) ?: null,
+                'user_id' => $user->id,
+            ]);
+        }
 
         if ($detalle) {
             $detalle->update([
-                'movimiento_id' => $padre->id,
+                'movimiento_id' => $mov->id,
                 'sede' => strtoupper(trim((string) $cuadre->sede)),
                 'codigo_caja' => $cuadre->codigo_caja ?: $cuadre->descripcion_caja,
                 'monto' => $monto,
             ]);
         } else {
             TesoreriaCajaMovimientoDetalle::query()->create([
-                'movimiento_id' => $padre->id,
+                'movimiento_id' => $mov->id,
                 'cuadre_caja_id' => $cuadre->id,
                 'sede' => strtoupper(trim((string) $cuadre->sede)),
                 'codigo_caja' => $cuadre->codigo_caja ?: $cuadre->descripcion_caja,
@@ -131,16 +244,51 @@ class TesoreriaCajaEfectivoService
             ]);
         }
 
-        $this->recalcularPadre($padre->fresh(), $caja);
-
-        // Si el detalle estaba en otro día (p. ej. quedó mal con la fecha de proceso), recalcular ese padre.
-        if ($padreAnteriorId && (int) $padreAnteriorId !== (int) $padre->id) {
+        if ($padreAnteriorId && (int) $padreAnteriorId !== (int) $mov->id) {
             $viejo = TesoreriaCajaMovimiento::query()->lockForUpdate()->find($padreAnteriorId);
             if ($viejo) {
                 $cajaVieja = TesoreriaCaja::query()->lockForUpdate()->find($viejo->caja_id) ?: $caja;
                 $this->recalcularPadre($viejo->fresh(), $cajaVieja);
             }
         }
+
+        $caja->recalcularSaldo();
+    }
+
+    private function aplicarDatosMovimiento(
+        TesoreriaCajaMovimiento $mov,
+        CuadreCaja $cuadre,
+        string $moneda,
+        float $monto,
+        ?User $user
+    ): void {
+        $mov->update([
+            'monto' => $monto,
+            'concepto' => $this->conceptoCuadre($cuadre),
+            'referencia' => $this->referenciaCuadre($cuadre, $moneda),
+            'sede' => strtoupper(trim((string) $cuadre->sede)) ?: null,
+            'user_id' => $user?->id ?? $mov->user_id,
+        ]);
+    }
+
+    private function conceptoCuadre(CuadreCaja $cuadre): string
+    {
+        $cajaTxt = trim((string) ($cuadre->descripcion_caja ?: $cuadre->codigo_caja ?: 'Caja'));
+        $cajera = trim((string) ($cuadre->usuario_nombre ?: ''));
+        $diaCaja = $cuadre->fecha_cierre?->format('d/m/Y') ?: '—';
+
+        $parts = ['Efectivo contado', $cajaTxt];
+        if ($cajera !== '') {
+            $parts[] = $cajera;
+        }
+        $parts[] = 'Del '.$diaCaja;
+
+        return implode(' · ', $parts);
+    }
+
+    private function referenciaCuadre(CuadreCaja $cuadre, string $moneda): string
+    {
+        return 'CUADRE:'.$cuadre->id.':'.$moneda;
     }
 
     private function eliminarDetalle(TesoreriaCajaMovimientoDetalle $detalle): void
@@ -155,41 +303,11 @@ class TesoreriaCajaEfectivoService
         }
     }
 
-    private function padreDelDia(TesoreriaCaja $caja, string $fecha, User $user): TesoreriaCajaMovimiento
-    {
-        $ref = 'CUADRE_DIA:'.$fecha.':'.$caja->codigo;
-        $padre = TesoreriaCajaMovimiento::query()
-            ->where('caja_id', $caja->id)
-            ->where('origen', TesoreriaCajaMovimiento::ORIGEN_CUADRE_DIARIO)
-            ->whereDate('fecha', $fecha)
-            ->lockForUpdate()
-            ->first();
-
-        if ($padre) {
-            return $padre;
-        }
-
-        return TesoreriaCajaMovimiento::query()->create([
-            'caja_id' => $caja->id,
-            'tipo' => TesoreriaCajaMovimiento::INGRESO,
-            'origen' => TesoreriaCajaMovimiento::ORIGEN_CUADRE_DIARIO,
-            'fecha' => $fecha,
-            'monto' => 0,
-            'moneda_divisa' => $caja->esBolivares() ? null : TesoreriaCajaMovimiento::DIVISA_USD,
-            'concepto' => 'Efectivo contado en cuadres (arqueado el '.$fecha.')',
-            'referencia' => $ref,
-            'sede' => null,
-            'user_id' => $user->id,
-        ]);
-    }
-
     private function recalcularPadre(TesoreriaCajaMovimiento $padre, TesoreriaCaja $caja): void
     {
         $suma = round((float) TesoreriaCajaMovimientoDetalle::query()
             ->where('movimiento_id', $padre->id)
             ->sum('monto'), 2);
-        $antes = round((float) $padre->monto, 2);
-        $delta = round($suma - $antes, 2);
 
         if ($suma < 0.01) {
             $padre->delete();
@@ -198,7 +316,17 @@ class TesoreriaCajaEfectivoService
             return;
         }
 
-        $padre->update(['monto' => $suma]);
+        // Si quedó un solo detalle, normalizar a ingreso individual.
+        $detalles = TesoreriaCajaMovimientoDetalle::query()
+            ->where('movimiento_id', $padre->id)
+            ->with('cuadre')
+            ->get();
+        if ($detalles->count() === 1 && $detalles->first()->cuadre) {
+            $d = $detalles->first();
+            $this->aplicarDatosMovimiento($padre, $d->cuadre, (string) $d->moneda, (float) $d->monto, null);
+        } else {
+            $padre->update(['monto' => $suma]);
+        }
         $caja->recalcularSaldo();
     }
 

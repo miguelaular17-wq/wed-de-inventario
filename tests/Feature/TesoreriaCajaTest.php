@@ -241,25 +241,27 @@ class TesoreriaCajaTest extends TestCase
         $this->assertEquals(135.0, (float) $usd->fresh()->saldo);
         $this->assertEquals(4800.0, (float) $bs->fresh()->saldo);
 
-        $ingresoUsd = TesoreriaCajaMovimiento::query()
+        $ingresosUsd = TesoreriaCajaMovimiento::query()
             ->where('origen', TesoreriaCajaMovimiento::ORIGEN_CUADRE_DIARIO)
             ->where('caja_id', $usd->id)
             ->whereDate('fecha', now()->toDateString())
-            ->firstOrFail();
-        $this->assertEquals(135.0, (float) $ingresoUsd->monto);
-        $this->assertCount(2, $ingresoUsd->detalles);
-        $this->assertEquals(95.0, (float) $ingresoUsd->detalles->firstWhere('sede', 'DORAL')->monto);
-        $this->assertEquals(40.0, (float) $ingresoUsd->detalles->firstWhere('sede', 'VALENCIA')->monto);
+            ->orderBy('id')
+            ->get();
+        $this->assertCount(2, $ingresosUsd);
+        $this->assertEquals(135.0, round($ingresosUsd->sum('monto'), 2));
+        $this->assertEquals(95.0, (float) $ingresosUsd->firstWhere('sede', 'DORAL')->monto);
+        $this->assertEquals(40.0, (float) $ingresosUsd->firstWhere('sede', 'VALENCIA')->monto);
+        $this->assertStringContainsString('Del 16/11/2026', (string) $ingresosUsd->firstWhere('sede', 'DORAL')->concepto);
 
         $this->actingAs($user)->get(route('tesoreria.caja.index', [
             'desde' => now()->toDateString(), 'hasta' => now()->toDateString(),
         ]))
             ->assertOk()
-            ->assertSee('Efectivo contado en cuadres')
-            ->assertSee('Desglose del efectivo')
+            ->assertSee('Efectivo contado')
             ->assertSee('Del 16/11/2026')
             ->assertSee('DORAL')
-            ->assertSee('VALENCIA');
+            ->assertSee('VALENCIA')
+            ->assertDontSee('Desglose del efectivo');
 
         $this->actingAs($user)->post(route('cuadre_caja.reabrir', $doral))->assertRedirect();
         $this->assertEquals(40.0, (float) $usd->fresh()->saldo);

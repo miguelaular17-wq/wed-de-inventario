@@ -163,42 +163,7 @@
                         <span class="muted">—</span>
                     @endif
                 </td>
-                <td>
-                    {{ $m->concepto }}
-                    @if($m->esDeCuadre() && $m->detalles && $m->detalles->isNotEmpty())
-                        @php $porSedePdf = $m->detalles->groupBy(fn ($d) => $d->sede ?: 'SIN SEDE'); @endphp
-                        <div class="desglose">
-                            <div class="desglose-title">Desglose · arqueado el {{ $m->fecha?->format('d/m/Y') }} (se indica el día de cada caja)</div>
-                            <table>
-                                @foreach($porSedePdf as $sedeNombre => $items)
-                                    <tr>
-                                        <td class="sede">{{ $etiquetas[$sedeNombre] ?? $sedeNombre }}</td>
-                                        <td class="num pos" style="font-weight:bold;">{{ $fmt($mon, round($items->sum('monto'), 2)) }}</td>
-                                    </tr>
-                                    @foreach($items as $d)
-                                        @php
-                                            $cajaTxt = $d->cuadre?->descripcion_caja ?: ($d->codigo_caja ?: 'Caja');
-                                            $cajeraTxt = $d->cuadre?->usuario_nombre;
-                                            $diaCaja = $d->cuadre?->fecha_cierre?->format('d/m/Y');
-                                        @endphp
-                                        <tr>
-                                            <td class="caja">
-                                                {{ $cajaTxt }}
-                                                @if($cajeraTxt)
-                                                    · {{ $cajeraTxt }}
-                                                @endif
-                                                @if($diaCaja)
-                                                    · <strong>del {{ $diaCaja }}</strong>
-                                                @endif
-                                            </td>
-                                            <td class="num pos">{{ $fmt($mon, (float) $d->monto) }}</td>
-                                        </tr>
-                                    @endforeach
-                                @endforeach
-                            </table>
-                        </div>
-                    @endif
-                </td>
+                <td>{{ $m->concepto }}</td>
                 <td>{{ $m->referencia ?: '—' }}</td>
                 <td class="num {{ $f['ingreso'] !== null ? 'pos' : 'muted' }}">{{ $fmt($mon, $f['ingreso']) }}</td>
                 <td class="num {{ $f['egreso'] !== null ? 'neg' : 'muted' }}">{{ $fmt($mon, $f['egreso']) }}</td>
