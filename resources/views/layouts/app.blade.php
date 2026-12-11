@@ -21,7 +21,7 @@
         .page-item:not(.active):not(.disabled) .page-link:hover { background-color: #f1f5f9; }
     </style>
 </head>
-<body class="{{ auth()->check() ? 'has-sidebar' : '' }}">
+<body class="{{ auth()->check() ? 'has-sidebar' : '' }}"@auth data-session-keep-alive="{{ route('session.keep_alive') }}"@endauth>
 @auth
     @include('partials.header')
 @endauth
@@ -305,17 +305,9 @@ document.addEventListener("DOMContentLoaded", function() {
     @endif
 @endauth
 
-<script>
-    // Keep-alive ping: sends a lightweight request to the server every 10 minutes
-    // to prevent Render's free tier from going to sleep while a user has a tab open.
-    setInterval(function() {
-        fetch('/login').then(function(r) {
-            console.log('Keep-alive ping sent:', r.status);
-        }).catch(function(err) {
-            console.error('Keep-alive ping failed:', err);
-        });
-    }, 600000); // 10 minutes (600,000 ms)
-</script>
+@auth
+<script src="/js/session-keep-alive.js?v={{ filemtime(public_path('js/session-keep-alive.js')) }}"></script>
+@endauth
 <script>
     // Global formatting and parsing for numbers with thousand separators
     window.parseLocalNumber = function(val) {

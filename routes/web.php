@@ -176,6 +176,14 @@ Route::post('/logout', [AuthController::class, 'logout'])->name('logout')->middl
 Route::get('/logout', [AuthController::class, 'logout']);
 
 Route::middleware('auth')->group(function () {
+    // Renueva sesión + CSRF para evitar 419 mientras tienen la pestaña abierta.
+    Route::get('/session/keep-alive', function () {
+        return response()->json([
+            'ok' => true,
+            'csrf' => csrf_token(),
+        ]);
+    })->name('session.keep_alive');
+
     Route::get('/sede', [SedeController::class, 'select'])->name('sede.select');
     Route::post('/sede', [SedeController::class, 'store'])->name('sede.store');
     Route::post('/sede/cambiar', [SedeController::class, 'change'])->name('sede.change');
