@@ -244,7 +244,7 @@ class TesoreriaCajaTest extends TestCase
         $ingresoUsd = TesoreriaCajaMovimiento::query()
             ->where('origen', TesoreriaCajaMovimiento::ORIGEN_CUADRE_DIARIO)
             ->where('caja_id', $usd->id)
-            ->whereDate('fecha', '2026-11-16')
+            ->whereDate('fecha', now()->toDateString())
             ->firstOrFail();
         $this->assertEquals(135.0, (float) $ingresoUsd->monto);
         $this->assertCount(2, $ingresoUsd->detalles);
@@ -252,11 +252,12 @@ class TesoreriaCajaTest extends TestCase
         $this->assertEquals(40.0, (float) $ingresoUsd->detalles->firstWhere('sede', 'VALENCIA')->monto);
 
         $this->actingAs($user)->get(route('tesoreria.caja.index', [
-            'desde' => '2026-11-16', 'hasta' => '2026-11-16',
+            'desde' => now()->toDateString(), 'hasta' => now()->toDateString(),
         ]))
             ->assertOk()
-            ->assertSee('Efectivo contado en cuadres del día')
-            ->assertSee('Detalle por sede')
+            ->assertSee('Efectivo contado en cuadres')
+            ->assertSee('Desglose del efectivo')
+            ->assertSee('Del 16/11/2026')
             ->assertSee('DORAL')
             ->assertSee('VALENCIA');
 

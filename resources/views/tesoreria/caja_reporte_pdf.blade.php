@@ -28,6 +28,12 @@
     .muted { color: #64748b; font-size: 8.2px; }
     .tfoot td { background: #e2e8f0 !important; font-weight: bold; border-top: 2px solid #0f172a; }
     .empty { text-align: center; padding: 18px; color: #64748b; }
+    .desglose { margin-top: 3px; padding: 4px 6px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 3px; }
+    .desglose-title { font-size: 7.5px; font-weight: bold; color: #047857; text-transform: uppercase; margin-bottom: 2px; }
+    .desglose table { width: 100%; border-collapse: collapse; font-size: 7.8px; }
+    .desglose td { padding: 1px 3px; border: 0; background: transparent !important; }
+    .desglose .sede { font-weight: bold; color: #0f766e; }
+    .desglose .caja { padding-left: 10px; color: #334155; }
 </style>
 </head>
 <body>
@@ -157,7 +163,34 @@
                         <span class="muted">—</span>
                     @endif
                 </td>
-                <td>{{ $m->concepto }}</td>
+                <td>
+                    {{ $m->concepto }}
+                    @if($m->esDeCuadre() && $m->detalles && $m->detalles->isNotEmpty())
+                        @php $porSedePdf = $m->detalles->groupBy(fn ($d) => $d->sede ?: 'SIN SEDE'); @endphp
+                        <div class="desglose">
+                            <div class="desglose-title">Desglose · arqueado el {{ $m->fecha?->format('d/m/Y') }} (se indica el día de cada caja)</div>
+                            <table>
+                                @foreach($porSedePdf as $sedeNombre => $items)
+                                    <tr>
+                                        <td class="sede">{{ $etiquetas[$sedeNombre] ?? $sedeNombre }}</td>
+                                        <td class="num pos" style="font-weight:bold;">{{ $fmt($mon, round($items->sum('monto'), 2)) }}</td>
+                                    </tr>
+                                    @foreach($items as $d)
+                                        @php
+                                            $cajaTxt = $d->cuadre?->descripcion_caja ?: ($d->codigo_caja ?: 'Caja');
+                                            $cajeraTxt = $d->cuadre?->usuario_nombre;
+                                            $diaCaja = $d->cuadre?->fecha_cierre?->format('d/m/Y');
+                                        @endphp
+                                        <tr>
+                                            <td class="caja">{{ $cajaTxt }}@if($cajeraTxt) · {{ $cajeraTxt }}@endif@if($diaCaja) · <strong>del {{ $diaCaja }}</strong>@endif</td>
+                                            <td class="num pos">{{ $fmt($mon, (float) $d->monto) }}</td>
+                                        </tr>
+                                    @endforeach
+                                @endforeach
+                            </table>
+                        </div>
+                    @endif
+                </td>
                 <td>{{ $m->referencia ?: '—' }}</td>
                 <td class="num {{ $f['ingreso'] !== null ? 'pos' : 'muted' }}">{{ $fmt($mon, $f['ingreso']) }}</td>
                 <td class="num {{ $f['egreso'] !== null ? 'neg' : 'muted' }}">{{ $fmt($mon, $f['egreso']) }}</td>

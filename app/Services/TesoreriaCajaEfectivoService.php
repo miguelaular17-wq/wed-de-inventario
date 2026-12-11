@@ -107,8 +107,11 @@ class TesoreriaCajaEfectivoService
             return;
         }
 
-        $fecha = $cuadre->fecha_cierre?->toDateString() ?? now()->toDateString();
+        // Fecha del movimiento = día en que Tesorería arquéa/procesa (hoy).
+        // El día de la caja (fecha_cierre) se identifica en el desglose / enunciado.
+        $fecha = now()->toDateString();
         $padre = $this->padreDelDia($caja, $fecha, $user);
+        $padreAnteriorId = $detalle?->movimiento_id;
 
         if ($detalle) {
             $detalle->update([
@@ -129,6 +132,15 @@ class TesoreriaCajaEfectivoService
         }
 
         $this->recalcularPadre($padre->fresh(), $caja);
+
+        // Si el detalle estaba en otro día (p. ej. quedó mal con la fecha de proceso), recalcular ese padre.
+        if ($padreAnteriorId && (int) $padreAnteriorId !== (int) $padre->id) {
+            $viejo = TesoreriaCajaMovimiento::query()->lockForUpdate()->find($padreAnteriorId);
+            if ($viejo) {
+                $cajaVieja = TesoreriaCaja::query()->lockForUpdate()->find($viejo->caja_id) ?: $caja;
+                $this->recalcularPadre($viejo->fresh(), $cajaVieja);
+            }
+        }
     }
 
     private function eliminarDetalle(TesoreriaCajaMovimientoDetalle $detalle): void
@@ -164,7 +176,7 @@ class TesoreriaCajaEfectivoService
             'fecha' => $fecha,
             'monto' => 0,
             'moneda_divisa' => $caja->esBolivares() ? null : TesoreriaCajaMovimiento::DIVISA_USD,
-            'concepto' => 'Efectivo contado en cuadres del día',
+            'concepto' => 'Efectivo contado en cuadres (arqueado el '.$fecha.')',
             'referencia' => $ref,
             'sede' => null,
             'user_id' => $user->id,

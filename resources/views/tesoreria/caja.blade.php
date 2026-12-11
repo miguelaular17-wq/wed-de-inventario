@@ -315,7 +315,7 @@
                             {{ $m->concepto }}
                             @if($esCuadre)
                                 <span style="display:inline-block; margin-left:6px; background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; border-radius:999px; padding:1px 8px; font-size:.68rem; font-weight:700;">CUADRE</span>
-                                <div class="muted" style="font-size:.72rem; margin-top:2px;">Ingreso del día · detalle por sede abajo</div>
+                                <div class="muted" style="font-size:.72rem; margin-top:2px;">Entra el día que se arquéa · abajo se indica de qué día de caja es cada efectivo</div>
                             @elseif($esCobranza)
                                 <span style="display:inline-block; margin-left:6px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; border-radius:999px; padding:1px 8px; font-size:.68rem; font-weight:700;">COBRANZA</span>
                                 @if($m->pendienteValidacionCobranza())
@@ -356,24 +356,52 @@
                             <td colspan="7" style="background:#f0fdf4; padding:0;">
                                 <details open style="padding:10px 14px;">
                                     <summary style="cursor:pointer; font-weight:700; color:#047857; font-size:.82rem;">
-                                        Detalle por sede ({{ $porSede->count() }})
+                                        Desglose del efectivo · {{ $porSede->count() }} sede{{ $porSede->count() === 1 ? '' : 's' }} · {{ $detalles->count() }} caja{{ $detalles->count() === 1 ? '' : 's' }}
                                     </summary>
                                     <table style="width:100%; margin-top:8px; border-collapse:collapse; font-size:.8rem;">
                                         <thead>
                                             <tr>
-                                                <th style="text-align:left; padding:4px 6px; color:#64748b;">Sede</th>
-                                                <th style="text-align:right; padding:4px 6px; color:#64748b;">Monto</th>
+                                                <th style="text-align:left; padding:4px 6px; color:#64748b;">Sede / Caja</th>
+                                                <th style="text-align:left; padding:4px 6px; color:#64748b;">Día de caja</th>
+                                                <th style="text-align:left; padding:4px 6px; color:#64748b;">Cajera</th>
+                                                <th style="text-align:right; padding:4px 6px; color:#64748b;">Efectivo contado</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             @foreach($porSede as $sedeNombre => $items)
                                                 @php $sumaSede = round($items->sum('monto'), 2); @endphp
-                                                <tr style="background:#fff;">
-                                                    <td style="padding:5px 6px; font-weight:700;">{{ $etiquetas[$sedeNombre] ?? $sedeNombre }}</td>
-                                                    <td style="padding:5px 6px; text-align:right; font-weight:700; color:#15803d;">
+                                                <tr style="background:#dcfce7;">
+                                                    <td style="padding:5px 6px; font-weight:800;" colspan="3">{{ $etiquetas[$sedeNombre] ?? $sedeNombre }}</td>
+                                                    <td style="padding:5px 6px; text-align:right; font-weight:800; color:#15803d;">
                                                         +{{ $fmt($m->caja, $sumaSede) }}
                                                     </td>
                                                 </tr>
+                                                @foreach($items as $d)
+                                                    @php
+                                                        $cuadre = $d->cuadre;
+                                                        $cajaTxt = $cuadre?->descripcion_caja ?: ($d->codigo_caja ?: '—');
+                                                        $cajeraTxt = $cuadre?->usuario_nombre ?: '—';
+                                                        $diaCaja = $cuadre?->fecha_cierre?->format('d/m/Y') ?: '—';
+                                                    @endphp
+                                                    <tr style="background:#fff;">
+                                                        <td style="padding:4px 6px 4px 18px;">
+                                                            @if($cuadre)
+                                                                <a href="{{ route('cuadre_caja.show', $cuadre) }}" style="color:#0f766e; font-weight:600; text-decoration:none;">{{ $cajaTxt }}</a>
+                                                            @else
+                                                                <span style="font-weight:600; color:#334155;">{{ $cajaTxt }}</span>
+                                                            @endif
+                                                        </td>
+                                                        <td style="padding:4px 6px;">
+                                                            <span style="display:inline-block; background:#fef3c7; color:#92400e; border:1px solid #fcd34d; border-radius:999px; padding:1px 8px; font-size:.72rem; font-weight:700;">
+                                                                Del {{ $diaCaja }}
+                                                            </span>
+                                                        </td>
+                                                        <td style="padding:4px 6px; color:#64748b;">{{ $cajeraTxt }}</td>
+                                                        <td style="padding:4px 6px; text-align:right; font-weight:700; color:#15803d;">
+                                                            +{{ $fmt($m->caja, (float) $d->monto) }}
+                                                        </td>
+                                                    </tr>
+                                                @endforeach
                                             @endforeach
                                         </tbody>
                                     </table>

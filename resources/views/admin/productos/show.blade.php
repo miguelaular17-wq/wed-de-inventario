@@ -305,7 +305,7 @@
                                     </td>
                                     <td>{{ $cant }} und.</td>
                                     <td>
-                                        <input type="date" name="lotes[{{ $num }}][fecha_vencimiento]"
+                                        <input type="date" name="lotes[{{ $num }}][fecha_vencimiento]" required
                                                value="{{ old('lotes.'.$num.'.fecha_vencimiento', optional($guardado?->fecha_vencimiento)->format('Y-m-d')) }}"
                                                style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;">
                                     </td>

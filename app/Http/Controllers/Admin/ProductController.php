@@ -211,7 +211,7 @@ class ProductController extends Controller
             'cantidad_por_lote' => ['required', 'integer', 'min:1', 'max:100000'],
             'lotes' => ['nullable', 'array'],
             'lotes.*.numero' => ['required', 'integer', 'min:1'],
-            'lotes.*.fecha_vencimiento' => ['nullable', 'date'],
+            'lotes.*.fecha_vencimiento' => ['required', 'date'],
             'lotes.*.notas' => ['nullable', 'string', 'max:500'],
         ]);
 

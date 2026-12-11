@@ -160,20 +160,13 @@ class ProductoVencimientoController extends Controller
             ->where('sede', $sede)
             ->value('existencia') ?? 0);
 
-        $config = $this->lotes->config($producto->id, $sede);
-        $cantidadPorLote = (int) ($config?->cantidad_por_lote ?: 0);
         $lotesGuardados = $this->lotes->lotes($producto->id, $sede);
-        $lotesPrevistos = $cantidadPorLote > 0
-            ? $this->lotes->calcularLotes($existencia, $cantidadPorLote)
-            : [];
 
         return view('vencimientos.show', [
             'producto' => $producto,
             'sede' => $sede,
             'existencia' => $existencia,
-            'cantidadPorLote' => $cantidadPorLote,
             'lotesGuardados' => $lotesGuardados,
-            'lotesPrevistos' => $lotesPrevistos,
             'tablasListas' => $this->lotes->tablasListas(),
         ]);
     }
@@ -194,18 +187,26 @@ class ProductoVencimientoController extends Controller
             return redirect()->route('vencimientos.index')->with('error', 'Producto no encontrado.');
         }
 
+        if ($this->lotes->lotes($producto->id, $sede)->isNotEmpty()) {
+            return redirect()
+                ->route('vencimientos.show', $producto->id)
+                ->withErrors(['lotes' => 'Los lotes de este producto ya están guardados y no se pueden editar.']);
+        }
+
         $data = $request->validate([
-            'cantidad_por_lote' => ['required', 'integer', 'min:1', 'max:100000'],
-            'lotes' => ['nullable', 'array'],
-            'lotes.*.numero' => ['required', 'integer', 'min:1'],
-            'lotes.*.fecha_vencimiento' => ['nullable', 'date'],
+            'lotes' => ['required', 'array', 'min:1'],
+            'lotes.*.numero' => ['nullable', 'integer', 'min:1'],
+            'lotes.*.cantidad' => ['required', 'integer', 'min:1', 'max:100000'],
+            'lotes.*.fecha_vencimiento' => ['required', 'date'],
             'lotes.*.notas' => ['nullable', 'string', 'max:500'],
+        ], [
+            'lotes.*.fecha_vencimiento.required' => 'Cada lote debe tener fecha de vencimiento.',
+            'lotes.*.fecha_vencimiento.date' => 'La fecha de vencimiento no es válida.',
         ]);
 
-        $this->lotes->guardar(
+        $this->lotes->guardarManual(
             $producto->id,
             $sede,
-            (int) $data['cantidad_por_lote'],
             array_values($data['lotes'] ?? []),
             auth()->id()
         );

@@ -92,7 +92,10 @@ class TesoreriaCajaController extends Controller
 
         $egresos = (clone $base)->where('tipo', TesoreriaCajaMovimiento::EGRESO)->get();
         $ingresos = (clone $base)->where('tipo', TesoreriaCajaMovimiento::INGRESO)
-            ->with(['detalles' => fn ($q) => $q->orderBy('sede')->orderBy('codigo_caja')])
+            ->with([
+                'detalles' => fn ($q) => $q->orderBy('sede')->orderBy('codigo_caja'),
+                'detalles.cuadre:id,sede,codigo_caja,descripcion_caja,usuario,usuario_nombre,fecha_cierre',
+            ])
             ->get();
 
         $pendientesCobranza = collect();
@@ -192,7 +195,11 @@ class TesoreriaCajaController extends Controller
 
         // Movimientos cronológicos del período.
         $movQuery = TesoreriaCajaMovimiento::query()
-            ->with('usuario:id,name')
+            ->with([
+                'usuario:id,name',
+                'detalles' => fn ($q) => $q->orderBy('sede')->orderBy('codigo_caja'),
+                'detalles.cuadre:id,sede,codigo_caja,descripcion_caja,usuario,usuario_nombre,fecha_cierre',
+            ])
             ->where('caja_id', $caja->id)
             ->whereDate('fecha', '>=', $desde)
             ->whereDate('fecha', '<=', $hasta)
