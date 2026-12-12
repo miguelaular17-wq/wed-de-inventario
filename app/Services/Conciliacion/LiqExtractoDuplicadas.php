@@ -39,17 +39,22 @@ class LiqExtractoDuplicadas
         }
 
         $fechas = $pendientes->map(fn ($l) => $this->dia($l->fecha))->unique()->values()->all();
-        $montos = $pendientes->map(fn ($l) => round(abs((float) $l->monto), 2))->unique()->values()->all();
+        $desde = min($fechas);
+        $hasta = max($fechas);
+        $bancos = $pendientes->map(fn ($l) => strtoupper(trim((string) $l->banco)))->unique()->filter()->values()->all();
 
-        $gemelos = ConciliacionLinea::query()
+        $q = ConciliacionLinea::query()
             ->where('estado', 'conciliado')
-            ->whereIn('fecha', $fechas)
-            ->where(function ($q) use ($montos) {
-                foreach ($montos as $m) {
-                    $q->orWhereRaw('ABS(monto) = ?', [$m]);
+            ->whereDate('fecha', '>=', $desde)
+            ->whereDate('fecha', '<=', $hasta);
+        if ($bancos !== []) {
+            $q->where(function ($w) use ($bancos) {
+                foreach ($bancos as $b) {
+                    $w->orWhereRaw('UPPER(TRIM(banco)) = ?', [$b]);
                 }
-            })
-            ->get(['id', 'banco', 'titular', 'fecha', 'monto', 'descripcion', 'referencia']);
+            });
+        }
+        $gemelos = $q->get(['id', 'banco', 'titular', 'fecha', 'monto', 'descripcion', 'referencia']);
 
         $indice = [];
         foreach ($gemelos as $g) {
