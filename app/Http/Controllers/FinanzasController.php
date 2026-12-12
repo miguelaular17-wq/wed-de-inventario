@@ -3193,6 +3193,9 @@ class FinanzasController extends Controller
             }
         }
         $liquidaciones = $liquidaciones->sortBy(fn ($l) => [$l->fecha?->format('Y-m-d'), $l->id])->values();
+        // Extracto importado dos veces: la copia pendiente de una LIQ ya conciliada no debe listarse.
+        $liquidaciones = app(\App\Services\Conciliacion\LiqExtractoDuplicadas::class)
+            ->sinCopiasDeConciliadas($liquidaciones);
 
         $conDiferidos = \Illuminate\Support\Facades\Schema::hasColumn('tesoreria_ingresos', 'conciliar_en');
         $lotesQuery = \App\Models\TesoreriaIngreso::query()
