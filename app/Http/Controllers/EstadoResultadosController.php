@@ -20,8 +20,12 @@ class EstadoResultadosController extends Controller
         $sede = trim((string) $request->input('sede', ''));
         $sede = $sede !== '' ? $sede : null;
 
-        $reporte = $this->er->armar($desde, $hasta, $sede);
+        // Siempre consolidado: la vista muestra una tabla por pestaña (sede o Grupo Palacio).
+        $reporte = $this->er->armar($desde, $hasta, null);
         $sedesFiltro = $this->er->columnas(null);
+        if ($sede !== null && ! in_array($sede, $sedesFiltro, true)) {
+            $sede = null;
+        }
 
         return view('finanzas.estado_resultados', [
             'reporte' => $reporte,
@@ -53,7 +57,8 @@ class EstadoResultadosController extends Controller
 
         foreach ($sedes as $sedeKey) {
             $sedeNorm = strtoupper(trim((string) $sedeKey));
-            if ($sedeNorm === '') {
+            // Admin / sin sede no es columna de sede (va en Grupo Palacio).
+            if ($sedeNorm === '' || in_array($sedeNorm, ['ADMON', '_SIN_SEDE', 'OTROS'], true)) {
                 continue;
             }
             $ini = round((float) ($iniciales[$sedeKey] ?? 0), 2);
@@ -84,17 +89,15 @@ class EstadoResultadosController extends Controller
     public function export(Request $request): StreamedResponse
     {
         [$mes, $desde, $hasta] = $this->periodoMensual($request);
-        $sede = trim((string) $request->input('sede', ''));
-        $sede = $sede !== '' ? $sede : null;
 
-        $reporte = $this->er->armar($desde, $hasta, $sede);
+        $reporte = $this->er->armar($desde, $hasta, null);
         $filename = 'estado_resultados_'.$mes.'.csv';
 
         return response()->streamDownload(function () use ($reporte) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
             $cols = $reporte['columnas'];
-            fputcsv($out, array_merge(['Concepto'], $cols, ['TOTAL', '% TOTAL']));
+            fputcsv($out, array_merge(['Concepto'], $cols, ['GRUPO PALACIO', '% GRUPO PALACIO']));
 
             $writeLinea = function (array $linea) use ($out, $cols) {
                 $row = [$linea['concepto']];
@@ -116,8 +119,10 @@ class EstadoResultadosController extends Controller
                     $writeLinea($l);
                 }
             }
-            fputcsv($out, []);
-            fputcsv($out, [$reporte['nota']]);
+            if (! empty($reporte['nota'])) {
+                fputcsv($out, []);
+                fputcsv($out, [$reporte['nota']]);
+            }
             fclose($out);
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',

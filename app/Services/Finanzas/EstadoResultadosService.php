@@ -38,7 +38,7 @@ class EstadoResultadosService
         )));
         $sedesVenta = array_values(array_filter(
             $columnas,
-            fn ($c) => $c !== 'ADMON' && $c !== 'OTROS'
+            fn ($c) => ! $this->esColumnaNoSede($c)
         ));
         $sedesKpi = array_values(array_unique([...$sedesProrrateo, ...$sedesVenta]));
 
@@ -96,10 +96,14 @@ class EstadoResultadosService
         $mercanciaDisp = $this->mapaVacio($columnas);
         $this->sumarMapa($mercanciaDisp, $invInicial);
         foreach ($costoDefs as $def) {
-            $montos = ($def['clave'] ?? '') === 'compra_mercancia'
-                ? $trasladosCosto
-                : ($flujo['por_clave'][$def['clave']] ?? $this->mapaVacio($columnas));
-            $costoLineas[] = $this->linea($def['clave'], $def['concepto'], $montos, $ventaNeta, false);
+            $clave = (string) ($def['clave'] ?? '');
+            // Cada ficha usa su tipo_gasto del flujo (001, 018, 007, 058).
+            // En compra_mercancia además se suman solo traslados que ENTRAN a la sede.
+            $montos = $flujo['por_clave'][$clave] ?? $this->mapaVacio($columnas);
+            if ($clave === 'compra_mercancia') {
+                $this->sumarMapa($montos, $trasladosCosto);
+            }
+            $costoLineas[] = $this->linea($clave, $def['concepto'], $montos, $ventaNeta, false);
             $this->sumarMapa($mercanciaDisp, $montos);
         }
         $costoLineas[] = $this->linea('mercancia_disponible', 'MERCANCÍA DISPONIBLE PARA LA VENTA', $mercanciaDisp, $ventaNeta, true);
@@ -275,14 +279,20 @@ class EstadoResultadosService
                 'gastos' => $this->linea('tg', 'TOTAL GASTOS OPERACIONALES', $gastosOperacionales, $ventaNeta, true),
                 'resultado' => $this->linea('tr', 'RESULTADO DEL PERIODO', $resultadoPeriodo, $ventaNeta, true),
             ],
-            'nota' => 'ER mensual alineado al Excel (Estado del Resultado Intermedio). '
-                .'Mes calendario completo. Personal de sede 100% a su sede; áreas prorrateadas por % de ventas netas. '
-                .'Costo de ventas: compras/fletes/insumos/repuestos del flujo; inventario inicial/final aún manual (0). '
-                .'Comisiones bancarias / Cashea / POS pendientes de tesorería.',
+            'nota' => '',
         ];
     }
 
     /**
+     * Bucket interno (no es sede ni columna): gastos sin sede / admin / depósito.
+     * Solo se suman en GRUPO PALACIO (_TOTAL).
+     */
+    public const COL_SIN_SEDE = '_SIN_SEDE';
+
+    /**
+     * Columnas visibles del ER = solo sedes operativas.
+     * Admin no es sede: esos gastos van al total Grupo Palacio.
+     *
      * @return list<string>
      */
     public function columnas(?string $sedeFiltro = null): array
@@ -291,17 +301,35 @@ class EstadoResultadosService
             'strtoupper',
             config('inventario.sedes_gerencial', [])
         )));
-        $extras = ['ADMON'];
         if ($sedeFiltro) {
             $f = $this->normalizarSede($sedeFiltro);
-            if (in_array($f, $sedes, true) || $f === 'ADMON') {
-                return [$f];
+            if ($this->esColumnaNoSede($f) || $f === '' || $f === 'ADMON') {
+                // No hay vista "Admin"; el consolidado ya incluye esos gastos en Grupo Palacio.
+                return $sedes;
             }
 
             return [$f];
         }
 
-        return array_values(array_unique([...$sedes, ...$extras]));
+        return $sedes;
+    }
+
+    private function esColumnaNoSede(string $col): bool
+    {
+        return in_array($col, [self::COL_SIN_SEDE, 'ADMON', 'OTROS', '_TOTAL'], true);
+    }
+
+    /** Destino contable de un gasto: sede operativa o bucket Grupo Palacio. */
+    private function columnaDeSedeGasto(string $sedeNorm, array $columnas): string
+    {
+        if ($sedeNorm === '' || $sedeNorm === 'ADMON' || $this->esColumnaNoSede($sedeNorm)) {
+            return self::COL_SIN_SEDE;
+        }
+        if (in_array($sedeNorm, $columnas, true)) {
+            return $sedeNorm;
+        }
+
+        return self::COL_SIN_SEDE;
     }
 
     /**
@@ -437,7 +465,7 @@ class EstadoResultadosService
         }
 
         foreach ($columnas as $col) {
-            if ($col === 'ADMON' || $col === 'OTROS') {
+            if ($this->esColumnaNoSede($col)) {
                 continue;
             }
             if ($col === $nombre || str_contains($nombre, $col) || str_contains($col, $nombre)) {
@@ -462,19 +490,18 @@ class EstadoResultadosService
 
         $sedesPeso = array_values(array_filter(
             array_keys($ventaNetaProrrateo),
-            fn ($c) => $c !== '_TOTAL' && $c !== 'ADMON' && $c !== 'OTROS'
+            fn ($c) => ! $this->esColumnaNoSede((string) $c)
         ));
         if ($sedesPeso === []) {
             $sedesPeso = array_values(array_filter(
                 $columnas,
-                fn ($c) => $c !== 'ADMON' && $c !== 'OTROS'
+                fn ($c) => ! $this->esColumnaNoSede($c)
             ));
         }
         if ($sedesPeso === []) {
-            if (in_array('ADMON', $columnas, true)) {
-                $out['ADMON'] = round($pool, 2);
-                $this->rellenarTotal($out);
-            }
+            // Sin sedes operativas: el pool entra solo a Grupo Palacio.
+            $out[self::COL_SIN_SEDE] = round($pool, 2);
+            $this->rellenarTotal($out);
 
             return $out;
         }
@@ -598,16 +625,13 @@ class EstadoResultadosService
         $soloUna = count($columnas) === 1 ? $columnas[0] : null;
 
         foreach ($rows as $row) {
-            $sede = $this->normalizarSede((string) ($row->sede ?? ''));
-            if ($sede === '') {
-                $sede = 'ADMON';
-            }
+            $sedeNorm = $this->normalizarSede((string) ($row->sede ?? ''));
+            $sede = $this->columnaDeSedeGasto($sedeNorm, $columnas);
             if ($soloUna !== null) {
+                // Vista por sede: no incluye admin/sin sede (solo Grupo Palacio consolidado).
                 if ($sede !== $soloUna) {
                     continue;
                 }
-            } elseif (! in_array($sede, $columnas, true)) {
-                $sede = in_array('ADMON', $columnas, true) ? 'ADMON' : ($columnas[0] ?? 'ADMON');
             }
 
             $dif = round((float) ($row->diferencial_cambiario ?? 0), 2);
@@ -881,6 +905,9 @@ class EstadoResultadosService
 
         foreach ($rows as $row) {
             $sede = strtoupper(trim((string) $row->sede));
+            if ($this->esColumnaNoSede($sede) || $sede === 'ADMON') {
+                continue;
+            }
             if (array_key_exists($sede, $ini)) {
                 $ini[$sede] = round((float) $row->inventario_inicial, 2);
                 $fin[$sede] = round((float) $row->inventario_final, 2);
@@ -894,7 +921,8 @@ class EstadoResultadosService
     }
 
     /**
-     * Suma algebraica del costo de los traslados de mercancía entre sedes (TRA en ajustes_inventario).
+     * Costo de traslados de mercancía que ENTRAN a cada sede (TRA con cantidad > 0).
+     * Las salidas no se restan: el costo lo asume la sede receptora.
      *
      * @param  list<string>  $columnas
      * @return array<string, float>
@@ -909,6 +937,7 @@ class EstadoResultadosService
 
         $rows = DB::table('ajustes_inventario')
             ->whereRaw("UPPER(TRIM(tipo_movimiento)) = 'TRA'")
+            ->where('cantidad', '>', 0)
             ->whereBetween('fecha', [$desde->toDateString(), $hasta->toDateString()])
             ->selectRaw('UPPER(TRIM(sede)) as sede')
             ->selectRaw('SUM(cantidad * COALESCE(costo_unitario, 0)) as valor')

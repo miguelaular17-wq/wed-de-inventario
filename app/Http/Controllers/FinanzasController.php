@@ -3294,17 +3294,31 @@ class FinanzasController extends Controller
             $todosBanco = $lotes->filter($mismo)->values();
             $lotesBanco = $todosBanco->reject($esDiferido)->values();
             $comisiones = $lotesBanco->where('es_conciliado', true)->mapWithKeys(fn ($l) => [$l->id => $comisionLote($l)]);
+            // Sin liquidación: no mostrar ya conciliados, ni copias de un lote que ya quedó conciliado.
+            $pendientes = $lotesBanco->where('es_conciliado', false)
+                ->reject(function ($l) use ($copiasLotes, $todosBanco) {
+                    $origId = $copiasLotes[$l->id] ?? null;
+                    if (! $origId) {
+                        return false;
+                    }
+                    $orig = $todosBanco->firstWhere('id', $origId);
+
+                    return $orig && (bool) $orig->es_conciliado;
+                })
+                ->values();
+            // Diferidos solo si aún faltan conciliar; los ya conciliados no van en «sin liquidación».
+            $diferidos = $todosBanco->filter($esDiferido)->where('es_conciliado', false)->values();
             $tarjetas[] = [
                 'comisiones' => $comisiones,
                 'total_comision' => round((float) $comisiones->sum(fn ($c) => (float) ($c['comision'] ?? 0)), 2),
                 'banco' => $bancoCard,
                 'titular' => $titularCard,
                 'conciliados' => $lotesBanco->where('es_conciliado', true)->values(),
-                'pendientes' => $lotesBanco->where('es_conciliado', false)->values(),
-                'diferidos' => $todosBanco->filter($esDiferido)->values(),
+                'pendientes' => $pendientes,
+                'diferidos' => $diferidos,
                 'liq_pendientes' => $liqBanco->where('estado', '!=', 'conciliado')->values(),
                 'total_conciliado' => round((float) $lotesBanco->where('es_conciliado', true)->sum('monto'), 2),
-                'total_pendiente' => round((float) $lotesBanco->where('es_conciliado', false)->sum('monto'), 2),
+                'total_pendiente' => round((float) $pendientes->sum('monto'), 2),
                 'total_liq' => round((float) $liqBanco->where('estado', '!=', 'conciliado')->sum($montoLiq), 2),
             ];
         }
