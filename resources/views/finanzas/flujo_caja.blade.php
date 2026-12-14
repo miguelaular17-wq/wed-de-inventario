@@ -1752,7 +1752,7 @@
                         <input type="checkbox" id="chk_gasto_fijo" onchange="toggleGastoFijoPanel()" style="accent-color: #3b82f6;">
                         Gasto fijo
                     </label>
-                    <label style="color: #5b21b6;">
+                    <label id="wrap_factura_fiscal" style="color: #5b21b6; display: none;">
                         <input type="checkbox" id="chk_factura_fiscal" name="es_factura_fiscal" value="1" style="accent-color: #7c3aed;">
                         Factura fiscal
                     </label>
@@ -2089,11 +2089,13 @@ function toggleTodoTicket() {
             }
         }
         calcTodoTicket();
+        toggleFacturaFiscalOpcion();
     } else {
         if (bs) bs.readOnly = false;
         if (usd) usd.readOnly = false;
         document.getElementById('tipo_gasto').required = document.getElementById('categoria_egreso').value !== 'traslados';
         document.getElementById('tt_total_real_lbl').innerText = 'Bs. 0,00';
+        toggleFacturaFiscalOpcion();
     }
     syncNuevoEgresoSide();
 }
@@ -2389,8 +2391,23 @@ const tecnicosBeneficiario = @json($empleadosServicioTecnico->map(fn ($empleado)
     'text' => $empleado->nombre().' · '.$empleado->cedula(),
 ])->values());
 
+function esTipoPagoProveedores(tipo) {
+    return String(tipo || '').toUpperCase().includes('PAGO PROVEEDOR');
+}
+
+function toggleFacturaFiscalOpcion() {
+    const wrap = document.getElementById('wrap_factura_fiscal');
+    const chk = document.getElementById('chk_factura_fiscal');
+    if (!wrap || !chk) return;
+    const tipo = window.tsTipoGasto?.getValue?.() || document.getElementById('tipo_gasto')?.value || '';
+    const mostrar = esTipoPagoProveedores(tipo);
+    wrap.style.display = mostrar ? '' : 'none';
+    if (!mostrar) chk.checked = false;
+}
+
 function actualizarBeneficiariosPorTipoGasto() {
     const tipoActual = window.tsTipoGasto?.getValue?.() || document.getElementById('tipo_gasto')?.value || '';
+    toggleFacturaFiscalOpcion();
     const esServicioTecnico = tipoActual === '058 - SERVICIO TECNICO (GARANTIAS)';
     const opciones = esServicioTecnico ? tecnicosBeneficiario : proveedoresBeneficiario;
     const select = document.getElementById('beneficiario');
@@ -2477,8 +2494,12 @@ document.addEventListener('DOMContentLoaded', function() {
     };
     if (srcTG) {
         window.tsTipoGasto = new TomSelect("#tipo_gasto", Object.assign({}, tsSettings, {
-            onChange: function () { actualizarBeneficiariosPorTipoGasto(); },
+            onChange: function () {
+                actualizarBeneficiariosPorTipoGasto();
+                toggleFacturaFiscalOpcion();
+            },
         }));
+        toggleFacturaFiscalOpcion();
     }
     if (dstTG) window.tsEditTipoGasto = new TomSelect("#edit_tipo_gasto", tsSettings);
     dstTG?.addEventListener('change', () => actualizarTecnicoEdit());

@@ -867,7 +867,9 @@ class FinanzasController extends Controller
             $monto_bs = $data['monto_bs'] ?? 0;
             $comision = $data['comision'] ?? 0;
             $esTodoticket = $request->boolean('es_todoticket');
-            $esFacturaFiscal = $request->boolean('es_factura_fiscal');
+            $tipoGastoUpper = mb_strtoupper((string) ($data['tipo_gasto'] ?? ''));
+            $esFacturaFiscal = $request->boolean('es_factura_fiscal')
+                && str_contains($tipoGastoUpper, 'PAGO PROVEEDOR');
             $detalleTodoticket = null;
 
             if ($esTodoticket) {

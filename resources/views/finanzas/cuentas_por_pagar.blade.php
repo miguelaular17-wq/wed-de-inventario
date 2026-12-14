@@ -121,6 +121,7 @@
                         <th style="width: 90px;">FAC</th>
                         <th>Proveedor</th>
                         <th class="col-number" style="text-align: right;">Total factura $</th>
+                        <th class="col-number" style="text-align: right;">Pagado Suite $</th>
                         <th class="col-number" style="text-align: right;">Pagado web $</th>
                         <th class="col-number" style="text-align: right;">Saldo por pagar $</th>
                         <th>Situación</th>
@@ -131,6 +132,7 @@
                     @forelse(($cuentas_suite ?? collect()) as $fac)
                         @php
                             $situacion = $fac->situacion();
+                            $pagadoSuite = round((float) $fac->pagosSuite->sum('monto_usd'), 2);
                             $pagadoWeb = $fac->cuentaPorPagar ? (float) $fac->cuentaPorPagar->monto_pagado : 0.0;
                             $saldoPagar = $fac->saldoPorPagarUsd();
                             $abierta = $fac->estaAbierta();
@@ -146,6 +148,7 @@
                                 @endif
                             </td>
                             <td class="col-number" style="text-align: right;">${{ number_format((float) $fac->total_usd, 2) }}</td>
+                            <td class="col-number" style="text-align: right; color: {{ $pagadoSuite > 0.01 ? '#1e40af' : '#94a3b8' }};">${{ number_format($pagadoSuite, 2) }}</td>
                             <td class="col-number" style="text-align: right;">${{ number_format($pagadoWeb, 2) }}</td>
                             <td class="col-number" style="text-align: right; font-weight: 600; color: {{ $abierta ? '#c2410c' : '#166534' }};">${{ number_format($saldoPagar, 2) }}</td>
                             <td>
@@ -169,7 +172,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" style="text-align: center; color: #64748b; padding: 16px;">
+                            <td colspan="9" style="text-align: center; color: #64748b; padding: 16px;">
                                 No hay facturas de compra con saldo en JRZ. Cuando el sincronizador de JRZ corra el módulo Compras, aparecerán aquí.
                             </td>
                         </tr>
@@ -478,8 +481,8 @@ function setHistorialDetalleSuite(items, pagosSuite) {
     }
 
     if (pagosWrap && pagosBody) {
+        pagosWrap.style.display = 'block';
         if (listPagos.length) {
-            pagosWrap.style.display = 'block';
             pagosBody.innerHTML = listPagos.map(p => `<tr>
                 <td>${p.fecha || '-'}</td>
                 <td style="font-variant-numeric:tabular-nums;">${p.numero_pago || '-'}</td>
@@ -489,8 +492,7 @@ function setHistorialDetalleSuite(items, pagosSuite) {
                 <td class="col-number" style="text-align:right;">Bs. ${fmtNum(p.monto_bs)}</td>
             </tr>`).join('');
         } else {
-            pagosWrap.style.display = 'none';
-            pagosBody.innerHTML = '';
+            pagosBody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:16px;color:#64748b;">Sin pagos reportados en Suite para esta FAC.</td></tr>`;
         }
     }
 }
