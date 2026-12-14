@@ -70,8 +70,8 @@ class SyncRemoteAccesoTest extends TestCase
         $this->get(route('admin.sync.index'))->assertOk()
             ->assertSee('DORAL')
             ->assertSee('Enviar Comando Remoto')
-            ->assertDontSee('Publicar nueva versión')
-            ->assertDontSee('Separar en la web');
+            ->assertDontSee('Versión del sincronizador')
+            ->assertDontSee('Verificar códigos compuestos');
         $this->getJson(route('admin.sync.status'))->assertOk()->assertJsonPath('heartbeats.0.sede', 'DORAL');
 
         $this->post(route('admin.sync.command'), ['sede' => 'DORAL', 'comando' => 'sync_stock'])
@@ -85,13 +85,14 @@ class SyncRemoteAccesoTest extends TestCase
         $this->post(route('admin.sync.publish'), ['version' => '9.9.9'])->assertRedirect(route('login'));
     }
 
-    public function test_el_admin_sigue_viendo_publicar_y_separar(): void
+    public function test_el_admin_ve_publicar_version_y_no_codigos_compuestos(): void
     {
         $this->actingAs($this->usuario('admin'));
 
         $this->get(route('admin.sync.index'))->assertOk()
-            ->assertSee('Publicar nueva versión')
-            ->assertSee('Separar en la web');
+            ->assertSee('Versión del sincronizador')
+            ->assertDontSee('Verificar códigos compuestos')
+            ->assertDontSee('Separar en la web');
     }
 
     public function test_sin_sesion_no_entra(): void

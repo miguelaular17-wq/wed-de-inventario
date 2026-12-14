@@ -755,6 +755,11 @@
             <option value="otros">Otros Egresos</option>
             <option value="traslados">Traslados</option>
         </select>
+        <select id="filtro-fiscal" onchange="aplicarFiltros()" style="flex:1; min-width:150px; padding:7px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:0.875rem; background:#f8fafc;">
+            <option value="">📄 Factura: todas</option>
+            <option value="1">Con factura fiscal</option>
+            <option value="0">Sin factura fiscal</option>
+        </select>
         <button type="button" onclick="limpiarFiltros()" style="padding:7px 14px; background:#f1f5f9; color:#475569; border:1px solid #e2e8f0; border-radius:7px; font-size:0.85rem; cursor:pointer; font-weight:600;">Limpiar</button>
         <span id="filtro-contador" style="font-size:0.8rem; color:#64748b; margin-left:4px;"></span>
     </div>
@@ -777,7 +782,7 @@
                 </thead>
                 <tbody>
                     @forelse($egresos_realizados as $mov)
-                        <tr data-egreso-cat="egreso_realizado" data-referencia="{{ $mov->referencia }}">
+                        <tr data-egreso-cat="egreso_realizado" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}">
                             <td>{{ $mov->fecha }}</td>
                             <td>
                                 <div style="display: flex; gap: 15px; align-items: center;">
@@ -794,7 +799,15 @@
                                     @endif
                                 </div>
                             </td>
-                            <td>{{ $mov->tipo_gasto ?: '-' }}@if($mov->es_todoticket) <span style="display:inline-block;margin-left:4px;background:#d1fae5;color:#065f46;font-size:0.7rem;padding:1px 6px;border-radius:999px;">TodoTicket</span>@endif</td>
+                            <td>
+                                {{ $mov->tipo_gasto ?: '-' }}
+                                @if($mov->es_todoticket)
+                                    <span style="display:inline-block;margin-left:4px;background:#d1fae5;color:#065f46;font-size:0.7rem;padding:1px 6px;border-radius:999px;">TodoTicket</span>
+                                @endif
+                                @if(!empty($mov->es_factura_fiscal))
+                                    <span style="display:inline-block;margin-left:4px;background:#ede9fe;color:#5b21b6;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Factura fiscal</span>
+                                @endif
+                            </td>
                             <td>
                                 @php
                                     $motivoEr = (string) ($mov->motivo ?: '-');
@@ -945,7 +958,7 @@
                 </thead>
                 <tbody>
                     @forelse($otros_egresos as $mov)
-                        <tr data-egreso-cat="otros_egresos" data-referencia="{{ $mov->referencia }}">
+                        <tr data-egreso-cat="otros_egresos" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}">
                             <td>{{ $mov->fecha }}</td>
                             <td>
                                 <div style="display: flex; gap: 15px; align-items: center;">
@@ -962,7 +975,12 @@
                                     @endif
                                 </div>
                             </td>
-                            <td>{{ $mov->tipo_gasto ?: '-' }}</td>
+                            <td>
+                                {{ $mov->tipo_gasto ?: '-' }}
+                                @if(!empty($mov->es_factura_fiscal))
+                                    <span style="display:inline-block;margin-left:4px;background:#ede9fe;color:#5b21b6;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Factura fiscal</span>
+                                @endif
+                            </td>
                             <td>{{ $mov->motivo ?: '-' }}</td>
                             <td class="col-number" style="text-align: right; font-weight: 500;">{{ $mov->monto_usd ? '$'.number_format($mov->monto_usd, 2) : '-' }}</td>
                             <td class="col-number" style="text-align: right;">{{ $mov->tasa_cambio ? number_format($mov->tasa_cambio, 2) : '-' }}</td>
@@ -1153,13 +1171,18 @@
                     </thead>
                     <tbody>
                         @forelse($egresos_divisas as $mov)
-                            <tr data-egreso-cat="egreso_divisas" data-referencia="{{ $mov->referencia }}">
+                            <tr data-egreso-cat="egreso_divisas" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}">
                                 <td>{{ $mov->fecha }}</td>
                                 <td>
                                     <strong style="color: #166534;">{{ $mov->banco }}</strong><br>
                                     <span class="muted" style="font-size: 0.85rem;">{{ $mov->titular }}</span>
                                 </td>
-                                <td>{{ $mov->tipo_gasto ?: '-' }}</td>
+                                <td>
+                                    {{ $mov->tipo_gasto ?: '-' }}
+                                    @if(!empty($mov->es_factura_fiscal))
+                                        <span style="display:inline-block;margin-left:4px;background:#ede9fe;color:#5b21b6;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Factura fiscal</span>
+                                    @endif
+                                </td>
                                 <td>
                                     @php
                                         $motivoDiv = (string) ($mov->motivo ?: '-');
@@ -1328,7 +1351,7 @@
                 </thead>
                 <tbody>
                     @forelse($traslados as $mov)
-                        <tr data-egreso-cat="traslados" data-referencia="{{ $mov->referencia }}">
+                        <tr data-egreso-cat="traslados" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}">
                             <td>{{ $mov->fecha }}</td>
                             <td>
                                 <strong style="color: #7c3aed;">{{ $mov->banco }}</strong><br>
@@ -1729,6 +1752,10 @@
                         <input type="checkbox" id="chk_gasto_fijo" onchange="toggleGastoFijoPanel()" style="accent-color: #3b82f6;">
                         Gasto fijo
                     </label>
+                    <label style="color: #5b21b6;">
+                        <input type="checkbox" id="chk_factura_fiscal" name="es_factura_fiscal" value="1" style="accent-color: #7c3aed;">
+                        Factura fiscal
+                    </label>
                 </div>
             </div>
 
@@ -1980,7 +2007,7 @@ function aplicarModoIngreso(isIngreso) {
     if (isIngreso) {
         document.getElementById('row_diferencial').style.display = 'none';
         set('comision', el => el.disabled = true);
-        ['chk_asiento', 'chk_cuenta_por_pagar', 'chk_todoticket', 'chk_gasto_fijo'].forEach(id => set(id, el => {
+        ['chk_asiento', 'chk_cuenta_por_pagar', 'chk_todoticket', 'chk_gasto_fijo', 'chk_factura_fiscal'].forEach(id => set(id, el => {
             if (el.checked) { el.checked = false; el.dispatchEvent(new Event('change')); }
         }));
         set('tipo_gasto', el => el.required = false);
@@ -3790,6 +3817,7 @@ function aplicarFiltros() {
     const beneficiario = (document.getElementById('filtro-beneficiario')?.value || '').toLowerCase().trim();
     const referencia = normalizarReferencia(document.getElementById('filtro-referencia')?.value || '');
     const cat = document.getElementById('filtro-cat')?.value || '';
+    const fiscal = document.getElementById('filtro-fiscal')?.value || '';
 
     // Map section identifiers
     const sectionMap = {
@@ -3811,15 +3839,16 @@ function aplicarFiltros() {
         const bancoMatch = !banco || rowText.includes(banco);
         const beneficiarioMatch = !beneficiario || rowText.includes(beneficiario);
         const referenciaMatch = !referencia || normalizarReferencia(tr.dataset.referencia || '').includes(referencia);
+        const fiscalMatch = !fiscal || (tr.getAttribute('data-factura-fiscal') || '0') === fiscal;
         
-        const show = catMatch && textMatch && bancoMatch && beneficiarioMatch && referenciaMatch;
+        const show = catMatch && textMatch && bancoMatch && beneficiarioMatch && referenciaMatch && fiscalMatch;
         tr.style.display = show ? '' : 'none';
         if (show) visible++;
     });
 
     const contador = document.getElementById('filtro-contador');
     if (contador) {
-        contador.textContent = texto || cat || banco || beneficiario || referencia
+        contador.textContent = texto || cat || banco || beneficiario || referencia || fiscal
             ? `Mostrando ${visible} de ${total} registros`
             : '';
     }
@@ -3836,11 +3865,13 @@ function limpiarFiltros() {
     const txtBeneficiario = document.getElementById('filtro-beneficiario');
     const txtReferencia = document.getElementById('filtro-referencia');
     const cat = document.getElementById('filtro-cat');
+    const fiscal = document.getElementById('filtro-fiscal');
     if (txt) txt.value = '';
     if (txtBanco) txtBanco.value = '';
     if (txtBeneficiario) txtBeneficiario.value = '';
     if (txtReferencia) txtReferencia.value = '';
     if (cat) cat.value = '';
+    if (fiscal) fiscal.value = '';
     aplicarFiltros();
 }
 

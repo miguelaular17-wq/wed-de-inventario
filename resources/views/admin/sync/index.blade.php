@@ -25,23 +25,86 @@
 .sync-header p      { margin: 4px 0 0; font-size: .85rem; color: var(--sync-dim); }
 
 /* ─── Heartbeat cards ─────────────────────────────────────────────────── */
-.hb-grid            { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-bottom: 32px; }
-.hb-card            { background: var(--sync-panel); border-radius: 12px; border: 1px solid var(--sync-border);
-                       padding: 18px; transition: border-color .2s; position: relative; overflow: hidden; }
-.hb-card:hover      { border-color: var(--sync-accent); }
-.hb-card.online::before  { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--sync-success); }
-.hb-card.offline::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--sync-danger); }
-.hb-top             { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.hb-sede            { font-weight: 700; font-size: 1.1rem; color: var(--sync-text); }
-.hb-badge           { font-size: .7rem; font-weight: 700; padding: 3px 10px; border-radius: 99px; text-transform: uppercase; letter-spacing: .5px; }
-.hb-badge.online    { background: rgba(34,197,94,.15); color: var(--sync-success); border: 1px solid rgba(34,197,94,.3); }
-.hb-badge.offline   { background: rgba(239,68,68,.15); color: var(--sync-danger);  border: 1px solid rgba(239,68,68,.3); }
-.hb-meta            { font-size: .78rem; color: var(--sync-dim); line-height: 1.7; }
-.hb-meta strong     { color: var(--sync-text); }
-.hb-modules         { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
-.hb-mod             { font-size: .68rem; padding: 2px 8px; border-radius: 6px; font-weight: 600; }
-.hb-mod.on          { background: rgba(59,130,246,.2); color: #93c5fd; }
-.hb-mod.off         { background: rgba(148,163,184,.1); color: var(--sync-dim); text-decoration: line-through; }
+.hb-summary {
+    display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px;
+}
+.hb-sum-pill {
+    font-size: .75rem; font-weight: 700; padding: 5px 11px; border-radius: 999px;
+    border: 1px solid var(--sync-border); color: var(--sync-dim); background: #0f172a;
+}
+.hb-sum-pill strong { color: var(--sync-text); }
+.hb-sum-pill.ok { border-color: rgba(34,197,94,.35); color: #86efac; }
+.hb-sum-pill.bad { border-color: rgba(239,68,68,.35); color: #fca5a5; }
+.hb-sum-pill.ver { border-color: rgba(59,130,246,.35); color: #93c5fd; }
+
+.hb-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+    margin-bottom: 28px;
+}
+.hb-card {
+    background: var(--sync-panel);
+    border-radius: 12px;
+    border: 1px solid var(--sync-border);
+    padding: 14px 14px 12px;
+    transition: border-color .2s, transform .15s;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 168px;
+}
+.hb-card:hover { border-color: #475569; }
+.hb-card.online { border-color: rgba(34,197,94,.45); box-shadow: inset 0 0 0 1px rgba(34,197,94,.08); }
+.hb-card.offline { opacity: .92; }
+.hb-card.online::before,
+.hb-card.offline::before {
+    content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 3px;
+}
+.hb-card.online::before  { background: var(--sync-success); }
+.hb-card.offline::before { background: #64748b; }
+
+.hb-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.hb-sede { font-weight: 800; font-size: 1rem; color: var(--sync-text); letter-spacing: .02em; }
+.hb-badge {
+    flex: 0 0 auto;
+    font-size: .65rem; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+    text-transform: uppercase; letter-spacing: .4px; white-space: nowrap;
+}
+.hb-badge.online  { background: rgba(34,197,94,.15); color: var(--sync-success); border: 1px solid rgba(34,197,94,.3); }
+.hb-badge.offline { background: rgba(100,116,139,.15); color: #94a3b8; border: 1px solid rgba(100,116,139,.35); }
+
+.hb-rows { display: grid; gap: 5px; font-size: .78rem; color: var(--sync-dim); }
+.hb-row  { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.hb-row .k { color: var(--sync-dim); }
+.hb-row .v { color: var(--sync-text); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+
+.hb-ver {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .78rem; font-weight: 700;
+    padding: 2px 8px; border-radius: 6px;
+    background: rgba(59,130,246,.15); color: #93c5fd;
+}
+.hb-ver.ok   { background: rgba(34,197,94,.12); color: #86efac; }
+.hb-ver.old  { background: rgba(245,158,11,.12); color: #fcd34d; }
+.hb-ver.unk  { background: rgba(148,163,184,.12); color: #94a3b8; }
+
+.hb-modules {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+    margin-top: auto;
+}
+.hb-mod {
+    font-size: .68rem; font-weight: 700;
+    padding: 5px 8px; border-radius: 7px;
+    text-align: center; white-space: nowrap;
+}
+.hb-mod.on  { background: rgba(59,130,246,.18); color: #93c5fd; }
+.hb-mod.off { background: rgba(148,163,184,.08); color: #64748b; }
 
 /* ─── Command form ────────────────────────────────────────────────────── */
 .cmd-form-box       { background: var(--sync-panel); border: 1px solid var(--sync-border); border-radius: 12px; padding: 22px; margin-bottom: 28px; }
@@ -86,24 +149,24 @@
 .sync-section-title { font-size: .7rem; font-weight: 700; color: var(--sync-dim); text-transform: uppercase;
                        letter-spacing: 1px; margin: 0 0 10px; }
 
-/* ─── Códigos compuestos audit ────────────────────────────────────────── */
-.cc-stats           { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-.cc-stat            { background: #0f172a; border: 1px solid var(--sync-border); border-radius: 8px;
-                       padding: 10px 14px; min-width: 120px; }
-.cc-stat .n         { font-size: 1.25rem; font-weight: 700; color: var(--sync-text); }
-.cc-stat .l         { font-size: .7rem; color: var(--sync-dim); text-transform: uppercase; letter-spacing: .4px; }
-.cc-stat.warn .n    { color: var(--sync-warning); }
-.cc-stat.danger .n  { color: var(--sync-danger); }
-.cc-filters         { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
-.cc-table-wrap      { max-height: 420px; overflow: auto; border: 1px solid var(--sync-border); border-radius: 8px; }
-.cc-badge           { font-size: .68rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
-.cc-badge.suelto    { background: rgba(239,68,68,.15); color: #fca5a5; }
-.cc-badge.compartido{ background: rgba(245,158,11,.15); color: #fcd34d; }
-.cc-tramo           { font-family: ui-monospace, monospace; font-weight: 700; color: #93c5fd; }
-.cc-delta-up        { color: var(--sync-danger); font-weight: 700; }
-.cc-delta-dn        { color: var(--sync-success); }
-.cc-empty           { color: var(--sync-dim); font-size: .85rem; padding: 18px; text-align: center; }
-.cc-loading         { color: var(--sync-dim); font-size: .85rem; padding: 12px 0; }
+/* ─── Versión publicada ───────────────────────────────────────────────── */
+.pub-actual {
+    display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center;
+    padding: 12px 14px; margin: 0 0 14px;
+    background: #0f172a; border: 1px solid var(--sync-border); border-radius: 10px;
+}
+.pub-badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 12px; border-radius: 999px;
+    background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.35);
+    color: #86efac; font-weight: 800; font-size: .95rem;
+}
+.pub-badge.empty {
+    background: rgba(148,163,184,.1); border-color: rgba(148,163,184,.3); color: #94a3b8;
+}
+.pub-meta { color: var(--sync-dim); font-size: .82rem; line-height: 1.45; }
+.pub-meta strong { color: var(--sync-text); font-weight: 600; }
+.pub-notes { color: #cbd5e1; font-size: .82rem; max-width: 420px; }
 </style>
 @endpush
 
@@ -129,27 +192,78 @@
     @endif
 
     {{-- ── Tarjetas de sincronizadores ─────────────────────────────── --}}
-    <p class="sync-section-title">Sincronizadores conectados</p>
-    <div class="hb-grid" id="hb-grid">
-        @forelse($heartbeats as $hb)
+    @php
+        $esAdmin = (bool) auth()->user()?->isAdmin();
+        $pub = $publicacion ?? ['publicado' => false, 'version' => null, 'siguiente' => '1.0.0'];
+        $verPublicada = ! empty($pub['publicado']) ? (string) $pub['version'] : null;
+        $heartbeatsOrden = $heartbeats->sortByDesc(fn ($h) => $h->es_activo ? 1 : 0)->values();
+        $nOnline = $heartbeats->filter(fn ($h) => $h->es_activo)->count();
+        $nOffline = $heartbeats->count() - $nOnline;
+        $nAlDia = $verPublicada
+            ? $heartbeats->filter(fn ($h) => (string) ($h->version ?? '') === $verPublicada)->count()
+            : 0;
+        $modulosHb = [
+            'sync_stock' => 'Stock',
+            'sync_precios' => 'Precios',
+            'sync_cobranzas' => 'Cobranzas',
+            'sync_compras' => 'Compras',
+        ];
+    @endphp
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+        <p class="sync-section-title" style="margin:0;">Sincronizadores</p>
+        <div class="hb-summary" id="hb-summary">
+            <span class="hb-sum-pill ok"><strong id="hb-n-online">{{ $nOnline }}</strong> activos</span>
+            <span class="hb-sum-pill bad"><strong id="hb-n-offline">{{ $nOffline }}</strong> offline</span>
+            @if($verPublicada)
+                <span class="hb-sum-pill ver">Publicada <strong>v{{ $verPublicada }}</strong> · <span id="hb-n-aldia">{{ $nAlDia }}</span> al día</span>
+            @endif
+        </div>
+    </div>
+    <div class="hb-grid" id="hb-grid" data-ver-publicada="{{ $verPublicada }}">
+        @forelse($heartbeatsOrden as $hb)
             @php
-                $online    = $hb->es_activo;
+                $online = $hb->es_activo;
                 $statusCls = $online ? 'online' : 'offline';
-                $meta      = $hb->metadata ?? [];
+                $meta = $hb->metadata ?? [];
+                $ver = trim((string) ($hb->version ?? ''));
+                if ($ver === '') {
+                    $verCls = 'unk';
+                } elseif ($verPublicada && $ver === $verPublicada) {
+                    $verCls = 'ok';
+                } elseif ($verPublicada) {
+                    $verCls = 'old';
+                } else {
+                    $verCls = '';
+                }
             @endphp
             <div class="hb-card {{ $statusCls }}" data-sede="{{ $hb->sede }}">
                 <div class="hb-top">
                     <span class="hb-sede">{{ $hb->sede }}</span>
-                    <span class="hb-badge {{ $statusCls }}">{{ $online ? '● ACTIVO' : '○ offline' }}</span>
+                    <span class="hb-badge {{ $statusCls }}">{{ $online ? 'Activo' : 'Offline' }}</span>
                 </div>
-                <div class="hb-meta">
-                    <strong>Último pulso:</strong> {{ $hb->tiempo }}<br>
-                    <strong>IP:</strong> {{ $hb->ip_address ?? '—' }}<br>
-                    <strong>Versión:</strong> {{ $hb->version ?? '—' }}
+                <div class="hb-rows">
+                    <div class="hb-row">
+                        <span class="k">Último pulso</span>
+                        <span class="v hb-tiempo">{{ $hb->tiempo }}</span>
+                    </div>
+                    <div class="hb-row">
+                        <span class="k">IP</span>
+                        <span class="v hb-ip">{{ $hb->ip_address ?? '—' }}</span>
+                    </div>
+                    <div class="hb-row">
+                        <span class="k">Versión</span>
+                        <span class="v">
+                            <span class="hb-ver {{ $verCls }}" data-version="{{ $ver }}">
+                                {{ $ver !== '' ? 'v'.$ver : '—' }}
+                                @if($verCls === 'old') · desactualizada @endif
+                                @if($verCls === 'ok') · al día @endif
+                            </span>
+                        </span>
+                    </div>
                 </div>
                 <div class="hb-modules">
-                    @foreach(['sync_stock' => '📦 Stock', 'sync_precios' => '💲 Precios', 'sync_cobranzas' => '📋 Cobranzas', 'sync_compras' => '🛒 Compras'] as $key => $lbl)
-                        <span class="hb-mod {{ ($meta[$key] ?? true) ? 'on' : 'off' }}">{{ $lbl }}</span>
+                    @foreach($modulosHb as $key => $lbl)
+                        <span class="hb-mod {{ ($meta[$key] ?? true) ? 'on' : 'off' }}" data-mod="{{ $key }}">{{ $lbl }}</span>
                     @endforeach
                 </div>
             </div>
@@ -161,33 +275,47 @@
     </div>
 
     {{-- ── Publicar versión del escritorio ─────────────────────────── --}}
-    @php $esAdmin = (bool) auth()->user()?->isAdmin(); @endphp
     @if($esAdmin)
-    @php
-        $manifestPath = storage_path('app/'.trim(config('sync_desktop.storage_dir'), '/').'/'.config('sync_desktop.manifest_name'));
-        $manifest = is_file($manifestPath) ? json_decode(@file_get_contents($manifestPath), true) : null;
-    @endphp
     <div class="cmd-form-box" style="margin-bottom:20px;">
-        <h2>Publicar nueva versión del sincronizador</h2>
-        <p style="margin:0 0 14px;color:var(--sync-dim);font-size:.85rem;">
-            Sube el <code>WinSyncService.exe</code> (o un ZIP con el exe). Las sedes lo reciben con el botón «Actualizar» de la app.
-            @if($manifest)
-                · Actual: <strong style="color:var(--sync-text);">v{{ $manifest['version'] ?? '—' }}</strong>
-                @if(!empty($manifest['published_at']))
-                    ({{ \Carbon\Carbon::parse($manifest['published_at'])->format('d/m/Y H:i') }})
-                @endif
+        <h2>Versión del sincronizador</h2>
+        <p style="margin:0 0 12px;color:var(--sync-dim);font-size:.85rem;">
+            La versión publicada se mantiene hasta que subas otra. Las sedes la reciben con «Actualizar» en la app.
+        </p>
+
+        <div class="pub-actual">
+            @if(!empty($pub['publicado']))
+                <span class="pub-badge">v{{ $pub['version'] }} publicada</span>
+                <div class="pub-meta">
+                    @if(!empty($pub['published_at']))
+                        <strong>Desde:</strong> {{ \Carbon\Carbon::parse($pub['published_at'])->format('d/m/Y H:i') }}
+                    @endif
+                    @if(!empty($pub['published_by']))
+                        · <strong>Por:</strong> {{ $pub['published_by'] }}
+                    @endif
+                    @if(!empty($pub['size']))
+                        · <strong>Tamaño:</strong> {{ number_format(((int) $pub['size']) / 1048576, 1) }} MB
+                    @endif
+                    @if(!empty($pub['notes']))
+                        <div class="pub-notes" style="margin-top:4px;">{{ $pub['notes'] }}</div>
+                    @endif
+                </div>
             @else
-                · Aún no hay paquete publicado.
+                <span class="pub-badge empty">Sin paquete publicado</span>
+                <div class="pub-meta">Aún no hay <code>WinSyncService.exe</code> en el servidor. Sube el primero abajo.</div>
             @endif
+        </div>
+
+        <p style="margin:0 0 10px;color:var(--sync-dim);font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.4px;">
+            Subir nueva versión
         </p>
         <form method="POST" action="{{ route('admin.sync.publish') }}" enctype="multipart/form-data">
             @csrf
             <div class="cmd-row">
                 <div class="cmd-field">
-                    <label>Versión</label>
-                    <input type="text" name="version" class="cmd-select" placeholder="2.2.0" required
-                           pattern="\d+\.\d+\.\d+" value="{{ old('version', $manifest['version'] ?? '2.2.0') }}"
-                           style="min-width:120px;">
+                    <label>Nueva versión</label>
+                    <input type="text" name="version" class="cmd-select" placeholder="{{ $pub['siguiente'] ?? '1.0.0' }}" required
+                           pattern="\d+\.\d+\.\d+" value="{{ old('version', $pub['siguiente'] ?? '1.0.0') }}"
+                           style="min-width:120px;" title="Se sugiere la siguiente; la actual sigue vigente hasta publicar.">
                 </div>
                 <div class="cmd-field" style="flex:1;min-width:220px;">
                     <label>Notas</label>
@@ -240,7 +368,6 @@
                     <select name="comando" class="cmd-select" required>
                         <option value="">— Seleccionar —</option>
                         @foreach($opciones as $val => $lbl)
-                            @continue($val === 'separar_codigos_compuestos' && ! $esAdmin)
                             <option value="{{ $val }}">{{ $lbl }}</option>
                         @endforeach
                     </select>
@@ -255,58 +382,6 @@
                 </p>
             @endif
         </form>
-    </div>
-
-    {{-- ── Códigos compuestos (lo ejecuta el sincronizador local) ──── --}}
-    <div class="cmd-form-box" id="cc-box">
-        <h2>🔎 Verificar códigos compuestos</h2>
-        <p style="margin:0 0 14px;color:var(--sync-dim);font-size:.85rem;">
-            Lo ejecuta el <strong style="color:var(--sync-text);">sincronizador de la sede</strong>:
-            compara cada tramo de códigos tipo <code>55 / PROWAX100 / 000055</code> en
-            <em>Suite (SQL Server)</em> contra el producto compuesto en la web.
-            Marca cuando un tramo (ej. <code>000055</code>) tiene <em>precio mayor más alto</em> que el resto.
-        </p>
-        <div class="cc-filters">
-            <div class="cmd-field">
-                <label>Sede (sincronizador)</label>
-                <select class="cmd-select" id="cc-sede">
-                    <option value="">— Seleccionar —</option>
-                    @if($heartbeats->isNotEmpty())
-                        @foreach($heartbeats as $hb)
-                            <option value="{{ $hb->sede }}">{{ $hb->sede }} {{ $hb->es_activo ? '🟢' : '🔴' }}</option>
-                        @endforeach
-                    @else
-                        @foreach($sedesFallback as $sede)
-                            <option value="{{ $sede }}">{{ $sede }}</option>
-                        @endforeach
-                    @endif
-                </select>
-            </div>
-            <form method="POST" action="{{ route('admin.sync.command') }}" id="cc-form-verify" style="display:contents;">
-                @csrf
-                <input type="hidden" name="comando" value="verificar_codigos_compuestos">
-                <input type="hidden" name="sede" id="cc-sede-verify" value="">
-                <button type="submit" class="cmd-btn" id="cc-send">Verificar</button>
-            </form>
-            @if($esAdmin)
-            <form method="POST" action="{{ route('admin.sync.command') }}" id="cc-form-separar" style="display:contents;"
-                  onsubmit="return confirm('¿Separar en la web todos los compuestos con precios distintos en Suite?');">
-                @csrf
-                <input type="hidden" name="comando" value="separar_codigos_compuestos">
-                <input type="hidden" name="sede" id="cc-sede-separar" value="">
-                <button type="submit" class="cmd-btn" id="cc-separar" style="background:var(--sync-danger);">Separar en la web</button>
-            </form>
-            @endif
-            <button type="button" class="cmd-btn" id="cc-refresh" style="background:#475569;">Ver último resultado</button>
-        </div>
-        <div class="cc-stats" id="cc-stats" hidden>
-            <div class="cc-stat"><div class="n" id="cc-n-comp">—</div><div class="l">Compuestos web</div></div>
-            <div class="cc-stat"><div class="n" id="cc-n-cmp">—</div><div class="l">Comparables</div></div>
-            <div class="cc-stat warn"><div class="n" id="cc-n-prob">—</div><div class="l">Inconsistencias</div></div>
-            <div class="cc-stat danger"><div class="n" id="cc-n-alto">—</div><div class="l">Mayor distinto</div></div>
-        </div>
-        <div id="cc-status" class="cc-loading" hidden></div>
-        <div class="cc-table-wrap" id="cc-table-wrap" hidden></div>
     </div>
 
     {{-- ── Historial de comandos ────────────────────────────────────── --}}
@@ -327,7 +402,6 @@
 <script>
 // ── Auto-refresh via Ajax cada 30 s ────────────────────────────────────
 const STATUS_URL = "{{ route('admin.sync.status') }}";
-const CC_URL     = "{{ route('admin.sync.codigos_compuestos') }}";
 const CSRF       = document.querySelector('meta[name="csrf-token"]').content;
 
 function refreshStatus() {
@@ -341,22 +415,57 @@ function refreshStatus() {
 }
 
 function updateHeartbeats(heartbeats) {
+    const verPub = document.getElementById('hb-grid')?.dataset.verPublicada || '';
+    let nOnline = 0, nOffline = 0, nAlDia = 0;
+
     heartbeats.forEach(h => {
         const card = document.querySelector(`.hb-card[data-sede="${h.sede}"]`);
         if (!card) return;
-        card.className = `hb-card ${h.es_activo ? 'online' : 'offline'}`;
+        const online = !!h.es_activo;
+        if (online) nOnline++; else nOffline++;
+
+        card.className = `hb-card ${online ? 'online' : 'offline'}`;
         const badge = card.querySelector('.hb-badge');
         if (badge) {
-            badge.className = `hb-badge ${h.es_activo ? 'online' : 'offline'}`;
-            badge.textContent = h.es_activo ? '● ACTIVO' : '○ offline';
+            badge.className = `hb-badge ${online ? 'online' : 'offline'}`;
+            badge.textContent = online ? 'Activo' : 'Offline';
         }
-        const meta = card.querySelector('.hb-meta');
-        if (meta && h.tiempo) {
-            meta.innerHTML = `<strong>Último pulso:</strong> ${h.tiempo}<br>
-                              <strong>IP:</strong> ${h.ip || '—'}<br>
-                              <strong>Versión:</strong> ${h.version || '—'}`;
+        const t = card.querySelector('.hb-tiempo');
+        if (t && h.tiempo) t.textContent = h.tiempo;
+        const ip = card.querySelector('.hb-ip');
+        if (ip) ip.textContent = h.ip || '—';
+
+        const verEl = card.querySelector('.hb-ver');
+        const ver = (h.version || '').trim();
+        if (verEl) {
+            verEl.dataset.version = ver;
+            let cls = 'unk', extra = '';
+            if (!ver) {
+                cls = 'unk';
+            } else if (verPub && ver === verPub) {
+                cls = 'ok'; extra = ' · al día'; nAlDia++;
+            } else if (verPub) {
+                cls = 'old'; extra = ' · desactualizada';
+            } else {
+                cls = '';
+            }
+            verEl.className = 'hb-ver ' + cls;
+            verEl.textContent = (ver ? ('v' + ver) : '—') + extra;
+        }
+
+        if (h.metadata && typeof h.metadata === 'object') {
+            card.querySelectorAll('.hb-mod[data-mod]').forEach(mod => {
+                const key = mod.getAttribute('data-mod');
+                const on = h.metadata[key] !== false;
+                mod.className = 'hb-mod ' + (on ? 'on' : 'off');
+            });
         }
     });
+
+    const setN = (id, n) => { const el = document.getElementById(id); if (el) el.textContent = String(n); };
+    setN('hb-n-online', nOnline);
+    setN('hb-n-offline', nOffline);
+    setN('hb-n-aldia', nAlDia);
 }
 
 function updateHistorial(comandos) {
@@ -404,146 +513,5 @@ document.getElementById('cmd-form').addEventListener('submit', function(e) {
 
 // Arrancar polling
 setInterval(refreshStatus, 30000);
-
-// ── Auditoría códigos compuestos (resultado del sincronizador) ─────────
-function money(n) {
-    const v = Number(n);
-    return Number.isFinite(v) ? v.toFixed(2) : '—';
-}
-
-function escapeHtml(s) {
-    return String(s ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-}
-
-function loadCodigosCompuestosResultado() {
-    const sede = document.getElementById('cc-sede').value.trim();
-    const status = document.getElementById('cc-status');
-    const stats = document.getElementById('cc-stats');
-    const wrap = document.getElementById('cc-table-wrap');
-
-    status.hidden = false;
-    status.textContent = 'Consultando último resultado del sincronizador…';
-    wrap.hidden = true;
-    stats.hidden = true;
-
-    const url = new URL(CC_URL, window.location.origin);
-    if (sede) url.searchParams.set('sede', sede);
-
-    fetch(url.toString(), { headers: { 'X-CSRF-TOKEN': CSRF, 'Accept': 'application/json' } })
-        .then(r => {
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            return r.json();
-        })
-        .then(data => {
-            if (!data.estado) {
-                status.textContent = data.mensaje || 'Sin resultados aún.';
-                return;
-            }
-
-            const d = data.detalles;
-            if (data.estado === 'pendiente' || data.estado === 'ejecutando') {
-                status.textContent = `Sede ${data.sede}: ${data.estado}. El sincronizador lo toma en ≤ 60 s…`;
-                return;
-            }
-
-            if (data.estado === 'error') {
-                status.textContent = `Error en ${data.sede}: ${data.mensaje || 'fallo'}`;
-                return;
-            }
-
-            if (!d) {
-                status.textContent = `${data.sede}: ${data.mensaje || 'Completado sin detalle.'}`;
-                return;
-            }
-
-            document.getElementById('cc-n-comp').textContent = d.total_compuestos_web ?? 0;
-            document.getElementById('cc-n-cmp').textContent = d.compuestos_comparables ?? 0;
-            document.getElementById('cc-n-prob').textContent = d.total_problemas ?? 0;
-            document.getElementById('cc-n-alto').textContent = d.con_mayor_distinto ?? 0;
-            stats.hidden = false;
-
-            const items = d.items || [];
-            const alias0 = d.ignorados_alias_cero != null ? ` · ${d.ignorados_alias_cero} alias a $0 ignorados` : '';
-            status.textContent = `${data.sede} · ${data.mensaje || ''} · ${data.ejecutado_humano || ''}${alias0}`;
-
-            if (!items.length) {
-                wrap.hidden = false;
-                wrap.innerHTML = `<div class="cc-empty">Nada que separar: no hay tramos con precios reales distintos en Suite.</div>`;
-                return;
-            }
-
-            const rows = items.map(it => {
-                const tramos = (it.tramos_suite || []).map(t => {
-                    const alto = t.tramo === it.tramo_mayor_alto;
-                    return `<div style="font-size:.75rem;margin:2px 0;">
-                        <span class="cc-tramo">${escapeHtml(t.tramo)}</span>
-                        u ${money(t.precio_unidad)} · m ${money(t.precio_mayor)}
-                        ${alto ? '<span class="cc-delta-up"> ▲ mayor alto</span>' : ''}
-                    </div>`;
-                }).join('');
-                return `<tr>
-                    <td><span class="cc-badge suelto">SEPARAR</span></td>
-                    <td>
-                        <div style="font-family:ui-monospace,monospace;font-size:.78rem;">${escapeHtml(it.web_codigo)}</div>
-                        <div style="color:var(--sync-dim);font-size:.72rem;">${escapeHtml(it.web_nombre || '')}</div>
-                        <div style="font-size:.72rem;margin-top:2px;">web u ${money(it.web_precio_unidad)} · m ${money(it.web_precio_mayor)}</div>
-                    </td>
-                    <td>${tramos}</td>
-                    <td class="cc-delta-up">${money(it.delta_mayor)}</td>
-                </tr>`;
-            }).join('');
-
-            wrap.hidden = false;
-            wrap.innerHTML = `
-                <table class="hist-table">
-                    <thead>
-                        <tr>
-                            <th>Acción</th>
-                            <th>Compuesto (web)</th>
-                            <th>Precios Suite (solo &gt; 0)</th>
-                            <th>Δ mayor</th>
-                        </tr>
-                    </thead>
-                    <tbody>${rows}</tbody>
-                </table>`;
-        })
-        .catch(err => {
-            status.hidden = false;
-            status.textContent = 'Error: ' + (err.message || err);
-        });
-}
-
-function syncCcSedeInputs() {
-    const sede = document.getElementById('cc-sede').value;
-    document.getElementById('cc-sede-verify').value = sede;
-    const separar = document.getElementById('cc-sede-separar');
-    if (separar) separar.value = sede;
-}
-document.getElementById('cc-sede').addEventListener('change', syncCcSedeInputs);
-syncCcSedeInputs();
-
-['cc-form-verify', 'cc-form-separar'].forEach(id => {
-    document.getElementById(id)?.addEventListener('submit', function (e) {
-        syncCcSedeInputs();
-        if (!document.getElementById('cc-sede').value) {
-            e.preventDefault();
-            alert('Elige una sede');
-            return;
-        }
-        const btn = this.querySelector('button[type="submit"]');
-        if (btn) {
-            btn.disabled = true;
-            btn.textContent = 'Enviando…';
-        }
-    });
-});
-document.getElementById('cc-refresh').addEventListener('click', loadCodigosCompuestosResultado);
-
-// Cargar último resultado al abrir
-loadCodigosCompuestosResultado();
 </script>
 @endpush

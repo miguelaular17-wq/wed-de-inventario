@@ -59,12 +59,47 @@ class SyncDesktopController extends Controller
                 'published_at' => null,
                 'filename' => config('sync_desktop.exe_name'),
                 'size' => 0,
+                'publicado' => false,
             ];
         }
 
         $data = json_decode($this->disk()->get($path), true);
+        if (! is_array($data)) {
+            return ['version' => '0.0.0', 'publicado' => false];
+        }
+        $data['publicado'] = $this->disk()->exists($this->exePath())
+            && ! empty($data['version'])
+            && (string) $data['version'] !== '0.0.0';
 
-        return is_array($data) ? $data : [];
+        return $data;
+    }
+
+    /** Datos del paquete actual para el panel admin. */
+    public function estadoPublicacion(): array
+    {
+        $m = $this->leerManifest();
+        $version = (string) ($m['version'] ?? '0.0.0');
+        $publicado = (bool) ($m['publicado'] ?? false);
+
+        return [
+            'publicado' => $publicado,
+            'version' => $publicado ? $version : null,
+            'notes' => $publicado ? (string) ($m['notes'] ?? '') : '',
+            'published_at' => $publicado ? ($m['published_at'] ?? null) : null,
+            'published_by' => $publicado ? ($m['published_by'] ?? null) : null,
+            'filename' => (string) ($m['filename'] ?? config('sync_desktop.exe_name')),
+            'size' => (int) ($m['size'] ?? 0),
+            'siguiente' => $this->siguienteVersion($publicado ? $version : null),
+        ];
+    }
+
+    private function siguienteVersion(?string $actual): string
+    {
+        if ($actual && preg_match('/^(\d+)\.(\d+)\.(\d+)$/', $actual, $m)) {
+            return $m[1].'.'.$m[2].'.'.(((int) $m[3]) + 1);
+        }
+
+        return '1.0.0';
     }
 
     private function baseUrl(): string

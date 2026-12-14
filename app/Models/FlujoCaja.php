@@ -12,7 +12,7 @@ class FlujoCaja extends Model
         'banco_receptor', 'titular_receptor',
         'monto_usd', 'tasa_cambio', 'diferencial_cambiario', 'monto_bs',
         'comision', 'motivo', 'categoria_egreso', 'tipo_gasto', 'nomina_empleado_id',
-        'es_todoticket', 'detalle_todoticket',
+        'es_todoticket', 'detalle_todoticket', 'es_factura_fiscal',
         'sede', 'placa_vehiculo', 'oculto', 'comprobante_url',
         'desglose', 'asiento', 'comprobantes', 'cuenta_por_pagar_id',
         'anulado', 'anulado_motivo', 'anulado_at', 'conciliar_en', 'origen',
@@ -74,6 +74,7 @@ class FlujoCaja extends Model
         'comprobantes' => 'array',
         'detalle_todoticket' => 'array',
         'es_todoticket' => 'boolean',
+        'es_factura_fiscal' => 'boolean',
         'anulado' => 'boolean',
         'anulado_at' => 'datetime',
     ];

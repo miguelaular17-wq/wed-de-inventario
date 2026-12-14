@@ -29,23 +29,19 @@ class SyncRemoteController extends Controller
         // Comandos recientes (últimos 30)
         $comandos = SyncCommand::recientes()->get();
 
-        // Opciones de comando disponibles
-        $opciones = SyncCommand::LABELS;
+        // Opciones de comando (sin la UI retirada de códigos compuestos)
+        $opciones = collect(SyncCommand::LABELS)
+            ->except(['verificar_codigos_compuestos', 'separar_codigos_compuestos'])
+            ->all();
 
-        // Última auditoría de códigos compuestos (cualquier sede)
-        $ultimaAuditoria = SyncCommand::query()
-            ->where('comando', 'verificar_codigos_compuestos')
-            ->whereIn('estado', ['completado', 'error'])
-            ->orderByDesc('ejecutado_at')
-            ->orderByDesc('id')
-            ->first();
+        $publicacion = app(\App\Http\Controllers\SyncDesktopController::class)->estadoPublicacion();
 
         return view('admin.sync.index', compact(
             'heartbeats',
             'comandos',
             'opciones',
             'sedesFallback',
-            'ultimaAuditoria',
+            'publicacion',
         ));
     }
 

@@ -740,6 +740,7 @@ class FinanzasController extends Controller
                 'gf_items.*.anio' => 'nullable|integer|min:2020|max:2100',
                 'gf_items.*.monto' => 'nullable|numeric|min:0',
                 'es_todoticket' => 'nullable|boolean',
+                'es_factura_fiscal' => 'nullable|boolean',
                 'tt_recarga' => 'nullable|numeric',
                 'tt_comision' => 'nullable|numeric',
                 'tt_iva' => 'nullable|numeric',
@@ -866,6 +867,7 @@ class FinanzasController extends Controller
             $monto_bs = $data['monto_bs'] ?? 0;
             $comision = $data['comision'] ?? 0;
             $esTodoticket = $request->boolean('es_todoticket');
+            $esFacturaFiscal = $request->boolean('es_factura_fiscal');
             $detalleTodoticket = null;
 
             if ($esTodoticket) {
@@ -956,7 +958,7 @@ class FinanzasController extends Controller
             \Illuminate\Support\Facades\DB::transaction(function () use (
                 $data, $banco, $titular, $categoria_cuenta, $banco_receptor, $titular_receptor,
                 $calc_usd, $tasa_cambio, $diferencial_cambiario, $monto_bs, $comision,
-                $empleadoServicioTecnico, $esTodoticket, $detalleTodoticket,
+                $empleadoServicioTecnico, $esTodoticket, $esFacturaFiscal, $detalleTodoticket,
                 $comprobante_url, $comprobantes_arr, $asiento, &$cuentaPorPagarId
             ) {
                 if ($cuentaPorPagarId === 0) {
@@ -989,6 +991,9 @@ class FinanzasController extends Controller
                     'comprobante_url'       => $comprobante_url,
                     'comprobantes'          => !empty($comprobantes_arr) ? $comprobantes_arr : null,
                 ];
+                if (\Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'es_factura_fiscal')) {
+                    $payload['es_factura_fiscal'] = $esFacturaFiscal;
+                }
                 if ($asiento && \Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'asiento')) {
                     $payload['asiento'] = $asiento;
                 }

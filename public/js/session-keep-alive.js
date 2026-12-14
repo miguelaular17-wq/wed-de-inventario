@@ -21,8 +21,12 @@
         });
     }
 
-    function ping() {
-        if (pinging || document.hidden) {
+    function ping(force) {
+        if (pinging) {
+            return;
+        }
+        // En segundo plano solo renovamos si force (evita saturar; no deja morir la sesión).
+        if (document.hidden && !force) {
             return;
         }
         pinging = true;
@@ -36,6 +40,8 @@
         })
             .then(function (res) {
                 if (res.status === 401 || res.status === 419) {
+                    // Sesión ya inválida: no dejar la pestaña “viva” hasta el 419 al guardar.
+                    window.location.href = '/login';
                     return null;
                 }
                 if (!res.ok) {
@@ -54,14 +60,22 @@
             });
     }
 
-    setInterval(ping, INTERVAL_MS);
+    setInterval(function () {
+        ping(false);
+    }, INTERVAL_MS);
+    // Renovar también en segundo plano (cada 8 min) para pestañas de cuadre/flujo abiertas.
+    setInterval(function () {
+        ping(true);
+    }, INTERVAL_MS * 2);
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'visible') {
-            ping();
+            ping(true);
         }
     });
     // Primer refresh corto tras cargar (útil si la pestaña venía del bfcache).
-    setTimeout(ping, 15000);
+    setTimeout(function () {
+        ping(true);
+    }, 15000);
 
     // Wake del host (Render): health check liviano, sin tocar sesión.
     setInterval(function () {
