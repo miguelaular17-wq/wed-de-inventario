@@ -201,6 +201,39 @@ class BankReconciliationMatcherTest extends TestCase
         $this->assertTrue($this->matcher->coincideTraslado($entrada, $traslado));
     }
 
+    public function test_traslado_salida_con_enviada_mal_marcada_como_abono(): void
+    {
+        $traslado = (object) [
+            'categoria_egreso' => 'traslados',
+            'banco' => 'BANCARIBE',
+            'titular' => 'DORAL',
+            'banco_receptor' => 'MERCANTIL',
+            'titular_receptor' => 'JENU',
+            'fecha' => '2026-09-30',
+            'monto_bs' => 4295300.00,
+            'referencia' => '2888188186',
+        ];
+        // Extracto OCR: ENVIADA pero tipo=abono (columna invertida).
+        // Sin casts de fecha (este test unitario no arranca el contenedor Laravel).
+        $salida = new class extends ConciliacionLinea
+        {
+            protected $casts = [];
+        };
+        $salida->forceFill([
+            'banco' => 'BANCARIBE',
+            'titular' => 'DORAL',
+            'fecha' => '2026-09-30',
+            'descripcion' => 'TRANSFERENCIA INMEDIATA ENVIADA',
+            'referencia' => '4282888188186',
+            'monto' => 4295300.00,
+            'tipo' => 'abono',
+        ]);
+
+        $this->assertTrue($salida->esCargo());
+        $this->assertSame('salida', $this->matcher->ladoTraslado($salida, $traslado));
+        $this->assertTrue($this->matcher->coincideTraslado($salida, $traslado));
+    }
+
     public function test_traslado_exige_monto_correcto_y_permite_sin_referencia_mismo_dia(): void
     {
         $traslado = (object) [

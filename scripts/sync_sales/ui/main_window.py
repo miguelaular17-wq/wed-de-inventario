@@ -940,14 +940,30 @@ class SyncAppUI:
 
         def worker():
             try:
-                UpdateService.download_and_apply(
-                    progress_cb=lambda m: self.root.after(0, lambda: AppLogger.get_logger().info(f"[Update] {m}"))
-                )
-                self.root.after(0, self.root.destroy)
+                def on_progress(msg):
+                    # Capturar msg en default arg (evita closure stale) y no saturar la UI.
+                    self.root.after(0, lambda m=msg: AppLogger.get_logger().info(f"[Update] {m}"))
+
+                UpdateService.download_and_apply(progress_cb=on_progress)
+
+                def shutdown():
+                    try:
+                        self.progress.stop()
+                    except Exception:
+                        pass
+                    try:
+                        self.root.destroy()
+                    except Exception:
+                        pass
+                    # Liberar el .exe para que el .bat pueda reemplazarlo.
+                    os._exit(0)
+
+                self.root.after(0, shutdown)
             except Exception as e:
+                err = str(e)
                 self.root.after(0, self.progress.stop)
                 self.root.after(0, lambda: self.btn_update.config(state=tk.NORMAL))
-                self.root.after(0, lambda: messagebox.showerror("Actualización", str(e)))
+                self.root.after(0, lambda: messagebox.showerror("Actualización", err))
 
         threading.Thread(target=worker, daemon=True).start()
 

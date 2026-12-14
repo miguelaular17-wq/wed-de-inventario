@@ -38,6 +38,7 @@ Reglas:
 - fecha: formato YYYY-MM-DD.
 - descripcion: texto de la columna Descripción en una sola línea, sin la oficina ni la referencia.
 - cargo, abono y saldo: copia el monto exacto como aparece (formato venezolano, ejemplo 1.099.580,67). Si la celda está vacía, usa "0,00".
+- ND / "ENVIADA" / débitos van en cargo (abono "0,00"). NC / "RECIBIDA" / créditos van en abono (cargo "0,00"). Nunca inviertas esas columnas.
 - No corrijas, no redondees ni inventes valores.
 TXT;
 
@@ -111,12 +112,18 @@ TXT;
                 continue;
             }
 
+            $descripcion = $this->descripcion((string) ($fila['descripcion'] ?? ''));
+            $tipo = $cargo > 0 ? 'cargo' : 'abono';
+            $monto = $cargo > 0 ? $cargo : $abono;
+            // Si el modelo mezcló columnas pero el texto dice ENVIADA/RECIBIDA, corrige el tipo.
+            $tipo = $this->tipoPorDescripcion($descripcion, $tipo);
+
             $movimientos[] = [
                 'fecha' => $fecha,
                 'referencia' => mb_substr(trim((string) ($fila['referencia'] ?? '')), 0, 255),
-                'descripcion' => $this->descripcion((string) ($fila['descripcion'] ?? '')),
-                'monto' => $cargo > 0 ? $cargo : $abono,
-                'tipo' => $cargo > 0 ? 'cargo' : 'abono',
+                'descripcion' => $descripcion,
+                'monto' => $monto,
+                'tipo' => $tipo,
             ];
         }
 
@@ -232,5 +239,18 @@ TXT;
         $texto = preg_replace('/^(?:N[DC]\s+)+/u', '', $texto) ?? $texto;
 
         return $texto !== '' ? mb_substr($texto, 0, 255) : 'Movimiento Bancaribe';
+    }
+
+    private function tipoPorDescripcion(string $descripcion, string $tipoFallback): string
+    {
+        $desc = mb_strtoupper($descripcion, 'UTF-8');
+        if (str_contains($desc, 'ENVIADA') && ! str_contains($desc, 'RECIBIDA')) {
+            return 'cargo';
+        }
+        if (str_contains($desc, 'RECIBIDA') && ! str_contains($desc, 'ENVIADA')) {
+            return 'abono';
+        }
+
+        return $tipoFallback === 'cargo' ? 'cargo' : 'abono';
     }
 }

@@ -41,6 +41,13 @@ class ConciliacionLinea extends Model
 
     public function esCargo(): bool
     {
+        // Bancaribe: el PDF/OCR a veces pone "TRANSFERENCIA INMEDIATA ENVIADA" en la
+        // columna de abono. Por descripción debe tratarse siempre como salida (cargo).
+        $sentido = $this->sentidoPorDescripcion();
+        if ($sentido !== null) {
+            return $sentido === 'cargo';
+        }
+
         if ($this->tipo !== null && trim((string) $this->tipo) !== '') {
             return strtolower(trim((string) $this->tipo)) === 'cargo';
         }
@@ -51,5 +58,26 @@ class ConciliacionLinea extends Model
     public function esAbono(): bool
     {
         return ! $this->esCargo();
+    }
+
+    /** @return null|'cargo'|'abono' */
+    private function sentidoPorDescripcion(): ?string
+    {
+        $desc = mb_strtoupper(trim((string) ($this->descripcion ?? '')), 'UTF-8');
+        if ($desc === '') {
+            return null;
+        }
+
+        if (str_contains($desc, 'TRANSFERENCIA INMEDIATA ENVIADA')
+            || (str_contains($desc, ' ENVIADA') && str_contains($desc, 'TRANSFERENCIA') && ! str_contains($desc, 'RECIBIDA'))) {
+            return 'cargo';
+        }
+
+        if (str_contains($desc, 'TRANSFERENCIA INMEDIATA RECIBIDA')
+            || (str_contains($desc, ' RECIBIDA') && str_contains($desc, 'TRANSFERENCIA') && ! str_contains($desc, 'ENVIADA'))) {
+            return 'abono';
+        }
+
+        return null;
     }
 }

@@ -70,6 +70,30 @@ class BancaribePdfVisionServiceTest extends TestCase
         $this->assertEqualsWithDelta(1099580.67, $movs[0]['monto'], 0.001);
     }
 
+    public function test_corrige_enviada_mal_puesta_en_columna_abono(): void
+    {
+        // El OCR dejó el monto en "abono" aunque el texto es ENVIADA; el tipo debe ser cargo.
+        $json = [
+            'saldo_mes_anterior' => '5.000,00',
+            'saldo_final' => '6.200,00',
+            'movimientos' => [[
+                'fecha' => '2026-09-30',
+                'referencia' => '4282888188186',
+                'descripcion' => 'ND TRANSFERENCIA INMEDIATA ENVIADA',
+                'cargo' => '0,00',
+                'abono' => '1.200,00',
+                'saldo' => '6.200,00',
+            ]],
+        ];
+
+        $movs = (new BancaribePdfVisionService)->movimientosValidados($json);
+
+        $this->assertCount(1, $movs);
+        $this->assertSame('cargo', $movs[0]['tipo']);
+        $this->assertSame('TRANSFERENCIA INMEDIATA ENVIADA', $movs[0]['descripcion']);
+        $this->assertEqualsWithDelta(1200.0, $movs[0]['monto'], 0.001);
+    }
+
     public function test_rechaza_fila_cuyo_saldo_no_cuadra(): void
     {
         $json = $this->jsonBase();
