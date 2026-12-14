@@ -119,7 +119,7 @@ class CobranzaController extends Controller
         // Fila cabecera (monto/saldo) del snapshot, o encabezado recuperado
         // cuando el sync solo trajo abonos de una NDD/FAC sin renglones.
         $idsLista = $historialActual
-            ->filter(fn ($r) => (float) $r->monto_neto > 0 || (float) $r->saldo > 0)
+            ->filter(fn ($r) => (float) $r->saldo > 0.009)
             ->pluck('id')
             ->filter()
             ->unique()
@@ -522,7 +522,7 @@ class CobranzaController extends Controller
             ->selectRaw('EXISTS(SELECT 1 FROM cliente_personals WHERE cliente_personals.codigo_cliente = historial_cobranzas.codigo_cliente) as es_personal')
             ->get();
         $historialConNotas = $encabezados->anexar($historialConNotas, $ultimaFecha)
-            ->filter(fn ($r) => (float) $r->monto_neto > 0 || (float) $r->saldo > 0)
+            ->filter(fn ($r) => (float) $r->saldo > 0.009)
             ->values();
         $this->abonosWeb()->aplicar($historialConNotas);
         $this->anexarTelefonos($historialConNotas);

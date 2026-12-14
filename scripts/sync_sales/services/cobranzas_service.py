@@ -11,12 +11,13 @@ from utils.logger import AppLogger
 # para todas las facturas con saldo pendiente > $0.50
 # ─────────────────────────────────────────────────────────────────────────────
 COBRANZAS_QUERY = """
-WITH FacturasActivas AS (
+WITH FacturasBase AS (
+    -- Abiertas (deuda) + cerradas que tienen pagos en Suite (para el reporte de abonos).
     SELECT cx.id, cx.codigo_cliente, cx.fecha_emision, cx.estacion, cx.tipo_documento,
-           cx.numero_documento, cx.monto_neto_moneda2, cx.saldo_actual_moneda2
+           cx.numero_documento, cx.monto_neto_moneda2, cx.saldo_actual_moneda2,
+           CASE WHEN cx.saldo_actual_moneda2 > 0.5 THEN 1 ELSE 0 END AS abierta
     FROM cuentas_cobrar cx WITH(NOLOCK)
-    WHERE cx.saldo_actual_moneda2 > 0.5
-      AND cx.tipo_documento IN ('FAC', 'NDD', 'ND')
+    WHERE cx.tipo_documento IN ('FAC', 'NDD', 'ND')
       AND UPPER(LTRIM(RTRIM(ISNULL(cx.codigo_cliente, '')))) NOT LIKE 'EXP%'
       AND (cx.estado IS NULL OR cx.estado NOT LIKE '%Anul%')
       AND NOT EXISTS (
@@ -26,8 +27,17 @@ WITH FacturasActivas AS (
               AND dv.tipo_documento   = cx.tipo_documento
               AND dv.estado LIKE '%Anul%'
       )
+      AND (
+            cx.saldo_actual_moneda2 > 0.5
+         OR EXISTS (
+                SELECT 1
+                FROM pagos_cuentas_cobrar p WITH(NOLOCK)
+                WHERE p.id_factura = cx.id
+            )
+      )
 ),
 RenglonesArticulos AS (
+    -- Ítems solo de facturas abiertas (evita inflar el corte con cerradas).
     SELECT
         f.codigo_cliente,
         f.fecha_emision       AS fecha_factura,
@@ -50,12 +60,37 @@ RenglonesArticulos AS (
         1                     AS tipo_fila,
         ISNULL(vi.item_numero, 0) AS item_numero,
         f.tipo_documento      AS tipo_padre
-    FROM FacturasActivas f
+    FROM FacturasBase f
     LEFT JOIN documentos_venta_items vi WITH(NOLOCK)
         ON f.numero_documento = vi.numero_documento
        AND f.tipo_documento   = vi.tipo_documento
     LEFT JOIN articulos a WITH(NOLOCK)
         ON vi.id_articulo = a.id
+    WHERE f.abierta = 1
+
+    UNION ALL
+
+    -- Cabecera stub de facturas cerradas (saldo 0) para poder listar sus abonos Suite.
+    SELECT
+        f.codigo_cliente,
+        f.fecha_emision       AS fecha_factura,
+        f.numero_documento    AS factura_padre,
+        f.fecha_emision       AS fecha_doc,
+        f.estacion,
+        f.tipo_documento,
+        f.numero_documento,
+        f.tipo_documento + ' ' + LTRIM(RTRIM(CAST(f.numero_documento AS VARCHAR(50))))
+                              + ' (cerrada)' AS detalle,
+        NULL                  AS cantidad,
+        NULL                  AS precio_unitario,
+        f.monto_neto_moneda2  AS total_renglon,
+        f.monto_neto_moneda2  AS total_factura,
+        f.saldo_actual_moneda2 AS saldo_pendiente,
+        1                     AS tipo_fila,
+        0                     AS item_numero,
+        f.tipo_documento      AS tipo_padre
+    FROM FacturasBase f
+    WHERE f.abierta = 0
 ),
 RenglonesPagos AS (
     SELECT
@@ -75,7 +110,7 @@ RenglonesPagos AS (
         2                      AS tipo_fila,
         0                      AS item_numero,
         f.tipo_documento       AS tipo_padre
-    FROM FacturasActivas f
+    FROM FacturasBase f
     JOIN pagos_cuentas_cobrar pp WITH(NOLOCK) ON f.id = pp.id_factura
     JOIN cuentas_cobrar pago WITH(NOLOCK)     ON pp.id_pago = pago.id
     WHERE (pago.estado IS NULL OR pago.estado NOT LIKE '%Anul%')
@@ -171,10 +206,13 @@ class CobranzasService:
             cursor = billing_conn.cursor()
             cursor.execute(COBRANZAS_QUERY)
             rows = cursor.fetchall()
-            logger.info(f"[Cobranzas] {len(rows)} renglones obtenidos (artículos + abonos).")
+            logger.info(
+                f"[Cobranzas] {len(rows)} renglones obtenidos "
+                "(artículos de abiertas + cabecera/abonos de cerradas con pago Suite)."
+            )
 
             if not rows:
-                logger.info("[Cobranzas] Sin facturas pendientes. Nada que subir.")
+                logger.info("[Cobranzas] Sin facturas ni abonos Suite. Nada que subir.")
                 return True
 
             logger.info("[Cobranzas] 2. Conectando a Supabase...")
