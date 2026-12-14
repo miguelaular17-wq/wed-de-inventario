@@ -798,6 +798,24 @@ class CuadreCajaService
             $lineas[$clave]['suite_usd'] += $pago->ingresos_usd;
         }
 
+        // Restar cobros clonados que Suite metió dos veces (mismo doc/monto/ref, otro id_movimiento).
+        $fecha = $cuadre->fecha_cierre?->toDateString();
+        if ($fecha) {
+            $clones = app(VentasPagosClones::class)->montosClonPorMetodoCuenta(
+                (string) $cuadre->sede,
+                $fecha,
+                $cuadre->codigo_caja ? (string) $cuadre->codigo_caja : null,
+                $cuadre->usuario ? (string) $cuadre->usuario : null
+            );
+            foreach ($clones as $claveClon => $montos) {
+                if (! isset($lineas[$claveClon])) {
+                    continue;
+                }
+                $lineas[$claveClon]['suite'] = max(0, (float) $lineas[$claveClon]['suite'] - $montos['bs']);
+                $lineas[$claveClon]['suite_usd'] = max(0, (float) $lineas[$claveClon]['suite_usd'] - $montos['usd']);
+            }
+        }
+
         foreach ($cuadre->conteos as $conteo) {
             /** @var CuadreCajaConteo $conteo */
             if ($this->esFormaOculta($conteo->forma_pago, $conteo->codigo_metodo)) {

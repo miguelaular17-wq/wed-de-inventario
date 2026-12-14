@@ -10,10 +10,12 @@ use Illuminate\Support\Carbon;
 class Contrato extends Model
 {
     protected $fillable = [
-        'numero_contrato', 'cliente', 'garantia', 'garantia_documento', 'garantia_aumento', 'contacto', 'telefono',
+        'numero_contrato', 'cliente', 'garantia', 'garantia_documento', 'garantia_aumento', 'garantia_id',
+        'contacto', 'telefono',
         'sede', 'capital', 'interes_porcentaje', 'cuota_fija', 'total_a_pagar',
         'fecha_inicio', 'frecuencia', 'responsable_id', 'observaciones', 'activo',
         'estado', 'liquidado_en_contrato_id', 'intermediario_id',
+        'concluido_at', 'garantia_entregada', 'conclusion_notas', 'concluido_por',
     ];
 
     protected $casts = [
@@ -23,6 +25,8 @@ class Contrato extends Model
         'cuota_fija'         => 'decimal:2',
         'total_a_pagar'      => 'decimal:2',
         'activo'             => 'boolean',
+        'concluido_at'       => 'datetime',
+        'garantia_entregada' => 'boolean',
     ];
 
     public function cuotas(): HasMany
@@ -48,6 +52,30 @@ class Contrato extends Model
     public function intermediario(): BelongsTo
     {
         return $this->belongsTo(ContratoIntermediario::class, 'intermediario_id');
+    }
+
+    public function garantiaRegistro(): BelongsTo
+    {
+        return $this->belongsTo(ContratoGarantia::class, 'garantia_id');
+    }
+
+    public function concluidoPor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'concluido_por');
+    }
+
+    public function estaConcluido(): bool
+    {
+        return $this->concluido_at !== null;
+    }
+
+    public function estaPagado(): bool
+    {
+        if ($this->esLiquidado() || $this->estaConcluido()) {
+            return false;
+        }
+
+        return $this->estatusGeneral() === 'PAGADO';
     }
 
     // Cuotas pendientes o vencidas
@@ -90,6 +118,9 @@ class Contrato extends Model
 
     public function estatusGeneral(): string
     {
+        if ($this->estaConcluido() || $this->estado === 'concluido') {
+            return 'CONCLUIDO';
+        }
         if ($this->esLiquidado()) return 'LIQUIDADO';
 
         $vencidas = $this->cuotas()->where('estatus', 'vencido')->where('acumulada', false)->count();
@@ -103,6 +134,10 @@ class Contrato extends Model
 
     public function esLiquidado(): bool
     {
+        if ($this->estaConcluido() || $this->estado === 'concluido') {
+            return false;
+        }
+
         return $this->estado === 'liquidado' || ! $this->activo;
     }
 
@@ -115,7 +150,8 @@ class Contrato extends Model
     {
         return $query->where('activo', true)
             ->where(function ($q) {
-                $q->whereNull('estado')->orWhere('estado', '!=', 'liquidado');
+                $q->whereNull('estado')
+                    ->orWhereNotIn('estado', ['liquidado', 'concluido']);
             });
     }
 

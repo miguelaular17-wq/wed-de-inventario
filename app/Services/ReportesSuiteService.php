@@ -107,10 +107,20 @@ class ReportesSuiteService
         if (! Schema::hasTable('ventas_pagos')) {
             return $this->vacio('Todavía no se suben los pagos de caja: actualiza el sincronizador de la sede.');
         }
+        // Una sola factura por sede+número (si hay copias, el join no debe duplicar el cobro).
+        $docsFac = DB::table('ventas_documentos')
+            ->select('sede', 'numero_documento')
+            ->selectRaw('MAX(id) as id')
+            ->where('tipo_documento', 'FAC')
+            ->where(fn ($w) => $w->whereNull('estado')->orWhereRaw("LOWER(estado) = 'registrado'"))
+            ->when(! empty($f['sede']), fn ($q) => $q->where('sede', $f['sede']))
+            ->groupBy('sede', 'numero_documento');
+
         $q = $this->pagosBase($f)
-            ->leftJoin('ventas_documentos as d', function ($j) {
-                $j->on('d.sede', '=', 'p.sede')->on('d.numero_documento', '=', 'p.numero_documento')->where('d.tipo_documento', 'FAC');
+            ->leftJoinSub($docsFac, 'dx', function ($j) {
+                $j->on('dx.sede', '=', 'p.sede')->on('dx.numero_documento', '=', 'p.numero_documento');
             })
+            ->leftJoin('ventas_documentos as d', 'd.id', '=', 'dx.id')
             ->select('p.*', 'd.identificacion', 'd.codigo_cliente', 'd.cliente', 'd.numero_fiscal', 'd.total_neto_usd');
         foreach (['metodo' => 'p.codigo_metodo', 'cuenta' => 'p.codigo_cuenta', 'usuario' => 'p.usuario', 'tipo_documento' => 'p.origen'] as $filtro => $columna) {
             if (! empty($f[$filtro])) {
@@ -119,6 +129,12 @@ class ReportesSuiteService
         }
         $this->filtrarCliente($q, $f['cliente'] ?? null);
         $pagos = $q->orderBy('p.fecha')->orderBy('p.id_movimiento')->get();
+
+        // Suite a veces repite el mismo cobro con otro id_movimiento; eso infla totales y el arqueo.
+        $clones = array_flip(app(VentasPagosClones::class)->idsClon($pagos));
+        if ($clones !== []) {
+            $pagos = $pagos->reject(fn ($p) => isset($clones[(int) $p->id]))->values();
+        }
 
         $filas = $pagos->map(function ($p) {
             $signo = strtoupper((string) $p->tipo_movimiento) === 'EGRESO' ? -1 : 1;

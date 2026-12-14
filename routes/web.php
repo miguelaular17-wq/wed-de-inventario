@@ -937,18 +937,32 @@ Route::middleware(['auth', 'permission:contratos'])->prefix('contratos')->group(
     Route::post('/', [App\Http\Controllers\ContratoController::class, 'store'])->name('contratos.store');
     Route::post('/importar', [App\Http\Controllers\ContratoController::class, 'importarExcel'])->name('contratos.importar');
     Route::post('/seguimiento', [App\Http\Controllers\ContratoController::class, 'agregarSeguimiento'])->name('contratos.seguimiento');
-    Route::get('/{id}', [App\Http\Controllers\ContratoController::class, 'show'])->name('contratos.show');
-    Route::get('/{id}/editar', [App\Http\Controllers\ContratoController::class, 'edit'])->name('contratos.edit');
-    Route::post('/{id}', [App\Http\Controllers\ContratoController::class, 'update'])->name('contratos.update');
-    Route::get('/{id}/liquidar', [App\Http\Controllers\ContratoController::class, 'liquidar'])->name('contratos.liquidar');
-    Route::post('/{id}/liquidar', [App\Http\Controllers\ContratoController::class, 'liquidarStore'])->name('contratos.liquidar.store');
+
+    Route::prefix('garantias')->name('contratos.garantias.')->controller(App\Http\Controllers\ContratoGarantiaController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/crear', 'create')->name('create');
+        Route::post('/', 'store')->name('store');
+        Route::get('/clasificar/{contrato}', 'clasificar')->whereNumber('contrato')->name('clasificar');
+        Route::post('/clasificar/{contrato}', 'clasificarStore')->whereNumber('contrato')->name('clasificar.store');
+        Route::get('/{id}/editar', 'edit')->whereNumber('id')->name('edit');
+        Route::put('/{id}', 'update')->whereNumber('id')->name('update');
+    });
+
+    Route::get('/{id}', [App\Http\Controllers\ContratoController::class, 'show'])->whereNumber('id')->name('contratos.show');
+    Route::get('/{id}/editar', [App\Http\Controllers\ContratoController::class, 'edit'])->whereNumber('id')->name('contratos.edit');
+    Route::post('/{id}', [App\Http\Controllers\ContratoController::class, 'update'])->whereNumber('id')->name('contratos.update');
+    Route::get('/{id}/liquidar', [App\Http\Controllers\ContratoController::class, 'liquidar'])->whereNumber('id')->name('contratos.liquidar');
+    Route::post('/{id}/liquidar', [App\Http\Controllers\ContratoController::class, 'liquidarStore'])->whereNumber('id')->name('contratos.liquidar.store');
+    Route::get('/{id}/conclusion', [App\Http\Controllers\ContratoController::class, 'conclusion'])->whereNumber('id')->name('contratos.conclusion');
+    Route::post('/{id}/conclusion', [App\Http\Controllers\ContratoController::class, 'conclusionStore'])->whereNumber('id')->name('contratos.conclusion.store');
+    Route::get('/{id}/conclusion/pdf', [App\Http\Controllers\ContratoController::class, 'conclusionPdf'])->whereNumber('id')->name('contratos.conclusion.pdf');
     Route::post('/cuota/{id}/pagar', [App\Http\Controllers\ContratoController::class, 'registrarPago'])->name('contratos.pagar');
     Route::put('/cuota/{id}/pagar', [App\Http\Controllers\ContratoController::class, 'actualizarPagoCuota'])->name('contratos.actualizar_pago');
     Route::delete('/cuota/{id}', [App\Http\Controllers\ContratoController::class, 'eliminarCuota'])->name('contratos.eliminar_cuota');
-    Route::post('/{id}/generar-cuota', [App\Http\Controllers\ContratoController::class, 'generarSiguienteCuota'])->name('contratos.generarCuota');
-    Route::post('/{id}/aumentar-capital', [App\Http\Controllers\ContratoController::class, 'aumentarCapital'])->name('contratos.aumentarCapital');
-    Route::post('/{id}/ajustar-cuota-fija', [App\Http\Controllers\ContratoController::class, 'ajustarCuotaFija'])->name('contratos.ajustarCuotaFija');
-    Route::get('/{id}/reporte', [App\Http\Controllers\ContratoController::class, 'reporte'])->name('contratos.reporte');
+    Route::post('/{id}/generar-cuota', [App\Http\Controllers\ContratoController::class, 'generarSiguienteCuota'])->whereNumber('id')->name('contratos.generarCuota');
+    Route::post('/{id}/aumentar-capital', [App\Http\Controllers\ContratoController::class, 'aumentarCapital'])->whereNumber('id')->name('contratos.aumentarCapital');
+    Route::post('/{id}/ajustar-cuota-fija', [App\Http\Controllers\ContratoController::class, 'ajustarCuotaFija'])->whereNumber('id')->name('contratos.ajustarCuotaFija');
+    Route::get('/{id}/reporte', [App\Http\Controllers\ContratoController::class, 'reporte'])->whereNumber('id')->name('contratos.reporte');
 });
 
 Route::middleware(['auth', EnsureSedeSelected::class])

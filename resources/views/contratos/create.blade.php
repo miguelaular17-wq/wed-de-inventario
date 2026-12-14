@@ -31,9 +31,25 @@
                 </div>
             </div>
 
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-weight: 500; margin-bottom: 4px; font-size: 0.9rem;">Garantía de la empresa</label>
+                <select name="garantia_id" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; background: white;">
+                    <option value="">— Sin garantía del catálogo —</option>
+                    @foreach($garantiasDisponibles ?? [] as $g)
+                        <option value="{{ $g->id }}" @selected(old('garantia_id') == $g->id)>
+                            [{{ $g->tipoLabel() }}] {{ $g->resumen() }}@if($g->genera_gastos) · genera gastos@endif
+                        </option>
+                    @endforeach
+                </select>
+                <div style="font-size: 0.8rem; color: #64748b; margin-top: 4px;">
+                    Solo aparecen garantías disponibles.
+                    <a href="{{ route('contratos.garantias.create') }}" target="_blank" style="color: var(--blue);">Registrar nueva</a>
+                </div>
+            </div>
+
             <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 16px;">
                 <div>
-                    <label style="display: block; font-weight: 500; margin-bottom: 4px; font-size: 0.9rem;">Garantía</label>
+                    <label style="display: block; font-weight: 500; margin-bottom: 4px; font-size: 0.9rem;">Texto garantía (opcional)</label>
                     <input type="text" name="garantia" value="{{ old('garantia') }}" placeholder="Ej: CAMION" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px;">
                 </div>
                 <div>

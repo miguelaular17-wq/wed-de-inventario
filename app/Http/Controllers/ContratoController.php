@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Contrato;
 use App\Models\ContratoCuota;
+use App\Models\ContratoGarantia;
 use App\Models\ContratoSeguimiento;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -179,6 +180,8 @@ class ContratoController extends Controller
             'seguimientos.usuario',
             'seguimientos.cuota',
             'responsable',
+            'garantiaRegistro.propiedad',
+            'concluidoPor',
         ])->findOrFail($id);
 
         $asesores   = User::orderBy('name')->get(['id', 'name']);
@@ -198,8 +201,12 @@ class ContratoController extends Controller
         $lastContrato = Contrato::latest('id')->first();
         $nextId = $lastContrato ? $lastContrato->id + 1 : 1;
         $numeroGenerado = 'CT-' . str_pad($nextId, 6, '0', STR_PAD_LEFT);
-        
-        return view('contratos.create', compact('asesores', 'numeroGenerado'));
+        $garantiasDisponibles = ContratoGarantia::disponibles()
+            ->with('propiedad')
+            ->orderBy('nombre')
+            ->get();
+
+        return view('contratos.create', compact('asesores', 'numeroGenerado', 'garantiasDisponibles'));
     }
 
     public function store(Request $request)
@@ -208,6 +215,7 @@ class ContratoController extends Controller
             'numero_contrato'    => 'required|string|max:100|unique:contratos',
             'cliente'            => 'required|string|max:255',
             'garantia'           => 'nullable|string|max:255',
+            'garantia_id'        => 'nullable|exists:contrato_garantias,id',
             'garantia_documento' => 'nullable|file|mimes:jpeg,png,jpg,webp,pdf|max:5120',
             'contacto'           => 'nullable|string|max:255',
             'telefono'           => 'nullable|string|max:50',
@@ -235,6 +243,26 @@ class ContratoController extends Controller
 
         $numeroCuotas = (int) $data['numero_cuotas'];
         unset($data['numero_cuotas']);
+
+        $garantiaRegistro = null;
+        if (! empty($data['garantia_id'])) {
+            $garantiaRegistro = ContratoGarantia::where('id', $data['garantia_id'])
+                ->where('estado', 'disponible')
+                ->first();
+            if (! $garantiaRegistro) {
+                return redirect()->back()->withInput()->withErrors([
+                    'garantia_id' => 'La garantía seleccionada no está disponible.',
+                ]);
+            }
+            if (empty($data['garantia'])) {
+                $data['garantia'] = $garantiaRegistro->resumen();
+            }
+            if (empty($data['garantia_documento']) && $garantiaRegistro->documento_url) {
+                $data['garantia_documento'] = $garantiaRegistro->documento_url;
+            }
+        } else {
+            $data['garantia_id'] = null;
+        }
 
         $documentoUrl = null;
         if ($request->hasFile('garantia_documento')) {
@@ -266,8 +294,12 @@ class ContratoController extends Controller
             $data['garantia_documento'] = $documentoUrl;
         }
 
-        DB::transaction(function () use ($data, $numeroCuotas) {
+        DB::transaction(function () use ($data, $numeroCuotas, $garantiaRegistro) {
             $contrato = Contrato::create($data);
+
+            if ($garantiaRegistro) {
+                $garantiaRegistro->marcarEnUso($contrato->id);
+            }
 
             // Generar cuotas automáticamente
             $fecha = Carbon::parse($data['fecha_inicio']);
@@ -297,9 +329,20 @@ class ContratoController extends Controller
     // ─────────────────────────────────────────────────────────────────────────
     public function edit($id)
     {
-        $contrato = Contrato::findOrFail($id);
+        $contrato = Contrato::with('garantiaRegistro')->findOrFail($id);
         $asesores = User::orderBy('name')->get(['id', 'name']);
-        return view('contratos.edit', compact('contrato', 'asesores'));
+        $garantiasDisponibles = ContratoGarantia::query()
+            ->with('propiedad')
+            ->where(function ($q) use ($contrato) {
+                $q->where('estado', 'disponible');
+                if ($contrato->garantia_id) {
+                    $q->orWhere('id', $contrato->garantia_id);
+                }
+            })
+            ->orderBy('nombre')
+            ->get();
+
+        return view('contratos.edit', compact('contrato', 'asesores', 'garantiasDisponibles'));
     }
 
     public function update(Request $request, $id)
@@ -308,6 +351,7 @@ class ContratoController extends Controller
         $data = $request->validate([
             'cliente'            => 'required|string|max:255',
             'garantia'           => 'nullable|string|max:255',
+            'garantia_id'        => 'nullable|exists:contrato_garantias,id',
             'garantia_documento' => 'nullable|file|mimes:jpeg,png,jpg,webp,pdf|max:5120',
             'contacto'           => 'nullable|string|max:255',
             'telefono'           => 'nullable|string|max:50',
@@ -319,6 +363,25 @@ class ContratoController extends Controller
             'observaciones'      => 'nullable|string',
             'activo'             => 'boolean',
         ]);
+
+        $nuevaGarantiaId = $data['garantia_id'] ?? null;
+        $garantiaNueva = null;
+        if ($nuevaGarantiaId) {
+            $garantiaNueva = ContratoGarantia::find($nuevaGarantiaId);
+            if (! $garantiaNueva) {
+                return redirect()->back()->withInput()->withErrors(['garantia_id' => 'Garantía inválida.']);
+            }
+            if ($garantiaNueva->estado !== 'disponible' && (int) $garantiaNueva->id !== (int) $contrato->garantia_id) {
+                return redirect()->back()->withInput()->withErrors([
+                    'garantia_id' => 'La garantía seleccionada no está disponible.',
+                ]);
+            }
+            if (empty($data['garantia'])) {
+                $data['garantia'] = $garantiaNueva->resumen();
+            }
+        } else {
+            $data['garantia_id'] = null;
+        }
 
         $documentoUrl = null;
         if ($request->hasFile('garantia_documento')) {
@@ -351,6 +414,7 @@ class ContratoController extends Controller
         }
 
         $viejaCuotaFija = $contrato->cuota_fija;
+        $garantiaAnteriorId = $contrato->garantia_id;
 
         // total_a_pagar es el capital que falta: corregir el capital lo mueve en la misma diferencia.
         $diferenciaCapital = round((float) $data['capital'] - (float) $contrato->capital, 2);
@@ -358,7 +422,21 @@ class ContratoController extends Controller
             $data['total_a_pagar'] = max(0, round((float) $contrato->getRawOriginal('total_a_pagar') + $diferenciaCapital, 2));
         }
 
-        $contrato->update($data);
+        DB::transaction(function () use ($contrato, $data, $garantiaAnteriorId, $nuevaGarantiaId, $garantiaNueva) {
+            $contrato->update($data);
+
+            if ((int) $garantiaAnteriorId !== (int) $nuevaGarantiaId) {
+                if ($garantiaAnteriorId) {
+                    $anterior = ContratoGarantia::find($garantiaAnteriorId);
+                    if ($anterior && (int) $anterior->contrato_id === (int) $contrato->id) {
+                        $anterior->liberarParaReuso();
+                    }
+                }
+                if ($garantiaNueva) {
+                    $garantiaNueva->marcarEnUso($contrato->id);
+                }
+            }
+        });
 
         // Sincronizar todas las cuotas pendientes con la nueva cuota fija
         $cuotas = $contrato->cuotas()->whereIn('estatus', ['pendiente', 'vencido', 'parcial'])->get();
@@ -490,6 +568,139 @@ class ContratoController extends Controller
 
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('contratos.reporte', compact('contrato'));
         return $pdf->stream('contrato_' . $contrato->numero_contrato . '.pdf');
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // CONCLUSIÓN DE PRÉSTAMO (pagado)
+    // ─────────────────────────────────────────────────────────────────────────
+    public function conclusion($id)
+    {
+        $contrato = Contrato::with(['cuotas', 'responsable', 'garantiaRegistro.propiedad'])->findOrFail($id);
+
+        if ($contrato->esLiquidado()) {
+            return redirect()->route('contratos.show', $id)
+                ->with('error', 'Un contrato liquidado/refinanciado no se concluye como pagado.');
+        }
+
+        if ($contrato->estaConcluido()) {
+            return redirect()->route('contratos.conclusion.pdf', $id);
+        }
+
+        if ($contrato->estatusGeneral() !== 'PAGADO') {
+            return redirect()->route('contratos.show', $id)
+                ->with('error', 'Solo se puede concluir un préstamo cuando ya está pagado (sin saldo pendiente).');
+        }
+
+        $resumen = $this->resumenConclusion($contrato);
+
+        return view('contratos.conclusion', compact('contrato', 'resumen'));
+    }
+
+    public function conclusionStore(Request $request, $id)
+    {
+        $contrato = Contrato::with('garantiaRegistro')->findOrFail($id);
+
+        if ($contrato->esLiquidado()) {
+            return redirect()->route('contratos.show', $id)
+                ->with('error', 'Un contrato liquidado/refinanciado no se concluye como pagado.');
+        }
+
+        if ($contrato->estaConcluido()) {
+            return redirect()->route('contratos.conclusion.pdf', $id);
+        }
+
+        if ($contrato->estatusGeneral() !== 'PAGADO') {
+            return redirect()->route('contratos.show', $id)
+                ->with('error', 'Solo se puede concluir un préstamo cuando ya está pagado.');
+        }
+
+        $data = $request->validate([
+            'garantia_entregada' => 'required|in:0,1',
+            'conclusion_notas' => 'nullable|string|max:2000',
+        ]);
+
+        $entregada = (bool) ((int) $data['garantia_entregada']);
+
+        DB::transaction(function () use ($contrato, $data, $entregada) {
+            $contrato->update([
+                'concluido_at' => now(),
+                'garantia_entregada' => $entregada,
+                'conclusion_notas' => $data['conclusion_notas'] ?? null,
+                'concluido_por' => Auth::id(),
+                'activo' => false,
+                'estado' => 'concluido',
+            ]);
+
+            $garantia = $contrato->garantiaRegistro;
+            if ($garantia) {
+                if ($entregada) {
+                    $garantia->marcarEntregada();
+                } else {
+                    // Se retiene: queda disponible para otro préstamo
+                    $garantia->liberarParaReuso();
+                }
+            }
+        });
+
+        return redirect()->route('contratos.conclusion.pdf', $id)
+            ->with('success', 'Préstamo concluido. Se generó el reporte de conclusión.');
+    }
+
+    public function conclusionPdf($id)
+    {
+        $contrato = Contrato::with([
+            'cuotas' => fn ($q) => $q->orderBy('numero_cuota'),
+            'responsable',
+            'garantiaRegistro.propiedad',
+            'concluidoPor',
+        ])->findOrFail($id);
+
+        if (! $contrato->estaConcluido()) {
+            return redirect()->route('contratos.conclusion', $id);
+        }
+
+        $resumen = $this->resumenConclusion($contrato);
+        $logo = $this->logoGrupoJenuBase64();
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('contratos.conclusion_pdf', compact('contrato', 'resumen', 'logo'))
+            ->setPaper('letter', 'portrait');
+
+        return $pdf->stream('conclusion_'.$contrato->numero_contrato.'.pdf');
+    }
+
+    private function resumenConclusion(Contrato $contrato): array
+    {
+        $pagadoCuotas = (float) $contrato->cuotas->sum('monto_pagado');
+        $abonoCapital = (float) $contrato->cuotas->sum('abono_capital');
+        $totalPagado = $pagadoCuotas + $abonoCapital;
+        $cuotasPagadas = $contrato->cuotas->where('estatus', 'pagado')->count();
+        $totalCuotas = $contrato->cuotas->count();
+
+        return [
+            'capital_inicial' => (float) $contrato->capital,
+            'total_pagado' => $totalPagado,
+            'pagado_cuotas' => $pagadoCuotas,
+            'abono_capital' => $abonoCapital,
+            'cuotas_pagadas' => $cuotasPagadas,
+            'total_cuotas' => $totalCuotas,
+            'saldo_pendiente' => (float) $contrato->saldoPendiente(),
+            'fecha_inicio' => $contrato->fecha_inicio,
+            'fecha_ultimo_pago' => optional(
+                $contrato->cuotas->whereNotNull('fecha_pago')->sortByDesc('fecha_pago')->first()
+            )->fecha_pago,
+        ];
+    }
+
+    private function logoGrupoJenuBase64(): ?string
+    {
+        foreach (['logo_recibo.png', 'logo.png'] as $file) {
+            $path = public_path($file);
+            if (is_file($path)) {
+                return 'data:image/png;base64,'.base64_encode((string) file_get_contents($path));
+            }
+        }
+
+        return null;
     }
 
     // ─────────────────────────────────────────────────────────────────────────

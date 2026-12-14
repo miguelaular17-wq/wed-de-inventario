@@ -9,15 +9,40 @@
             <h2 style="color: var(--blue); font-weight: 700; margin: 6px 0 0;">{{ $contrato->cliente }}</h2>
             <span style="color: #64748b; font-size: 0.9rem;">Contrato: <strong>{{ $contrato->numero_contrato }}</strong></span>
         </div>
-        <div style="display: flex; gap: 10px;">
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
             <a href="{{ route('contratos.reporte', $contrato->id) }}" target="_blank" style="padding: 8px 16px; background: #3b82f6; color: white; border-radius: 6px; text-decoration: none; font-weight: 600;">⬇️ Descargar Reporte</a>
-            @if($contrato->estado !== 'liquidado')
+            @if($contrato->estaConcluido())
+                <a href="{{ route('contratos.conclusion.pdf', $contrato->id) }}" target="_blank" style="padding: 8px 16px; background: #059669; color: white; border-radius: 6px; text-decoration: none; font-weight: 600;">📄 Reporte de conclusión</a>
+            @elseif($contrato->estado !== 'liquidado')
+                @if($contrato->estatusGeneral() === 'PAGADO')
+                    <a href="{{ route('contratos.conclusion', $contrato->id) }}" style="padding: 8px 16px; background: #059669; color: white; border-radius: 6px; text-decoration: none; font-weight: 600;">✅ Concluir préstamo</a>
+                @endif
                 <a href="{{ route('contratos.edit', $contrato->id) }}" style="padding: 8px 16px; background: #f59e0b; color: white; border-radius: 6px; text-decoration: none; font-weight: 600;">✏️ Editar</a>
                 <button type="button" onclick="document.getElementById('modalSeguimiento').style.display='flex'" style="padding: 8px 16px; background: #7c3aed; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600;">📞 Registrar Llamada</button>
                 <a href="{{ route('contratos.liquidar', $contrato->id) }}" style="padding: 8px 16px; background: #dc2626; color: white; border-radius: 6px; text-decoration: none; font-weight: 600;">⚠️ Liquidar Contrato</a>
             @endif
         </div>
     </div>
+
+    @if($contrato->estaConcluido())
+        <div style="background: #d1fae5; border-left: 4px solid #059669; color: #065f46; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+            <strong style="display: block; font-size: 1.05rem; margin-bottom: 4px;">Préstamo concluido (pagado)</strong>
+            <span>
+                Cerrado el {{ $contrato->concluido_at?->format('d/m/Y H:i') }}.
+                Garantía:
+                @if($contrato->garantia_entregada === true)
+                    entregada al cliente.
+                @elseif($contrato->garantia_entregada === false)
+                    retenida (disponible para otro préstamo).
+                @else
+                    sin indicar.
+                @endif
+            </span>
+            @if($contrato->conclusion_notas)
+                <div style="margin-top: 6px; font-size: 0.9rem;">Notas: {{ $contrato->conclusion_notas }}</div>
+            @endif
+        </div>
+    @endif
 
     @if($contrato->estado === 'liquidado')
         <div style="background: #fee2e2; border-left: 4px solid #ef4444; color: #b91c1c; padding: 15px; border-radius: 8px; margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between;">
@@ -51,7 +76,12 @@
             <div>
                 <div style="font-size: 0.8rem; color: #64748b; text-transform: uppercase; font-weight: 600; margin-bottom: 4px;">Garantía</div>
                 <div style="font-weight: 500;">
-                    {{ $contrato->garantia ?: '—' }}
+                    @if($contrato->garantiaRegistro)
+                        <div>{{ $contrato->garantiaRegistro->resumen() }}</div>
+                        <div style="font-size: 0.8rem; color: #64748b;">{{ $contrato->garantiaRegistro->tipoLabel() }} · {{ $contrato->garantiaRegistro->estadoLabel() }}</div>
+                    @else
+                        {{ $contrato->garantia ?: '—' }}
+                    @endif
                     @if($contrato->garantia_aumento)
                         <span style="display: inline-block; margin-top: 2px; font-size: 0.8rem; background: #fef9c3; color: #854d0e; padding: 2px 6px; border-radius: 4px;">+ {{ $contrato->garantia_aumento }}</span>
                     @endif
@@ -138,6 +168,7 @@
     {{-- Cuotas --}}
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
         <h3 style="color: var(--blue); margin: 0;">📄 Plan de Pagos</h3>
+        @if(! $contrato->estaConcluido() && $contrato->estado !== 'liquidado')
         <div style="display: flex; gap: 10px;">
             <button type="button" onclick="document.getElementById('modalAumentarCapital').style.display='flex'" style="padding: 8px 16px; background: #10b981; color: white; border: none; border-radius: 6px; font-size: 0.85rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
                 ➕ Aumentar Capital
@@ -154,6 +185,7 @@
                 </form>
             @endif
         </div>
+        @endif
     </div>
     <div class="panel" style="padding: 0; overflow: hidden; margin-bottom: 24px;">
         <div class="table-wrap">
@@ -227,7 +259,7 @@
                                 </span>
                             </td>
                             <td style="text-align: center; padding: 12px; display: flex; gap: 5px; justify-content: center; align-items: center;">
-                                @if($contrato->estado === 'liquidado')
+                                @if($contrato->estado === 'liquidado' || $contrato->estaConcluido())
                                     <span style="color: #94a3b8; font-size: 0.85rem;">🔒 Bloqueado</span>
                                 @else
                                     @if(in_array($cuota->estatus, ['pendiente', 'vencido', 'parcial']))

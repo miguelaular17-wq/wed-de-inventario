@@ -31,9 +31,21 @@
                 </div>
             </div>
 
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-weight: 500; margin-bottom: 4px; font-size: 0.9rem;">Garantía de la empresa</label>
+                <select name="garantia_id" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; background: white;">
+                    <option value="">— Sin garantía del catálogo —</option>
+                    @foreach($garantiasDisponibles ?? [] as $g)
+                        <option value="{{ $g->id }}" @selected(old('garantia_id', $contrato->garantia_id) == $g->id)>
+                            [{{ $g->tipoLabel() }}] {{ $g->resumen() }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+
             <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 16px;">
                 <div>
-                    <label style="display: block; font-weight: 500; margin-bottom: 4px; font-size: 0.9rem;">Garantía</label>
+                    <label style="display: block; font-weight: 500; margin-bottom: 4px; font-size: 0.9rem;">Texto garantía</label>
                     <input type="text" name="garantia" value="{{ old('garantia', $contrato->garantia) }}" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px;">
                 </div>
                 <div>
