@@ -361,6 +361,12 @@ Route::middleware(['auth', 'permission:compras,compras.distribucion,compras.nece
     Route::get('/existencias/subcategorias', [\App\Http\Controllers\ExistenciasController::class, 'getSubcategorias'])->name('comprador.existencias.subcategorias');
 });
 
+Route::middleware(['auth', 'permission:cashea.stock'])->prefix('cashea')->group(function () {
+    Route::get('/stock', [\App\Http\Controllers\CasheaStockController::class, 'index'])->name('cashea.stock.index');
+    Route::post('/stock/preview', [\App\Http\Controllers\CasheaStockController::class, 'preview'])->name('cashea.stock.preview');
+    Route::get('/stock/descargar/{token}', [\App\Http\Controllers\CasheaStockController::class, 'descargar'])->name('cashea.stock.descargar');
+});
+
 Route::middleware(['auth', \App\Http\Middleware\EnsureReportesAccess::class])->prefix('reportes')->name('reportes.')->group(function () {
     Route::get('/', [ReportesController::class, 'index'])->name('index');
     Route::get('/existencias-por-sede', [ReportesController::class, 'existenciasSede'])->name('existencias_sede');

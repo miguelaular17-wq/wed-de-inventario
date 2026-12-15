@@ -442,6 +442,10 @@
         $nav[] = $link('Ocultar productos', route('admin.productos.index'), request()->routeIs('admin.productos.*'));
     }
 
+    if ($u->canAccess('cashea.stock')) {
+        $nav[] = $link('Cashea · Stock', route('cashea.stock.index'), request()->routeIs('cashea.stock.*'));
+    }
+
     // Insumos: disponible para todos los usuarios autenticados.
     $insumosItems = [
         $link('Mis pedidos', route('insumos.index'), request()->routeIs('insumos.index', 'insumos.show', 'insumos.create', 'insumos.edit')),

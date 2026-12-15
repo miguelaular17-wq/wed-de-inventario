@@ -101,6 +101,7 @@ return [
             'panel_gerente' => ['label' => 'Panel principal (gerente)', 'rutas' => ['admin.dashboard']],
             'mensajeria' => ['label' => 'Mensajería', 'rutas' => ['mensajeria.*']],
             'nfc' => ['label' => 'Tarjetas NFC', 'rutas' => ['nfc.*']],
+            'cashea_stock' => ['label' => 'Cashea: actualizar stock', 'rutas' => ['cashea.stock.*']],
             'movimientos' => ['label' => 'Movimientos', 'rutas' => ['admin.movimientos.*']],
             'productos' => ['label' => 'Productos', 'rutas' => ['admin.productos.*']],
             'sincronizadores' => ['label' => 'Sincronizadores y sync logs', 'rutas' => ['admin.sync.*', 'admin.sync_logs.*']],

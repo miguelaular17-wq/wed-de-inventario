@@ -63,6 +63,7 @@ return [
         'ventas_mayor.catalogo' => 'Ventas al mayor: editar el catálogo (presentación, precio y costo) — regente / gerente',
         'insumos' => 'Insumos: crear y ver listas de productos necesarios (todos los usuarios)',
         'insumos.despachar' => 'Insumos: despachar y catálogo (gerente, call center JRZ, o permiso explícito p. ej. Ale)',
+        'cashea.stock' => 'Cashea: actualizar stock (subir Excel de edición masiva)',
     ],
 
     /*
@@ -70,7 +71,7 @@ return [
      * Las claves deben existir en "assignable".
      */
     'groups' => [
-        'Operaciones' => ['operacion', 'catalogo.existencias', 'catalogo.precios', 'catalogo.exportar_precios', 'productos.ocultar', 'vendedor.jrz', 'sede.cambiar', 'ventas_mayor', 'ventas_mayor.catalogo', 'insumos', 'insumos.despachar'],
+        'Operaciones' => ['operacion', 'catalogo.existencias', 'catalogo.precios', 'catalogo.exportar_precios', 'productos.ocultar', 'vendedor.jrz', 'sede.cambiar', 'ventas_mayor', 'ventas_mayor.catalogo', 'insumos', 'insumos.despachar', 'cashea.stock'],
         'Compras y Marketing' => [
             'compras',
             'compras.distribucion',
