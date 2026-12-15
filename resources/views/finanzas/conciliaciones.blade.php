@@ -1025,7 +1025,7 @@
             </div>
             <div class="modal-body">
                 <p class="file-hint" style="margin-top:0;">
-                    Sube el export de Cashea (Fecha, Referencia, Debito bs, Usd, Tipo pago, Orden…). Cada pago móvil se busca por
+                    Sube el export de Cashea (Fecha / Fecha de Transaccion, Referencia, Debito bs o Monto pagado en VES, Usd…). Cada pago móvil se busca por
                     <strong>referencia y monto</strong> en los abonos de las cuentas de Cashea (BNC · L.S. CASHEA). Las cuotas pagadas con
                     un mismo pago móvil se suman. Primero verás el resultado; no se guarda nada hasta que confirmes.
                 </p>

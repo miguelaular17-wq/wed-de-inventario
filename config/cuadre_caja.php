@@ -103,6 +103,8 @@ return [
         'FLEXPAY' => 'FLEXPAY',
         'FLEXPLAY' => 'KRECE',
         'EFECTIVO DEVOLUCION' => 'DEVOLUCION',
+        // Suite a veces tipéa CASHEA como CACHEA y lo manda con código 10 (IPHONE).
+        'CACHEA' => 'CASHEA',
     ],
 
     /*

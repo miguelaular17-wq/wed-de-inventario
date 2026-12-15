@@ -77,7 +77,7 @@ class VentasPagosClones
         }
 
         $pagos = $q->orderBy('id')->get([
-            'id', 'sede', 'numero_documento', 'codigo_metodo', 'codigo_cuenta',
+            'id', 'sede', 'numero_documento', 'codigo_metodo', 'codigo_cuenta', 'forma_pago',
             'monto_usd', 'monto_bs', 'referencia', 'relacion_pago',
         ]);
         if ($pagos->isEmpty()) {
@@ -95,7 +95,9 @@ class VentasPagosClones
                 continue;
             }
             // Misma clave que CuadreCajaService::clave (MÉTODO|CUENTA en mayúsculas).
-            $clave = strtoupper(trim((string) $p->codigo_metodo)).'|'.strtoupper(trim((string) ($p->codigo_cuenta ?? '')));
+            // CACHEA tipado con código 10 debe restarse de CASHEA|, no de 10| (IPHONE).
+            $metodo = $this->metodoParaClave((string) $p->codigo_metodo, $p->forma_pago ?? null);
+            $clave = strtoupper(trim($metodo)).'|'.strtoupper(trim((string) ($p->codigo_cuenta ?? '')));
             $out[$clave] ??= ['usd' => 0.0, 'bs' => 0.0];
             $out[$clave]['usd'] += (float) $p->monto_usd;
             $out[$clave]['bs'] += (float) $p->monto_bs;
@@ -122,5 +124,17 @@ class VentasPagosClones
         $sede = trim((string) ($row['sede'] ?? ''));
 
         return $sede.'|'.$doc.'|'.$metodo.'|'.$usd.'|'.$ref.'|'.$rel;
+    }
+
+    /** Suite a veces tipéa Cashea como CACHEA con código 10 (IPHONE). */
+    private function metodoParaClave(string $codigoMetodo, ?string $formaPago): string
+    {
+        $formaUp = mb_strtoupper(trim((string) $formaPago), 'UTF-8');
+        $formaUp = strtr($formaUp, ['Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U']);
+        if ($formaUp !== '' && (str_contains($formaUp, 'CACHEA') || preg_match('/\bCASHEA\b/', $formaUp))) {
+            return 'CASHEA';
+        }
+
+        return $codigoMetodo;
     }
 }

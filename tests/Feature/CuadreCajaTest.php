@@ -981,6 +981,50 @@ class CuadreCajaTest extends TestCase
         $this->assertSame(0.0, (float) ($porClave['FACCRED|']['diferencia'] ?? -1));
     }
 
+    public function test_cachea_mal_codificado_como_iphone_va_a_cashea_en_consolidado(): void
+    {
+        $nunes = CuadreCaja::create([
+            'sede' => 'NUNES', 'id_cierre' => 88002, 'fecha_cierre' => '2026-12-14', 'codigo_caja' => 'CJA01',
+            'descripcion_caja' => 'CAJA NUNES', 'usuario' => '200', 'usuario_nombre' => 'YORGELIS',
+            'estado' => 2, 'factor_cambio' => 939.56, 'estado_tesoreria' => 'procesado',
+        ]);
+        // Suite tipó Cashea como CACHEA con el código 10 (el de IPHONE).
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $nunes->id, 'codigo_metodo' => '10', 'forma_pago' => 'CACHEA',
+            'codigo_cuenta' => '', 'cuenta' => null, 'en_dolares' => true,
+            'ingresos' => 206.86, 'ingresos_usd' => 206.86,
+        ]);
+        // IPHONE real en otra sede: mismo código 10, forma IPHONE — no debe remapease.
+        $doral = CuadreCaja::create([
+            'sede' => 'DORAL', 'id_cierre' => 88003, 'fecha_cierre' => '2026-12-14', 'codigo_caja' => 'CJA01',
+            'descripcion_caja' => 'CAJA DORAL', 'usuario' => '300', 'usuario_nombre' => 'CAJERA',
+            'estado' => 2, 'factor_cambio' => 939.56, 'estado_tesoreria' => 'procesado',
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $doral->id, 'codigo_metodo' => '10', 'forma_pago' => 'IPHONE',
+            'codigo_cuenta' => '', 'cuenta' => null, 'en_dolares' => true,
+            'ingresos' => 800, 'ingresos_usd' => 800,
+        ]);
+
+        $svc = app(CuadreCajaService::class);
+        $lineasNunes = collect($svc->lineas($nunes->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+        $this->assertTrue($lineasNunes->has('CASHEA|'));
+        $this->assertEqualsWithDelta(206.86, (float) $lineasNunes['CASHEA|']['suite_usd'], 0.01);
+        // El catálogo puede dejar la fila 10| vacía; lo importante es que el monto no quede ahí.
+        $this->assertEqualsWithDelta(0.0, (float) ($lineasNunes['10|']['suite_usd'] ?? 0), 0.01);
+
+        $m = $svc->matrizDashboard(
+            \Carbon\Carbon::parse('2026-12-14'),
+            \Carbon\Carbon::parse('2026-12-14'),
+            null
+        );
+        $porClave = collect($m['filas'])->keyBy('clave');
+        $this->assertSame('CASHEA', $porClave['CASHEA|']['forma'] ?? null);
+        $this->assertEqualsWithDelta(206.86, (float) ($porClave['CASHEA|']['por_columna']['NUNES'] ?? 0), 0.01);
+        $this->assertEqualsWithDelta(800.0, (float) ($porClave['10|']['por_columna']['DORAL'] ?? 0), 0.01);
+        $this->assertEqualsWithDelta(0.0, (float) ($porClave['10|']['por_columna']['NUNES'] ?? 0), 0.01);
+    }
+
     public function test_factura_a_credito_suma_al_suite_del_dash_sin_mover_tesoreria_ni_diferencia(): void
     {
         \Illuminate\Support\Facades\DB::table('ventas_documentos')->insert([

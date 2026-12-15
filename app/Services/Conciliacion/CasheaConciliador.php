@@ -8,8 +8,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Reporte de Cashea (export: Fecha, Referencia, Debito bs, Usd, Status, Tipo pago, Nro cuota, Orden, Factura, Sucursal):
- * cada cuota que el cliente pagó por pago móvil a la cuenta de Cashea (BNC · L.S. CASHEA). Un mismo pago móvil puede
+ * Reporte de Cashea — acepta el export viejo (Fecha, Referencia, Debito bs, Usd…) y el nuevo
+ * (Fecha de Transaccion, # Referencia, Monto pagado en VES, Monto Pagado en USD, Método de pago…).
+ * Cada cuota pagada por pago móvil a la cuenta de Cashea (BNC · L.S. CASHEA). Un mismo pago móvil puede
  * cubrir varias cuotas, así que se agrupa por fecha + referencia y se busca el abono con esa referencia y ese monto.
  * Cashea agrega filas de ajuste de $0,0033 que el banco no recibe: si con ellas no cuadra, se prueba sin ellas.
  */
@@ -34,18 +35,14 @@ class CasheaConciliador
      */
     public function leer(string $path, string $ext): array
     {
-        $norm = fn ($v) => mb_strtoupper(trim((string) $v), 'UTF-8');
         $cols = null;
         $out = [];
         foreach ($this->parser->filasCrudas($path, $ext) as $fila) {
             $fila = array_values((array) $fila);
             if ($cols === null) {
-                $celdas = array_map($norm, $fila);
-                $c = fn (string $n) => ($i = array_search($n, $celdas, true)) === false ? null : (int) $i;
-                $cols = ['fecha' => $c('FECHA'), 'ref' => $c('REFERENCIA'), 'bs' => $c('DEBITO BS'), 'usd' => $c('USD'), 'status' => $c('STATUS'),
-                    'tipo' => $c('TIPO PAGO'), 'cuota' => $c('NRO CUOTA PAGADA'), 'orden' => $c('ORDEN'), 'factura' => $c('FACTURA'), 'sucursal' => $c('SUCURSAL')];
-                if (in_array(null, [$cols['fecha'], $cols['ref'], $cols['bs']], true)) {
-                    $cols = null;
+                $cols = $this->mapearColumnas($fila);
+                if ($cols === null) {
+                    continue;
                 }
 
                 continue;
@@ -67,6 +64,60 @@ class CasheaConciliador
         }
 
         return $out;
+    }
+
+    /**
+     * Export viejo y nuevo de Cashea. Requiere fecha, referencia y monto en Bs.
+     *
+     * @param  list<mixed>  $filaCabecera
+     * @return array{fecha:int,ref:int,bs:int,usd:?int,status:?int,tipo:?int,cuota:?int,orden:?int,factura:?int,sucursal:?int}|null
+     */
+    private function mapearColumnas(array $filaCabecera): ?array
+    {
+        $celdas = array_map(fn ($v) => $this->normalizarCabecera($v), $filaCabecera);
+        $c = function (array $aliases) use ($celdas): ?int {
+            foreach ($aliases as $alias) {
+                $a = $this->normalizarCabecera($alias);
+                $i = array_search($a, $celdas, true);
+                if ($i !== false) {
+                    return (int) $i;
+                }
+            }
+
+            return null;
+        };
+
+        $cols = [
+            'fecha' => $c(['FECHA DE TRANSACCION', 'FECHA']),
+            'ref' => $c(['REFERENCIA', '# REFERENCIA']),
+            'bs' => $c(['MONTO PAGADO EN VES', 'DEBITO BS', 'DEBITO BS.']),
+            'usd' => $c(['MONTO PAGADO EN USD', 'USD', 'MONTO ASIGNADO']),
+            'status' => $c(['STATUS', 'ESTADO']),
+            'tipo' => $c(['METODO DE PAGO', 'TIPO PAGO']),
+            'cuota' => $c(['CUOTA PAGADA', 'NRO CUOTA PAGADA', '# CUOTA PAGADA']),
+            'orden' => $c(['ORDEN', '# ORDEN']),
+            'factura' => $c(['FACTURA', '# FACTURA']),
+            'sucursal' => $c(['SUCURSAL']),
+        ];
+
+        if (in_array(null, [$cols['fecha'], $cols['ref'], $cols['bs']], true)) {
+            return null;
+        }
+
+        return $cols;
+    }
+
+    private function normalizarCabecera(mixed $v): string
+    {
+        $s = mb_strtoupper(trim((string) $v), 'UTF-8');
+        $s = strtr($s, [
+            'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ü' => 'U', 'Ñ' => 'N',
+            'á' => 'A', 'é' => 'E', 'í' => 'I', 'ó' => 'O', 'ú' => 'U', 'ü' => 'U', 'ñ' => 'N',
+        ]);
+        $s = str_replace(['#', '.', ':'], ' ', $s);
+        $s = preg_replace('/\s+/', ' ', $s) ?? $s;
+
+        return trim($s);
     }
 
     /**

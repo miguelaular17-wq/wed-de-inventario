@@ -40,7 +40,7 @@ class CasheaConciliacionController extends Controller
         if ($r['pagos'] === []) {
             Storage::disk('local')->delete(self::DIR . "/{$token}.{$ext}");
 
-            return back()->with('error', 'No se encontraron pagos. ¿Es el export de Cashea (Fecha, Referencia, Debito bs, Usd…)?');
+            return back()->with('error', 'No se encontraron pagos. ¿Es el export de Cashea (Fecha / Fecha de Transaccion, Referencia, Debito bs o Monto pagado en VES, Usd…)?');
         }
         $request->session()->put('cashea.' . $token, $plan);
 

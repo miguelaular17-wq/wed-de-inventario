@@ -789,11 +789,12 @@ class CuadreCajaService
 
         foreach ($cuadre->pagos as $pago) {
             /** @var CuadreCajaPago $pago */
-            if ($this->esFormaOculta($pago->forma_pago, $pago->codigo_metodo)) {
+            [$metodoPago, $formaPago] = $this->corregirCasheaMalCodificado($pago->codigo_metodo, $pago->forma_pago);
+            if ($this->esFormaOculta($formaPago, $metodoPago)) {
                 continue;
             }
-            $clave = $this->clave($pago->codigo_metodo, $pago->codigo_cuenta);
-            $lineas[$clave] ??= $this->lineaVacia($clave, $pago->codigo_metodo, $pago->codigo_cuenta, $pago->forma_pago, $pago->cuenta, $pago->en_dolares);
+            $clave = $this->clave($metodoPago, $pago->codigo_cuenta);
+            $lineas[$clave] ??= $this->lineaVacia($clave, $metodoPago, $pago->codigo_cuenta, $formaPago, $pago->cuenta, $pago->en_dolares);
             $lineas[$clave]['suite'] += $pago->ingresos;
             $lineas[$clave]['suite_usd'] += $pago->ingresos_usd;
         }
@@ -818,11 +819,12 @@ class CuadreCajaService
 
         foreach ($cuadre->conteos as $conteo) {
             /** @var CuadreCajaConteo $conteo */
-            if ($this->esFormaOculta($conteo->forma_pago, $conteo->codigo_metodo)) {
+            [$metodoConteo, $formaConteo] = $this->corregirCasheaMalCodificado($conteo->codigo_metodo, $conteo->forma_pago);
+            if ($this->esFormaOculta($formaConteo, $metodoConteo)) {
                 continue;
             }
-            $clave = $this->clave($conteo->codigo_metodo, $conteo->codigo_cuenta);
-            $lineas[$clave] ??= $this->lineaVacia($clave, $conteo->codigo_metodo, $conteo->codigo_cuenta, $conteo->forma_pago, $conteo->cuenta, $conteo->en_dolares);
+            $clave = $this->clave($metodoConteo, $conteo->codigo_cuenta);
+            $lineas[$clave] ??= $this->lineaVacia($clave, $metodoConteo, $conteo->codigo_cuenta, $formaConteo, $conteo->cuenta, $conteo->en_dolares);
             $lineas[$clave]['tesoreria'] = $conteo->monto;
         }
 
@@ -2074,6 +2076,23 @@ class CuadreCajaService
         }
 
         return $forma;
+    }
+
+    /**
+     * Suite a veces registra Cashea como «CACHEA» con código 10 (el de IPHONE).
+     * Si el nombre dice Cashea/Cachea, se trata como CASHEA; el IPHONE real sigue en 10 + «IPHONE».
+     *
+     * @return array{0: string, 1: ?string} [codigo_metodo, forma_pago]
+     */
+    private function corregirCasheaMalCodificado(?string $metodo, ?string $forma): array
+    {
+        $formaUp = mb_strtoupper(trim((string) $forma), 'UTF-8');
+        $formaUp = strtr($formaUp, ['Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U']);
+        if ($formaUp !== '' && (str_contains($formaUp, 'CACHEA') || preg_match('/\bCASHEA\b/', $formaUp))) {
+            return ['CASHEA', 'CASHEA'];
+        }
+
+        return [(string) $metodo, $forma];
     }
 
     private function cedula(string $usuario): string

@@ -157,4 +157,22 @@ class CasheaConciliacionTest extends TestCase
         $this->assertSame($a->fresh()->tesoreria_ingreso_id, $b->fresh()->tesoreria_ingreso_id);
         $this->assertEquals(51354.24, (float) TesoreriaIngreso::query()->sole()->monto);
     }
+
+    public function test_lee_export_nuevo_con_fecha_transaccion_y_monto_en_ves(): void
+    {
+        $tmp = tempnam(sys_get_temp_dir(), 'cashea') . '.csv';
+        file_put_contents($tmp, "Fecha de Transaccion,Moneda,Método de pago,Cuenta,Monto pagado en VES,Monto Pagado en USD,Fecha Tasa de Cambio,Tasa de Cambio,# Referencia,# Cuota Pagada,# Orden,# Factura,Sucursal,Monto asignado\n"
+            . "2026-11-08T17:37:00,VES,Pago Movil,LNACEH SPORT,430.82,0.48,2026-11-08,897.54,831254705183,1,234899005,68297,Zamora,0.48\n"
+            . "2026-11-08T18:00:00,VES,Pago Movil,LNACEH SPORT,100.00,0.11,2026-11-08,897.54,831254705183,2,234899005,68297,Zamora,0.11\n");
+        $svc = app(\App\Services\Conciliacion\CasheaConciliador::class);
+        $filas = $svc->leer($tmp, 'csv');
+
+        $this->assertCount(2, $filas);
+        $this->assertSame('2026-11-08', $filas[0]['fecha']);
+        $this->assertSame('831254705183', $filas[0]['ref']);
+        $this->assertEquals(430.82, $filas[0]['bs']);
+        $this->assertSame('Pago Movil', $filas[0]['tipo']);
+        $this->assertEquals(0.48, $filas[0]['usd']);
+        $this->assertSame('Zamora', $filas[0]['sucursal']);
+    }
 }
