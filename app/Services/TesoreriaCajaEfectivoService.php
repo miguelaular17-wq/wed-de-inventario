@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Al procesar/cerrar un cuadre, el efectivo contado (Bs y $) entra a Caja de Tesorería
- * como un ingreso normal por sede y día de arqueo (total por sede, no por caja).
+ * como un ingreso normal por sede y día de caja (fecha_cierre). Varias cajas del mismo
+ * día/sede se suman; días distintos nunca se juntan aunque se arquen el mismo día.
  */
 class TesoreriaCajaEfectivoService
 {
@@ -108,16 +109,17 @@ class TesoreriaCajaEfectivoService
 
         $sede = strtoupper(trim((string) $cuadre->sede)) ?: 'SIN_SEDE';
         $padreAnteriorId = $detalle?->movimiento_id;
-        $fecha = now()->toDateString();
-
+        // Clave = día de caja (fecha_cierre), no el día en que se arquedó.
+        $fechaCierre = $cuadre->fecha_cierre?->toDateString() ?: now()->toDateString();
+        $fechaLibro = now()->toDateString();
         if ($padreAnteriorId) {
             $viejo = TesoreriaCajaMovimiento::query()->find($padreAnteriorId);
             if ($viejo && $viejo->fecha) {
-                $fecha = $viejo->fecha->toDateString();
+                $fechaLibro = $viejo->fecha->toDateString();
             }
         }
 
-        $referencia = $this->referenciaSede($fecha, $sede, $moneda);
+        $referencia = $this->referenciaSede($fechaCierre, $sede, $moneda);
 
         $mov = TesoreriaCajaMovimiento::query()
             ->where('caja_id', $caja->id)
@@ -131,7 +133,7 @@ class TesoreriaCajaEfectivoService
                 'caja_id' => $caja->id,
                 'tipo' => TesoreriaCajaMovimiento::INGRESO,
                 'origen' => TesoreriaCajaMovimiento::ORIGEN_CUADRE_DIARIO,
-                'fecha' => $fecha,
+                'fecha' => $fechaLibro,
                 'monto' => $monto,
                 'moneda_divisa' => $caja->esBolivares() ? null : TesoreriaCajaMovimiento::DIVISA_USD,
                 'concepto' => 'Efectivo contado · Total sede',
@@ -170,9 +172,10 @@ class TesoreriaCajaEfectivoService
         }
     }
 
-    private function referenciaSede(string $fecha, string $sede, string $moneda): string
+    /** Referencia estable por día de caja (fecha_cierre), sede y moneda. */
+    private function referenciaSede(string $fechaCierre, string $sede, string $moneda): string
     {
-        return 'CUADRE_SEDE:'.$fecha.':'.$sede.':'.$moneda;
+        return 'CUADRE_SEDE:'.$fechaCierre.':'.$sede.':'.$moneda;
     }
 
     private function conceptoParaDetalles($detalles): string
@@ -180,15 +183,17 @@ class TesoreriaCajaEfectivoService
         $n = $detalles->count();
         $labelCajas = $n === 1 ? '1 caja' : $n.' cajas';
 
-        $fechas = $detalles
+        // Debe haber una sola fecha_cierre por movimiento; si hubiera varias, se toma la primera.
+        $fecha = $detalles
             ->map(fn ($d) => $d->cuadre?->fecha_cierre?->format('d/m/Y'))
             ->filter()
             ->unique()
-            ->values();
+            ->values()
+            ->first();
 
         $texto = 'Efectivo contado · Total sede ('.$labelCajas.')';
-        if ($fechas->isNotEmpty()) {
-            $texto .= ' · Del '.$fechas->implode(', ');
+        if ($fecha) {
+            $texto .= ' · Del '.$fecha;
         }
 
         return $texto;

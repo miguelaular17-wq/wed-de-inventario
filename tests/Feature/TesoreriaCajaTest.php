@@ -269,6 +269,67 @@ class TesoreriaCajaTest extends TestCase
         $this->assertNull(TesoreriaCajaMovimientoDetalle::query()->where('cuadre_caja_id', $doral->id)->first());
     }
 
+    public function test_dos_dias_de_caja_arqueados_el_mismo_dia_generan_ingresos_separados(): void
+    {
+        $this->migrarCuadreMinimo();
+
+        $user = User::create([
+            'name' => 'Tesorería',
+            'email' => 'tesoreria-split-'.uniqid().'@test.local',
+            'password' => 'password123',
+            'role' => User::ROLE_TESORERIA,
+        ]);
+
+        $dia12 = CuadreCaja::create([
+            'sede' => 'SAMBIL', 'id_cierre' => 91001, 'fecha_cierre' => '2026-12-12', 'codigo_caja' => 'CJA01',
+            'descripcion_caja' => 'CAJA 01', 'usuario' => '333', 'usuario_nombre' => 'CAJERA',
+            'estado' => 2, 'factor_cambio' => 900,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $dia12->id, 'codigo_metodo' => '02', 'forma_pago' => 'EFECTIVO $',
+            'en_dolares' => true, 'ingresos' => 1000, 'ingresos_usd' => 1000,
+        ]);
+
+        $dia13 = CuadreCaja::create([
+            'sede' => 'SAMBIL', 'id_cierre' => 91002, 'fecha_cierre' => '2026-12-13', 'codigo_caja' => 'CJA01',
+            'descripcion_caja' => 'CAJA 01', 'usuario' => '333', 'usuario_nombre' => 'CAJERA',
+            'estado' => 2, 'factor_cambio' => 900,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $dia13->id, 'codigo_metodo' => '02', 'forma_pago' => 'EFECTIVO $',
+            'en_dolares' => true, 'ingresos' => 1060, 'ingresos_usd' => 1060,
+        ]);
+
+        $this->actingAs($user)->post(route('cuadre_caja.conciliar', $dia12), [
+            'accion' => 'procesar',
+            'montos' => ['02|' => '1000'],
+            'observacion' => 'Arqueo día 12',
+        ])->assertRedirect();
+
+        $this->actingAs($user)->post(route('cuadre_caja.conciliar', $dia13), [
+            'accion' => 'procesar',
+            'montos' => ['02|' => '1060'],
+            'observacion' => 'Arqueo día 13',
+        ])->assertRedirect();
+
+        $usd = TesoreriaCaja::query()->where('codigo', TesoreriaCaja::CODIGO_USD)->firstOrFail();
+        $ingresos = TesoreriaCajaMovimiento::query()
+            ->where('origen', TesoreriaCajaMovimiento::ORIGEN_CUADRE_DIARIO)
+            ->where('caja_id', $usd->id)
+            ->where('sede', 'SAMBIL')
+            ->orderBy('referencia')
+            ->get();
+
+        $this->assertCount(2, $ingresos);
+        $this->assertEquals(2060.0, round($ingresos->sum('monto'), 2));
+        $this->assertEquals('CUADRE_SEDE:2026-12-12:SAMBIL:USD', $ingresos[0]->referencia);
+        $this->assertEquals('CUADRE_SEDE:2026-12-13:SAMBIL:USD', $ingresos[1]->referencia);
+        $this->assertStringContainsString('Del 12/12/2026', (string) $ingresos[0]->concepto);
+        $this->assertStringContainsString('Del 13/12/2026', (string) $ingresos[1]->concepto);
+        $this->assertStringNotContainsString('12/12/2026, 13/12/2026', (string) $ingresos[0]->concepto);
+        $this->assertStringNotContainsString('13/12/2026, 12/12/2026', (string) $ingresos[0]->concepto);
+    }
+
     private function migrarCuadreMinimo(): void
     {
         (require database_path('migrations/2026_11_05_090000_create_cuadres_caja_tables.php'))->up();
