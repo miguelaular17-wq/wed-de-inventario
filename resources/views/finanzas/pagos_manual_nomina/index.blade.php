@@ -13,7 +13,7 @@
         </div>
         <div class="nomina-kpi" style="min-width:140px;">
             <span>Pendiente</span>
-            <strong>${{ number_format($totalPendienteUsd, 2) }}</strong>
+            <strong>${{ number_format($totalPendienteUsd, 2, ',', '.') }}</strong>
         </div>
     </div>
 
@@ -62,8 +62,8 @@
                         <td>{{ $pago->empleado?->cedula() ?: '—' }}</td>
                         <td>{{ $pago->etiquetaTipo() }}</td>
                         <td>{{ $pago->periodo?->etiqueta ?? '—' }}</td>
-                        <td>${{ number_format($pago->monto_usd, 2) }}</td>
-                        <td>Bs {{ number_format($pago->montoBs(), 2) }}</td>
+                        <td>${{ number_format($pago->monto_usd, 2, ',', '.') }}</td>
+                        <td>Bs {{ number_format($pago->montoBs(), 2, ',', '.') }}</td>
                         <td>
                             {{ $pago->estado }}
                             @if($pago->enviadoPor)

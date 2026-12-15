@@ -11,6 +11,7 @@ use App\Models\Nomina\NominaDescuentoMercancia;
 use App\Models\Nomina\NominaEmpleado;
 use App\Models\Nomina\NominaHoraExtra;
 use App\Models\Nomina\NominaInasistencia;
+use App\Models\Nomina\NominaLiquidacionComision;
 use App\Models\Nomina\NominaPeriodo;
 use App\Models\Nomina\NominaPrestamoCuota;
 use App\Models\Nomina\NominaPrestamoPlan;
@@ -640,6 +641,11 @@ class PayrollPeriodService
         });
     }
 
+    /**
+     * Recalcula solo la nómina (sueldo, extras, adelantos, deducciones).
+     * No vuelve a leer ventas ni rehace liquidaciones de comisión:
+     * eso se hace en Comisiones → Recalcular.
+     */
     public function recalcular(NominaPeriodo $periodo, ?int $usuarioId = null): NominaPeriodo
     {
         return DB::transaction(function () use ($periodo, $usuarioId) {
@@ -651,10 +657,225 @@ class PayrollPeriodService
                 ]);
             }
 
-            $periodo = $this->revertirCalculo($periodo, $usuarioId);
+            $desde = $periodo->estado;
 
-            return $this->calcular($periodo, $usuarioId);
+            $previos = NominaRegistro::query()
+                ->where('periodo_id', $periodo->id)
+                ->get()
+                ->keyBy('empleado_id');
+
+            $liquidaciones = Schema::hasTable('nomina_liquidaciones_comision')
+                ? NominaLiquidacionComision::query()
+                    ->where('periodo_id', $periodo->id)
+                    ->get()
+                    ->keyBy('empleado_id')
+                : collect();
+
+            $this->deductions->deshacerSoloNominaPeriodo($periodo->id);
+            $this->loanPlans->deshacerNominaPeriodo($periodo->id);
+            NominaRegistro::query()->where('periodo_id', $periodo->id)->delete();
+
+            $empleados = NominaEmpleado::query()
+                ->with(['cliente', 'sedeCatalogo', 'vendedores'])
+                ->where('estado', 'ACTIVO')
+                ->where(function ($query) use ($periodo) {
+                    $query->whereNull('fecha_ingreso')
+                        ->orWhereDate('fecha_ingreso', '<=', $periodo->fecha_fin->toDateString());
+                })
+                ->orderBy('id')
+                ->get();
+
+            if ($empleados->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'periodo' => 'No hay empleados activos para recalcular esta quincena.',
+                ]);
+            }
+
+            $this->deductions->aplicarAdelantosYAsistencia(
+                $periodo->id,
+                $periodo->fecha_inicio,
+                $periodo->fecha_fin
+            );
+            $this->deductions->aplicarFaltantesCajaSinComision($periodo->id);
+
+            $planes = $this->loanPlans->paraCalcular($periodo);
+            $descuentosCuotas = array_map(
+                function (array $fila) {
+                    $fila['destino'] = NominaPrestamoPlan::DESTINO_NOMINA;
+
+                    return $fila;
+                },
+                array_values(array_filter(
+                    $planes,
+                    fn (array $fila) => ($fila['destino'] ?? NominaPrestamoPlan::DESTINO_NOMINA) !== NominaPrestamoPlan::DESTINO_COMISION
+                ))
+            );
+            $cuotasPendientes = $this->anexarCuotas(
+                $this->deductions->cuotasPendientesDelRango($periodo->fecha_inicio, $periodo->fecha_fin),
+                $descuentosCuotas
+            );
+            $porEmpleado = $descuentosCuotas === []
+                ? []
+                : $this->resolverDescuentosPrestamo($cuotasPendientes, [], $descuentosCuotas);
+
+            foreach ($empleados as $empleado) {
+                $prev = $previos->get($empleado->id);
+                $prevDesglose = $prev ? (json_decode((string) $prev->observaciones, true) ?: []) : [];
+                $liquidacion = $liquidaciones->get($empleado->id);
+
+                $comision = $this->comisionCongelada($liquidacion, $prevDesglose);
+                $seleccion = $porEmpleado[$empleado->id] ?? ['cuotas' => collect(), 'montos' => [], 'destinos' => []];
+                foreach ($seleccion['cuotas'] as $cuota) {
+                    $seleccion['destinos'][(int) $cuota->id] = NominaPrestamoPlan::DESTINO_NOMINA;
+                }
+
+                [$prestamosNomina] = $this->aplicarPrestamosSeleccion(
+                    $empleado,
+                    $seleccion,
+                    ['total' => 0.0],
+                    $periodo,
+                    $usuarioId
+                );
+                [$libreNomina] = $this->loanPlans->aplicarLibresEmpleado(
+                    $empleado,
+                    $periodo,
+                    $usuarioId
+                );
+                // Solo suma libres de nómina; los de comisión siguen aplicados y congelados.
+                $prestamosNomina = round($prestamosNomina + $libreNomina, 2);
+                $prestamosComision = round((float) ($prevDesglose['prestamos_comision'] ?? $liquidacion?->prestamos ?? 0), 2);
+
+                $desglose = $this->desglose($periodo, $empleado);
+                $desglose['comision'] = $comision;
+                $desglose['liquidacion'] = $this->liquidacionCongelada($liquidacion, $prevDesglose);
+                $desglose['prestamos'] = $prestamosNomina;
+                $desglose['prestamos_comision'] = $prestamosComision;
+
+                $salarioInfo = $this->salarioDelPeriodo($empleado, $periodo);
+                $salario = $salarioInfo['salario'];
+                $desglose['valor_dia'] = $salarioInfo['valor_dia'];
+                $desglose['dias_trabajados'] = $salarioInfo['dias_trabajados'];
+                $desglose['salario_prorrateado'] = $salarioInfo['salario_prorrateado'];
+                if ($salarioInfo['desde'] ?? null) {
+                    $desglose['salario_desde'] = $salarioInfo['desde'];
+                }
+                $bonificacionesNomina = $desglose['bonificaciones_nomina'];
+                $otrosIngresos = $desglose['horas_extras'] + $bonificacionesNomina;
+                $totalDeducciones = $desglose['abonos_sueldo']
+                    + $desglose['inasistencias']
+                    + $desglose['mercancia']
+                    + $desglose['faltante_caja']
+                    + $desglose['otras_deducciones']
+                    + $desglose['deducciones_ajuste_nomina']
+                    + $prestamosNomina;
+                $totalPagar = $salario + $otrosIngresos - $totalDeducciones;
+
+                NominaRegistro::create([
+                    'periodo_id' => $periodo->id,
+                    'empleado_id' => $empleado->id,
+                    'salario_base' => $salario,
+                    'total_comisiones' => $desglose['liquidacion']['total_pagar'] ?? ($prev?->total_comisiones ?? 0),
+                    'total_bonificaciones' => $bonificacionesNomina,
+                    'total_otros_ingresos' => $otrosIngresos,
+                    'total_deducciones' => $totalDeducciones,
+                    'total_ajustes' => $bonificacionesNomina - $desglose['deducciones_ajuste_nomina'],
+                    'total_pagar' => $totalPagar,
+                    'observaciones' => json_encode($desglose, JSON_UNESCAPED_UNICODE),
+                ]);
+            }
+
+            $periodo->update([
+                'estado' => NominaPeriodo::CALCULADO,
+                'calculado_at' => now(),
+                'calculado_por' => $usuarioId,
+                'aprobado_at' => null,
+                'aprobado_por' => null,
+            ]);
+
+            NominaAuditLog::registrar('PERIODO_RECALCULAR_NOMINA', 'periodo', $periodo->id, [
+                'estado' => $desde,
+                'usuario_id' => $usuarioId,
+            ], [
+                'estado' => NominaPeriodo::CALCULADO,
+                'sin_ventas' => true,
+            ]);
+
+            return $periodo->fresh('registros');
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $prevDesglose
+     * @return array<string, mixed>
+     */
+    private function comisionCongelada(?NominaLiquidacionComision $liquidacion, array $prevDesglose): array
+    {
+        if (isset($prevDesglose['comision']) && is_array($prevDesglose['comision'])) {
+            return $prevDesglose['comision'];
+        }
+
+        if (! $liquidacion) {
+            return [
+                'total' => 0.0,
+                'modo' => NominaEmpleado::COMISION_NINGUNA,
+                'base' => 0.0,
+                'gastos' => 0.0,
+                'lineas' => 0,
+                'base_telefonia' => 0.0,
+                'base_otros' => 0.0,
+                'comision_telefonia' => 0.0,
+                'comision_otros' => 0.0,
+                'pct_telefonia' => 0.0,
+                'pct_otros' => 0.0,
+            ];
+        }
+
+        return [
+            'total' => (float) $liquidacion->comision_total,
+            'modo' => $liquidacion->modo,
+            'base' => (float) $liquidacion->base_total,
+            'gastos' => $liquidacion->egresos058(),
+            'lineas' => (int) (($liquidacion->snapshot ?? [])['lineas'] ?? 0),
+            'base_telefonia' => (float) $liquidacion->base_telefonia,
+            'base_otros' => (float) $liquidacion->base_otros,
+            'comision_telefonia' => (float) $liquidacion->comision_telefonia,
+            'comision_otros' => (float) $liquidacion->comision_otros,
+            'pct_telefonia' => (float) $liquidacion->pct_telefonia,
+            'pct_otros' => (float) $liquidacion->pct_otros,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $prevDesglose
+     * @return array<string, mixed>
+     */
+    private function liquidacionCongelada(?NominaLiquidacionComision $liquidacion, array $prevDesglose): array
+    {
+        if (isset($prevDesglose['liquidacion']) && is_array($prevDesglose['liquidacion'])) {
+            return $prevDesglose['liquidacion'];
+        }
+
+        if (! $liquidacion) {
+            return [
+                'comision_total' => 0.0,
+                'abonos' => 0.0,
+                'retencion' => 0.0,
+                'descuentos' => 0.0,
+                'prestamos' => 0.0,
+                'total_pagar' => 0.0,
+                'fecha_pago' => null,
+            ];
+        }
+
+        return [
+            'comision_total' => (float) $liquidacion->comision_total,
+            'abonos' => (float) $liquidacion->abonos,
+            'retencion' => (float) $liquidacion->retencion,
+            'descuentos' => (float) $liquidacion->descuentos,
+            'prestamos' => (float) $liquidacion->prestamos,
+            'total_pagar' => (float) $liquidacion->total_pagar,
+            'fecha_pago' => $liquidacion->fecha_pago?->toDateString(),
+        ];
     }
 
     public function aprobar(NominaPeriodo $periodo, ?int $usuarioId = null): NominaPeriodo

@@ -59,9 +59,9 @@
                 <a class="btn primary" href="{{ route('nomina.periodos.calcular.form', $periodo) }}">Calcular nómina</a>
             @elseif($periodo->estado === 'CALCULADO')
                 <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
-                    <form method="POST" action="{{ route('nomina.periodos.recalcular', $periodo) }}" onsubmit="return confirm('¿Recalcular esta quincena con los datos actuales?')">
+                    <form method="POST" action="{{ route('nomina.periodos.recalcular', $periodo) }}" onsubmit="return confirm('¿Recalcular la nómina (sueldo, extras, adelantos y deducciones)?\n\nLas ventas y comisiones no se tocan: para eso usa Recalcular en Comisiones.')">
                         @csrf
-                        <button class="btn" type="submit">Recalcular</button>
+                        <button class="btn" type="submit" title="No recalcula ventas; eso está en Comisiones">Recalcular</button>
                     </form>
                     <form method="POST" action="{{ route('nomina.periodos.aprobar', $periodo) }}" onsubmit="return confirm('¿Cerrar esta nómina? Los importes quedan fijos.')">
                         @csrf

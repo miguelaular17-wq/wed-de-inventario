@@ -153,6 +153,21 @@ class PayrollDeductionService
         $this->faltanteCaja->deshacerPeriodoNomina($periodoId);
     }
 
+    /**
+     * Deshace solo conceptos de sueldo/nómina.
+     * No toca abonos, ajustes ni mercancía aplicados a comisión.
+     */
+    public function deshacerSoloNominaPeriodo(int $periodoId): void
+    {
+        $this->payments->revertirAbonosNominaSinTocarComision($periodoId);
+        $this->advances->deshacerPeriodo($periodoId);
+        $this->attendance->deshacerPeriodo($periodoId);
+        $this->mercancia->deshacerNominaPeriodo($periodoId);
+        $this->otrasDeducciones->deshacerPeriodo($periodoId);
+        $this->ajustes->deshacerNominaPeriodo($periodoId);
+        $this->faltanteCaja->deshacerPeriodoNomina($periodoId);
+    }
+
     public function revertirPrestamosComisionDelPeriodo(int $periodoId): void
     {
         $this->payments->revertirAbonosComisionDelPeriodo($periodoId);

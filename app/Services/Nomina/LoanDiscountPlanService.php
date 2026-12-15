@@ -276,6 +276,22 @@ class LoanDiscountPlanService
             ]);
     }
 
+    /** Solo planes de destino nómina (deja intactos los de comisión). */
+    public function deshacerNominaPeriodo(int $periodoId): void
+    {
+        if (! $this->disponible()) {
+            return;
+        }
+
+        NominaPrestamoPlan::query()
+            ->where('nomina_periodo_id', $periodoId)
+            ->where('destino', NominaPrestamoPlan::DESTINO_NOMINA)
+            ->update([
+                'estado' => NominaPrestamoPlan::PENDIENTE,
+                'nomina_periodo_id' => null,
+            ]);
+    }
+
     public function deshacerComisionPeriodo(int $periodoId): void
     {
         if (! $this->disponible()) {

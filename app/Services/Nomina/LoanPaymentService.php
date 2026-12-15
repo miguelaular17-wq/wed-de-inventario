@@ -128,6 +128,32 @@ class LoanPaymentService
         $this->revertirAbonosPorObservacion($periodoId, 'Descuento de nómina período #'.$periodoId, true);
     }
 
+    /** Solo abonos de nómina; no toca cuotas/abonos aplicados a comisión. */
+    public function revertirAbonosNominaSinTocarComision(int $periodoId): void
+    {
+        $marcador = 'Descuento de nómina período #'.$periodoId;
+        $abonos = NominaPrestamoAbono::query()
+            ->where('tipo', NominaPrestamoAbono::TIPO_NOMINA)
+            ->where('observacion', 'like', '%'.$marcador.'%')
+            ->orderByDesc('id')
+            ->get();
+
+        $cuotaIds = [];
+        foreach ($abonos as $abono) {
+            if ($abono->cuota_id) {
+                $cuotaIds[] = (int) $abono->cuota_id;
+            }
+            $this->revertirAbono($abono, $periodoId);
+        }
+
+        if ($cuotaIds !== []) {
+            NominaPrestamoCuota::query()
+                ->where('nomina_periodo_id', $periodoId)
+                ->whereIn('id', array_values(array_unique($cuotaIds)))
+                ->update(['nomina_periodo_id' => null]);
+        }
+    }
+
     public function revertirAbonosComisionDelPeriodo(int $periodoId): void
     {
         $this->revertirAbonosPorObservacion($periodoId, 'Descuento de comisión período #'.$periodoId, false);

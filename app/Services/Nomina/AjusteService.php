@@ -319,6 +319,23 @@ class AjusteService
             ]);
     }
 
+    /** Solo ajustes de destino nómina (deja intactos los de comisión). */
+    public function deshacerNominaPeriodo(int $periodoId): int
+    {
+        if (! $this->disponible()) {
+            return 0;
+        }
+
+        return NominaEmpleadoAjuste::query()
+            ->where('nomina_periodo_id', $periodoId)
+            ->where('destino', NominaEmpleadoAjuste::DESTINO_NOMINA)
+            ->where('estado', NominaEmpleadoAjuste::APLICADO)
+            ->update([
+                'estado' => NominaEmpleadoAjuste::PENDIENTE,
+                'nomina_periodo_id' => null,
+            ]);
+    }
+
     public function totalAplicado(NominaPeriodo $periodo, NominaEmpleado $empleado, string $destino, string $tipo): float
     {
         if (! $this->disponible()) {

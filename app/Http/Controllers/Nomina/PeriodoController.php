@@ -248,7 +248,7 @@ class PeriodoController extends Controller
     {
         $this->periods->recalcular($periodo, auth()->id());
 
-        return $this->volver($periodo, 'Nómina recalculada.');
+        return $this->volver($periodo, 'Nómina recalculada (sin volver a calcular ventas). Para actualizar comisiones usa Recalcular en Comisiones.');
     }
 
     public function aprobar(NominaPeriodo $periodo): RedirectResponse

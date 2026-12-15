@@ -297,4 +297,24 @@ class MerchandiseDeductionService
                 'nomina_periodo_id' => null,
             ]);
     }
+
+    /** Solo mercancía de destino nómina (deja intacta la de comisión). */
+    public function deshacerNominaPeriodo(int $periodoId): int
+    {
+        if (! $this->disponible()) {
+            return 0;
+        }
+
+        return NominaDescuentoMercancia::query()
+            ->where('nomina_periodo_id', $periodoId)
+            ->where(function ($q) {
+                $q->where('destino', NominaDescuentoMercancia::DESTINO_NOMINA)
+                    ->orWhereNull('destino');
+            })
+            ->where('estado', 'DESCONTADO')
+            ->update([
+                'estado' => 'PENDIENTE',
+                'nomina_periodo_id' => null,
+            ]);
+    }
 }
