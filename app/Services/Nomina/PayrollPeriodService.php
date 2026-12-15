@@ -805,6 +805,131 @@ class PayrollPeriodService
     }
 
     /**
+     * Recalcula nómina solo de los empleados indicados (ajustes de la quincena).
+     * No toca ventas/comisiones ni el resto de recibos.
+     *
+     * @param  list<int>  $empleadoIds
+     */
+    public function recalcularEmpleados(NominaPeriodo $periodo, array $empleadoIds, ?int $usuarioId = null): NominaPeriodo
+    {
+        $empleadoIds = array_values(array_unique(array_filter(array_map('intval', $empleadoIds))));
+        if ($empleadoIds === []) {
+            return $periodo;
+        }
+
+        return DB::transaction(function () use ($periodo, $empleadoIds, $usuarioId) {
+            $periodo = NominaPeriodo::query()->lockForUpdate()->findOrFail($periodo->id);
+
+            if (! in_array($periodo->estado, [NominaPeriodo::CALCULADO, NominaPeriodo::APROBADO], true)) {
+                throw ValidationException::withMessages([
+                    'estado' => 'Solo se puede recalcular un período en estado CALCULADO o APROBADO. Este período está '.$periodo->estado.'.',
+                ]);
+            }
+
+            $this->deductions->aplicarAdelantosYAsistencia(
+                $periodo->id,
+                $periodo->fecha_inicio,
+                $periodo->fecha_fin,
+                $empleadoIds
+            );
+            $this->deductions->aplicarFaltantesCajaSinComision($periodo->id, $empleadoIds);
+
+            $previos = NominaRegistro::query()
+                ->where('periodo_id', $periodo->id)
+                ->whereIn('empleado_id', $empleadoIds)
+                ->get()
+                ->keyBy('empleado_id');
+
+            $liquidaciones = Schema::hasTable('nomina_liquidaciones_comision')
+                ? NominaLiquidacionComision::query()
+                    ->where('periodo_id', $periodo->id)
+                    ->whereIn('empleado_id', $empleadoIds)
+                    ->get()
+                    ->keyBy('empleado_id')
+                : collect();
+
+            $empleados = NominaEmpleado::query()
+                ->with(['cliente', 'sedeCatalogo', 'vendedores'])
+                ->whereIn('id', $empleadoIds)
+                ->orderBy('id')
+                ->get();
+
+            foreach ($empleados as $empleado) {
+                $prev = $previos->get($empleado->id);
+                $prevDesglose = $prev ? (json_decode((string) $prev->observaciones, true) ?: []) : [];
+                $liquidacion = $liquidaciones->get($empleado->id);
+
+                $desglose = $this->desglose($periodo, $empleado);
+                $desglose['comision'] = $this->comisionCongelada($liquidacion, $prevDesglose);
+                $desglose['liquidacion'] = $this->liquidacionCongelada($liquidacion, $prevDesglose);
+                $prestamosNomina = round((float) ($prevDesglose['prestamos'] ?? 0), 2);
+                $prestamosComision = round((float) ($prevDesglose['prestamos_comision'] ?? $liquidacion?->prestamos ?? 0), 2);
+                $desglose['prestamos'] = $prestamosNomina;
+                $desglose['prestamos_comision'] = $prestamosComision;
+
+                $salarioInfo = $this->salarioDelPeriodo($empleado, $periodo);
+                $salario = $salarioInfo['salario'];
+                $desglose['valor_dia'] = $salarioInfo['valor_dia'];
+                $desglose['dias_trabajados'] = $salarioInfo['dias_trabajados'];
+                $desglose['salario_prorrateado'] = $salarioInfo['salario_prorrateado'];
+                if ($salarioInfo['desde'] ?? null) {
+                    $desglose['salario_desde'] = $salarioInfo['desde'];
+                }
+                $bonificacionesNomina = $desglose['bonificaciones_nomina'];
+                $otrosIngresos = $desglose['horas_extras'] + $bonificacionesNomina;
+                $totalDeducciones = $desglose['abonos_sueldo']
+                    + $desglose['inasistencias']
+                    + $desglose['mercancia']
+                    + $desglose['faltante_caja']
+                    + $desglose['otras_deducciones']
+                    + $desglose['deducciones_ajuste_nomina']
+                    + $prestamosNomina;
+                $totalPagar = $salario + $otrosIngresos - $totalDeducciones;
+
+                NominaRegistro::query()->updateOrCreate(
+                    [
+                        'periodo_id' => $periodo->id,
+                        'empleado_id' => $empleado->id,
+                    ],
+                    [
+                        'salario_base' => $salario,
+                        'total_comisiones' => $desglose['liquidacion']['total_pagar'] ?? ($prev?->total_comisiones ?? 0),
+                        'total_bonificaciones' => $bonificacionesNomina,
+                        'total_otros_ingresos' => $otrosIngresos,
+                        'total_deducciones' => $totalDeducciones,
+                        'total_ajustes' => $bonificacionesNomina - $desglose['deducciones_ajuste_nomina'],
+                        'total_pagar' => $totalPagar,
+                        'observaciones' => json_encode($desglose, JSON_UNESCAPED_UNICODE),
+                    ]
+                );
+            }
+
+            if ($periodo->estado === NominaPeriodo::APROBADO) {
+                $periodo->update([
+                    'estado' => NominaPeriodo::CALCULADO,
+                    'aprobado_at' => null,
+                    'aprobado_por' => null,
+                    'calculado_at' => now(),
+                    'calculado_por' => $usuarioId,
+                ]);
+            } else {
+                $periodo->update([
+                    'calculado_at' => now(),
+                    'calculado_por' => $usuarioId,
+                ]);
+            }
+
+            NominaAuditLog::registrar('PERIODO_RECALCULAR_EMPLEADOS', 'periodo', $periodo->id, null, [
+                'empleado_ids' => $empleadoIds,
+                'usuario_id' => $usuarioId,
+                'sin_ventas' => true,
+            ]);
+
+            return $periodo->fresh();
+        });
+    }
+
+    /**
      * @param  array<string, mixed>  $prevDesglose
      * @return array<string, mixed>
      */

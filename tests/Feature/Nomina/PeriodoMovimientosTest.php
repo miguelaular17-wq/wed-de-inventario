@@ -105,6 +105,46 @@ class PeriodoMovimientosTest extends TestCase
         ]);
     }
 
+    public function test_registrar_en_calculado_no_recalcula_hasta_aplicar(): void
+    {
+        [$user, $empleado, $periodo] = $this->escena();
+        $periodo->update(['estado' => NominaPeriodo::CALCULADO, 'calculado_at' => now()]);
+        \App\Models\Nomina\NominaRegistro::create([
+            'periodo_id' => $periodo->id,
+            'empleado_id' => $empleado->id,
+            'salario_base' => 600,
+            'total_comisiones' => 0,
+            'total_bonificaciones' => 0,
+            'total_otros_ingresos' => 0,
+            'total_deducciones' => 0,
+            'total_ajustes' => 0,
+            'total_pagar' => 600,
+            'observaciones' => json_encode(['prestamos' => 0, 'prestamos_comision' => 0, 'horas_extras' => 0]),
+        ]);
+
+        $this->actingAs($user)->post(route('nomina.periodos.movimientos.store', $periodo), [
+            'concepto' => 'extras',
+            'empleado_id' => $empleado->id,
+            'unidad' => 'HORAS',
+            'horas' => 3,
+            'motivo' => 'Extra pendiente',
+        ])->assertRedirect();
+
+        $extra = NominaHoraExtra::query()->firstOrFail();
+        $this->assertSame('PENDIENTE', $extra->estado);
+        $this->assertNull($extra->nomina_periodo_id);
+        $this->assertEquals(0.0, (float) \App\Models\Nomina\NominaRegistro::query()->where('empleado_id', $empleado->id)->value('total_otros_ingresos'));
+
+        $this->actingAs($user)->post(route('nomina.periodos.movimientos.aplicar', $periodo), [
+            'tab' => 'extras',
+            'extra_ids' => [$extra->id],
+        ])->assertRedirect();
+
+        $this->assertSame('APLICADO', $extra->fresh()->estado);
+        $this->assertSame($periodo->id, $extra->fresh()->nomina_periodo_id);
+        $this->assertGreaterThan(0, (float) \App\Models\Nomina\NominaRegistro::query()->where('empleado_id', $empleado->id)->value('total_otros_ingresos'));
+    }
+
     public function test_destildar_hora_extra_en_calculado_no_la_vuelve_a_aplicar(): void
     {
         [$user, $empleado, $periodo] = $this->escena();

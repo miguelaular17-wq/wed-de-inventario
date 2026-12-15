@@ -119,20 +119,28 @@ class OtherDeductionService
         return round((float) $query->sum('monto'), 2);
     }
 
-    public function aplicarAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin): int
+    /** @param  list<int>|null  $empleadoIds */
+    public function aplicarAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin, ?array $empleadoIds = null): int
     {
         if (! Schema::hasTable('nomina_deducciones')) {
             return 0;
         }
 
-        return (int) DB::transaction(function () use ($periodoId, $inicio, $fin) {
-            $items = NominaDeduccion::query()
+        return (int) DB::transaction(function () use ($periodoId, $inicio, $fin, $empleadoIds) {
+            $query = NominaDeduccion::query()
                 ->where('estado', 'PENDIENTE')
                 ->whereNull('nomina_periodo_id')
                 ->whereDate('quincena_inicio', '>=', $inicio->toDateString())
-                ->whereDate('quincena_fin', '<=', $fin->toDateString())
-                ->lockForUpdate()
-                ->get();
+                ->whereDate('quincena_fin', '<=', $fin->toDateString());
+
+            if ($empleadoIds !== null) {
+                if ($empleadoIds === []) {
+                    return 0;
+                }
+                $query->whereIn('empleado_id', $empleadoIds);
+            }
+
+            $items = $query->lockForUpdate()->get();
 
             foreach ($items as $item) {
                 $item->estado = 'DESCONTADO';

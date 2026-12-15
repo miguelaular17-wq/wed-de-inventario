@@ -22,20 +22,22 @@ class PayrollDeductionService
     ) {
     }
 
-    public function aplicarAdelantosYAsistencia(int $periodoId, Carbon $inicio, Carbon $fin): void
+    /** @param  list<int>|null  $empleadoIds */
+    public function aplicarAdelantosYAsistencia(int $periodoId, Carbon $inicio, Carbon $fin, ?array $empleadoIds = null): void
     {
-        $this->advances->aplicarAPeriodo($periodoId, $inicio, $fin);
-        $this->attendance->aplicarAPeriodo($periodoId, $inicio, $fin);
-        $this->mercancia->aplicarAPeriodo($periodoId, $inicio, $fin);
-        $this->otrasDeducciones->aplicarAPeriodo($periodoId, $inicio, $fin);
-        $this->ajustes->aplicarNominaAPeriodo($periodoId, $inicio, $fin);
+        $this->advances->aplicarAPeriodo($periodoId, $inicio, $fin, $empleadoIds);
+        $this->attendance->aplicarAPeriodo($periodoId, $inicio, $fin, $empleadoIds);
+        $this->mercancia->aplicarAPeriodo($periodoId, $inicio, $fin, $empleadoIds);
+        $this->otrasDeducciones->aplicarAPeriodo($periodoId, $inicio, $fin, $empleadoIds);
+        $this->ajustes->aplicarNominaAPeriodo($periodoId, $inicio, $fin, $empleadoIds);
     }
 
-    public function aplicarFaltantesCajaSinComision(int $periodoId): void
+    /** @param  list<int>|null  $empleadoIds */
+    public function aplicarFaltantesCajaSinComision(int $periodoId, ?array $empleadoIds = null): void
     {
         $periodo = NominaPeriodo::query()->find($periodoId);
         if ($periodo) {
-            $this->faltanteCaja->aplicarANominaSinComision($periodo);
+            $this->faltanteCaja->aplicarANominaSinComision($periodo, $empleadoIds);
         }
     }
 

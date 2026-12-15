@@ -523,8 +523,7 @@ class PeriodoController extends Controller
         }
 
         if (in_array($periodo->estado, [NominaPeriodo::CALCULADO, NominaPeriodo::APROBADO], true)) {
-            $this->periods->recalcular($periodo, auth()->id());
-            $mensaje .= ' Nómina recalculada.';
+            $mensaje .= ' Pulsa «Aplicar selección» para incluirlo en la nómina.';
         }
 
         return $volver()->with('status', $mensaje);
@@ -540,39 +539,47 @@ class PeriodoController extends Controller
 
         $mov = $this->movimientosPeriodo($periodo);
         $userId = auth()->id();
+        $afectados = [];
         $quitados = 0;
         $quitados += $this->omitirNoMarcados($mov['extras'], $this->ids($request, 'extra_ids'), function ($item) use ($periodo, $userId) {
             $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_HORA_EXTRA, $periodo, 'nomina_periodo_id', $userId);
-        });
+        }, $afectados);
         $quitados += $this->omitirNoMarcados($mov['ias'], $this->ids($request, 'ias_ids'), function ($item) use ($periodo, $userId) {
             $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_INASISTENCIA, $periodo, 'nomina_periodo_id', $userId);
-        });
+        }, $afectados);
         $quitados += $this->omitirNoMarcados($mov['adelantos'], $this->ids($request, 'adelanto_ids'), function ($item) use ($periodo, $userId) {
             $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_ABONO_SUELDO, $periodo, 'nomina_periodo_id', $userId);
-        });
+        }, $afectados);
         $quitados += $this->omitirNoMarcados($mov['bonos'], $this->ids($request, 'bono_ids'), function ($item) use ($periodo, $userId) {
             $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_AJUSTE, $periodo, 'nomina_periodo_id', $userId);
-        });
+        }, $afectados);
         $quitados += $this->omitirNoMarcados($mov['deducciones'], $this->ids($request, 'deduccion_ids'), function ($item) use ($periodo, $userId) {
             $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_AJUSTE, $periodo, 'nomina_periodo_id', $userId);
-        });
+        }, $afectados);
         $quitados += $this->omitirNoMarcados($mov['mercancia'], $this->ids($request, 'mercancia_ids'), function ($item) use ($periodo, $userId) {
             $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_MERCANCIA, $periodo, 'nomina_periodo_id', $userId);
-        });
+        }, $afectados);
         $quitados += $this->omitirNoMarcados($mov['faltantes'], $this->ids($request, 'faltante_ids'), function ($item) use ($periodo, $userId) {
             $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO, $periodo, 'periodo_id', $userId);
-        });
+        }, $afectados);
         $quitados += $this->omitirNoMarcados($mov['otras'], $this->ids($request, 'otra_ids'), function ($item) use ($periodo, $userId) {
             $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_OTRA_DEDUCCION, $periodo, 'nomina_periodo_id', $userId);
-        });
+        }, $afectados);
 
-        if ($quitados > 0 && in_array($periodo->estado, [NominaPeriodo::CALCULADO, NominaPeriodo::APROBADO], true)) {
-            $this->periods->recalcular($periodo, auth()->id());
+        $afectados = array_values(array_unique(array_filter(array_map('intval', $afectados))));
+        $recalculoParcial = false;
+
+        if ($afectados !== [] && in_array($periodo->estado, [NominaPeriodo::CALCULADO, NominaPeriodo::APROBADO], true)) {
+            $this->periods->recalcularEmpleados($periodo, $afectados, auth()->id());
+            $recalculoParcial = true;
         }
 
         $mensaje = $quitados > 0
             ? 'Selección aplicada. Se quitaron '.$quitados.' concepto(s) de la quincena.'
             : 'Selección aplicada. Lo marcado sigue en la quincena.';
+        if ($recalculoParcial) {
+            $mensaje .= ' Se recalcularon '.count($afectados).' empleado(s) afectados.';
+        }
 
         return redirect()
             ->route('nomina.periodos.show', ['periodo' => $periodo, 'ajuste' => $request->input('tab', 'extras')])
@@ -777,13 +784,22 @@ class PeriodoController extends Controller
     /**
      * @param  iterable<int, mixed>  $items
      * @param  list<int>  $marcados
+     * @param  list<int>  $afectados
      */
-    private function omitirNoMarcados(iterable $items, array $marcados, callable $quitar): int
+    private function omitirNoMarcados(iterable $items, array $marcados, callable $quitar, array &$afectados = []): int
     {
         $quitados = 0;
         foreach ($items as $item) {
+            $empleadoId = (int) ($item->empleado_id ?? 0);
             if (in_array((int) $item->id, $marcados, true)) {
+                // Pendientes marcados: se aplican al recalcular solo esos empleados.
+                if (strtoupper((string) ($item->estado ?? '')) === 'PENDIENTE' && $empleadoId > 0) {
+                    $afectados[] = $empleadoId;
+                }
                 continue;
+            }
+            if ($empleadoId > 0) {
+                $afectados[] = $empleadoId;
             }
             $quitar($item);
             $quitados++;

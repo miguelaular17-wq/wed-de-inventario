@@ -827,9 +827,14 @@ class FaltanteCajaService
     /**
      * Descuenta faltantes con destino nómina (o legacy sin comisión) al calcular el período.
      */
-    public function aplicarANominaSinComision(NominaPeriodo $periodo): void
+    /** @param  list<int>|null  $empleadoIds */
+    public function aplicarANominaSinComision(NominaPeriodo $periodo, ?array $empleadoIds = null): void
     {
         if (! $this->disponible()) {
+            return;
+        }
+
+        if ($empleadoIds !== null && $empleadoIds === []) {
             return;
         }
 
@@ -842,6 +847,10 @@ class FaltanteCajaService
             ->where('estado', 'PENDIENTE')
             ->whereDate('fecha', '>=', $desde)
             ->whereDate('fecha', '<=', $hasta);
+
+        if ($empleadoIds !== null) {
+            $query->whereIn('empleado_id', $empleadoIds);
+        }
 
         if ($this->tieneDecision()) {
             $query->where('decision', NominaComisionDescuento::DECISION_DESCONTAR);

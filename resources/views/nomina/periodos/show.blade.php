@@ -282,7 +282,7 @@
         <div class="com-modal-head">
             <div>
                 <h3 style="margin:0;">Ajustes de la quincena</h3>
-                <p class="muted" style="margin:4px 0 0;">Marca lo que se queda y pulsa Aplicar. Lo que desmarques sale de esta quincena. Arriba de cada lista puedes registrar uno nuevo.</p>
+                <p class="muted" style="margin:4px 0 0;">Registra lo que necesites y al final pulsa «Aplicar selección». Lo marcado entra o se queda; lo desmarcado sale. Solo se recalculan los empleados afectados.</p>
             </div>
             <button class="btn secondary" type="button" data-cerrar-modal>Cerrar</button>
         </div>

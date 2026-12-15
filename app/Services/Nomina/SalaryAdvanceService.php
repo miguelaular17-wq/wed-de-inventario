@@ -208,14 +208,22 @@ class SalaryAdvanceService
     /**
      * Marca abonos pendientes del rango como descontados. No vuelve a descontar el mismo.
      */
-    public function aplicarAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin): int
+    /** @param  list<int>|null  $empleadoIds */
+    public function aplicarAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin, ?array $empleadoIds = null): int
     {
-        return (int) DB::transaction(function () use ($periodoId, $inicio, $fin) {
+        return (int) DB::transaction(function () use ($periodoId, $inicio, $fin, $empleadoIds) {
             $query = NominaAbonoSueldo::query()
                 ->where('estado', 'PENDIENTE')
                 ->whereNull('nomina_periodo_id')
                 ->whereDate('quincena_inicio', '>=', $inicio->toDateString())
                 ->whereDate('quincena_fin', '<=', $fin->toDateString());
+
+            if ($empleadoIds !== null) {
+                if ($empleadoIds === []) {
+                    return 0;
+                }
+                $query->whereIn('empleado_id', $empleadoIds);
+            }
 
             $periodo = \App\Models\Nomina\NominaPeriodo::query()->find($periodoId);
             if ($periodo) {

@@ -234,9 +234,10 @@ class AjusteService
         ];
     }
 
-    public function aplicarNominaAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin): int
+    /** @param  list<int>|null  $empleadoIds */
+    public function aplicarNominaAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin, ?array $empleadoIds = null): int
     {
-        return $this->marcarPeriodo($periodoId, $inicio, $fin, NominaEmpleadoAjuste::DESTINO_NOMINA);
+        return $this->marcarPeriodo($periodoId, $inicio, $fin, NominaEmpleadoAjuste::DESTINO_NOMINA, $empleadoIds);
     }
 
     public function aplicarComision(NominaPeriodo $periodo, NominaEmpleado $empleado, string $tipo): float
@@ -351,21 +352,29 @@ class AjusteService
             ->sum('monto'), 2);
     }
 
-    private function marcarPeriodo(int $periodoId, Carbon $inicio, Carbon $fin, string $destino): int
+    /** @param  list<int>|null  $empleadoIds */
+    private function marcarPeriodo(int $periodoId, Carbon $inicio, Carbon $fin, string $destino, ?array $empleadoIds = null): int
     {
         if (! $this->disponible()) {
             return 0;
         }
 
-        return (int) DB::transaction(function () use ($periodoId, $inicio, $fin, $destino) {
-            $items = NominaEmpleadoAjuste::query()
+        return (int) DB::transaction(function () use ($periodoId, $inicio, $fin, $destino, $empleadoIds) {
+            $query = NominaEmpleadoAjuste::query()
                 ->where('estado', NominaEmpleadoAjuste::PENDIENTE)
                 ->where('destino', $destino)
                 ->whereNull('nomina_periodo_id')
                 ->whereDate('quincena_inicio', '>=', $inicio->toDateString())
-                ->whereDate('quincena_fin', '<=', $fin->toDateString())
-                ->lockForUpdate()
-                ->get();
+                ->whereDate('quincena_fin', '<=', $fin->toDateString());
+
+            if ($empleadoIds !== null) {
+                if ($empleadoIds === []) {
+                    return 0;
+                }
+                $query->whereIn('empleado_id', $empleadoIds);
+            }
+
+            $items = $query->lockForUpdate()->get();
 
             foreach ($items as $item) {
                 $item->estado = NominaEmpleadoAjuste::APLICADO;

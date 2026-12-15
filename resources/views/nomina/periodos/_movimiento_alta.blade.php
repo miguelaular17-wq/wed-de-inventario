@@ -59,15 +59,15 @@
     </div>
     <p class="muted" style="margin:6px 0 0;font-size:.78rem;">
         @if($concepto === 'extras')
-            Horas a la tarifa de la empresa, o días a salario ÷ 30. Entran al sueldo de esta quincena.
+            Horas a la tarifa de la empresa, o días a salario ÷ 30. Queda listo; entra al sueldo al pulsar «Aplicar selección».
         @elseif($concepto === 'ias')
-            Cada día descuenta salario ÷ 30. Solo una inasistencia por persona en el cierre de la quincena.
+            Cada día descuenta salario ÷ 30. Solo una inasistencia por persona. Entra al sueldo al pulsar «Aplicar selección».
         @elseif($concepto === 'adelanto')
-            Adelanto de sueldo: monto y motivo. Se descuenta en esta quincena.
+            Adelanto de sueldo: monto y motivo. Se descuenta al pulsar «Aplicar selección».
         @elseif($concepto === 'bono')
-            Bonificación de nómina: monto y motivo. Se suma al sueldo de esta quincena.
+            Bonificación de nómina: monto y motivo. Se suma al sueldo al pulsar «Aplicar selección».
         @else
-            Deducción, mercancía u otro piden motivo. El faltante de caja es para cajero, supervisor o call center y sale del sueldo.
+            Deducción, mercancía u otro piden motivo. El faltante de caja es para cajero, supervisor o call center. Entra al sueldo al pulsar «Aplicar selección».
         @endif
     </p>
 </form>

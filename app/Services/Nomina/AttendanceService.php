@@ -384,7 +384,8 @@ class AttendanceService
         ];
     }
 
-    public function aplicarAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin): int
+    /** @param  list<int>|null  $empleadoIds */
+    public function aplicarAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin, ?array $empleadoIds = null): int
     {
         return $this->marcarPeriodo(
             NominaInasistencia::query(),
@@ -392,31 +393,42 @@ class AttendanceService
             $inicio,
             $fin,
             NominaPeriodoExclusion::ENTIDAD_INASISTENCIA,
-            true
+            true,
+            $empleadoIds
         ) + $this->marcarPeriodo(
             NominaHoraExtra::query(),
             $periodoId,
             $inicio,
             $fin,
             NominaPeriodoExclusion::ENTIDAD_HORA_EXTRA,
-            false
+            false,
+            $empleadoIds
         );
     }
 
+    /** @param  list<int>|null  $empleadoIds */
     private function marcarPeriodo(
         Builder $query,
         int $periodoId,
         Carbon $inicio,
         Carbon $fin,
         string $entidadExclusion,
-        bool $omitirDiasLibres = false
+        bool $omitirDiasLibres = false,
+        ?array $empleadoIds = null
     ): int {
-        return (int) DB::transaction(function () use ($query, $periodoId, $inicio, $fin, $entidadExclusion, $omitirDiasLibres) {
+        return (int) DB::transaction(function () use ($query, $periodoId, $inicio, $fin, $entidadExclusion, $omitirDiasLibres, $empleadoIds) {
             $query
                 ->where('estado', 'PENDIENTE')
                 ->whereNull('nomina_periodo_id')
                 ->whereDate('quincena_inicio', '>=', $inicio->toDateString())
                 ->whereDate('quincena_fin', '<=', $fin->toDateString());
+
+            if ($empleadoIds !== null) {
+                if ($empleadoIds === []) {
+                    return 0;
+                }
+                $query->whereIn('empleado_id', $empleadoIds);
+            }
 
             $periodo = NominaPeriodo::query()->find($periodoId);
             if ($periodo) {
