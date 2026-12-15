@@ -7,7 +7,10 @@ use App\Models\Nomina\NominaConfig;
 use App\Models\Nomina\NominaEmpleado;
 use App\Models\Nomina\NominaHoraExtra;
 use App\Models\Nomina\NominaInasistencia;
+use App\Models\Nomina\NominaPeriodo;
+use App\Models\Nomina\NominaPeriodoExclusion;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -383,20 +386,48 @@ class AttendanceService
 
     public function aplicarAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin): int
     {
-        return $this->marcarPeriodo(NominaInasistencia::query(), $periodoId, $inicio, $fin, true)
-            + $this->marcarPeriodo(NominaHoraExtra::query(), $periodoId, $inicio, $fin, false);
+        return $this->marcarPeriodo(
+            NominaInasistencia::query(),
+            $periodoId,
+            $inicio,
+            $fin,
+            NominaPeriodoExclusion::ENTIDAD_INASISTENCIA,
+            true
+        ) + $this->marcarPeriodo(
+            NominaHoraExtra::query(),
+            $periodoId,
+            $inicio,
+            $fin,
+            NominaPeriodoExclusion::ENTIDAD_HORA_EXTRA,
+            false
+        );
     }
 
-    private function marcarPeriodo($query, int $periodoId, Carbon $inicio, Carbon $fin, bool $omitirDiasLibres = false): int
-    {
-        return (int) DB::transaction(function () use ($query, $periodoId, $inicio, $fin, $omitirDiasLibres) {
-            $rows = $query
+    private function marcarPeriodo(
+        Builder $query,
+        int $periodoId,
+        Carbon $inicio,
+        Carbon $fin,
+        string $entidadExclusion,
+        bool $omitirDiasLibres = false
+    ): int {
+        return (int) DB::transaction(function () use ($query, $periodoId, $inicio, $fin, $entidadExclusion, $omitirDiasLibres) {
+            $query
                 ->where('estado', 'PENDIENTE')
                 ->whereNull('nomina_periodo_id')
                 ->whereDate('quincena_inicio', '>=', $inicio->toDateString())
-                ->whereDate('quincena_fin', '<=', $fin->toDateString())
-                ->lockForUpdate()
-                ->get();
+                ->whereDate('quincena_fin', '<=', $fin->toDateString());
+
+            $periodo = NominaPeriodo::query()->find($periodoId);
+            if ($periodo) {
+                app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+                    $query,
+                    $periodo,
+                    $entidadExclusion
+                );
+            }
+
+            $rows = $query->lockForUpdate()->get();
 
             $libres = app(DiasLibresService::class);
             $aplicados = 0;

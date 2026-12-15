@@ -105,6 +105,62 @@ class PeriodoMovimientosTest extends TestCase
         ]);
     }
 
+    public function test_destildar_hora_extra_en_calculado_no_la_vuelve_a_aplicar(): void
+    {
+        [$user, $empleado, $periodo] = $this->escena();
+        $periodo->update(['estado' => NominaPeriodo::CALCULADO, 'calculado_at' => now()]);
+
+        $queda = NominaHoraExtra::create([
+            'empleado_id' => $empleado->id,
+            'fecha' => '2026-10-10',
+            'unidad' => 'HORAS',
+            'horas' => 2,
+            'valor_unitario' => 1,
+            'monto' => 2,
+            'quincena_inicio' => '2026-10-01',
+            'quincena_fin' => '2026-10-15',
+            'etiqueta' => '01/10/2026 al 15/10/2026',
+            'estado' => 'APLICADO',
+            'nomina_periodo_id' => $periodo->id,
+            'motivo' => 'Se queda',
+        ]);
+        $sale = NominaHoraExtra::create([
+            'empleado_id' => $empleado->id,
+            'fecha' => '2026-10-11',
+            'unidad' => 'HORAS',
+            'horas' => 5,
+            'valor_unitario' => 1,
+            'monto' => 5,
+            'quincena_inicio' => '2026-10-01',
+            'quincena_fin' => '2026-10-15',
+            'etiqueta' => '01/10/2026 al 15/10/2026',
+            'estado' => 'APLICADO',
+            'nomina_periodo_id' => $periodo->id,
+            'motivo' => 'Sale',
+        ]);
+
+        $this->actingAs($user)->post(route('nomina.periodos.movimientos.aplicar', $periodo), [
+            'tab' => 'extras',
+            'extra_ids' => [$queda->id],
+        ])->assertRedirect(route('nomina.periodos.show', ['periodo' => $periodo, 'ajuste' => 'extras']));
+
+        $this->assertSame('APLICADO', $queda->fresh()->estado);
+        $this->assertSame($periodo->id, $queda->fresh()->nomina_periodo_id);
+        $this->assertSame('PENDIENTE', $sale->fresh()->estado);
+        $this->assertNull($sale->fresh()->nomina_periodo_id);
+        $this->assertDatabaseHas('nomina_periodo_exclusiones', [
+            'periodo_id' => $periodo->id,
+            'entidad' => 'hora_extra',
+            'entidad_id' => $sale->id,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('nomina.periodos.show', ['periodo' => $periodo, 'ajuste' => 'extras']))
+            ->assertOk()
+            ->assertSee('Se queda')
+            ->assertDontSee('Sale');
+    }
+
     public function test_la_pagina_muestra_los_apartados_del_ajuste(): void
     {
         [$user, , $periodo] = $this->escena();

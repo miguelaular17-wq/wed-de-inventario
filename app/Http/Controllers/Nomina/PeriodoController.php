@@ -800,44 +800,27 @@ class PeriodoController extends Controller
         $vacio = collect();
 
         return [
-            'extras' => $this->deQuincena(NominaHoraExtra::class, $periodo),
-            'ias' => $this->deQuincena(NominaInasistencia::class, $periodo),
-            'adelantos' => $this->deQuincena(NominaAbonoSueldo::class, $periodo),
+            'extras' => $this->deQuincena(NominaHoraExtra::class, $periodo, NominaPeriodoExclusion::ENTIDAD_HORA_EXTRA),
+            'ias' => $this->deQuincena(NominaInasistencia::class, $periodo, NominaPeriodoExclusion::ENTIDAD_INASISTENCIA),
+            'adelantos' => $this->deQuincena(NominaAbonoSueldo::class, $periodo, NominaPeriodoExclusion::ENTIDAD_ABONO_SUELDO),
             'bonos' => $this->ajustesNomina($periodo, NominaEmpleadoAjuste::TIPO_BONIFICACION),
             'deducciones' => $this->ajustesNomina($periodo, NominaEmpleadoAjuste::TIPO_DEDUCCION),
-            'mercancia' => Schema::hasTable('nomina_descuentos_mercancia')
-                ? NominaDescuentoMercancia::query()
-                    ->with(['empleado.cliente'])
-                    ->where('estado', '!=', 'CANCELADO')
-                    ->where(function ($q) {
-                        $q->where('destino', NominaDescuentoMercancia::DESTINO_NOMINA)->orWhereNull('destino');
-                    })
-                    ->where(function ($q) use ($periodo) {
-                        $q->where('nomina_periodo_id', $periodo->id)
-                            ->orWhere(function ($pendiente) use ($periodo) {
-                                $pendiente->where('estado', 'PENDIENTE')
-                                    ->whereDate('quincena_inicio', $periodo->fecha_inicio->toDateString())
-                                    ->whereDate('quincena_fin', $periodo->fecha_fin->toDateString());
-                            });
-                    })
-                    ->orderBy('id')
-                    ->get()
-                : $vacio,
+            'mercancia' => $this->mercanciaNomina($periodo),
             'faltantes' => $this->faltantesNomina($periodo),
             'otras' => Schema::hasTable('nomina_deducciones')
-                ? $this->deQuincena(NominaDeduccion::class, $periodo)
+                ? $this->deQuincena(NominaDeduccion::class, $periodo, NominaPeriodoExclusion::ENTIDAD_OTRA_DEDUCCION)
                 : $vacio,
         ];
     }
 
-    private function deQuincena(string $modelo, NominaPeriodo $periodo)
+    private function deQuincena(string $modelo, NominaPeriodo $periodo, string $entidadExclusion)
     {
         $tabla = (new $modelo)->getTable();
         if (! Schema::hasTable($tabla)) {
             return collect();
         }
 
-        return $modelo::query()
+        $query = $modelo::query()
             ->with(['empleado.cliente'])
             ->where('estado', '!=', 'CANCELADO')
             ->where(function ($query) use ($periodo) {
@@ -848,8 +831,11 @@ class PeriodoController extends Controller
                             ->whereDate('quincena_fin', $periodo->fecha_fin->toDateString());
                     });
             })
-            ->orderBy('id')
-            ->get();
+            ->orderBy('id');
+
+        $this->deudas->aplicarExclusionAQuery($query, $periodo, $entidadExclusion);
+
+        return $query->get();
     }
 
     private function ajustesNomina(NominaPeriodo $periodo, string $tipo)
@@ -858,7 +844,7 @@ class PeriodoController extends Controller
             return collect();
         }
 
-        return NominaEmpleadoAjuste::query()
+        $query = NominaEmpleadoAjuste::query()
             ->with(['empleado.cliente'])
             ->where('tipo', $tipo)
             ->where('destino', NominaEmpleadoAjuste::DESTINO_NOMINA)
@@ -871,8 +857,38 @@ class PeriodoController extends Controller
                             ->whereDate('quincena_fin', $periodo->fecha_fin->toDateString());
                     });
             })
-            ->orderBy('id')
-            ->get();
+            ->orderBy('id');
+
+        $this->deudas->aplicarExclusionAQuery($query, $periodo, NominaPeriodoExclusion::ENTIDAD_AJUSTE);
+
+        return $query->get();
+    }
+
+    private function mercanciaNomina(NominaPeriodo $periodo)
+    {
+        if (! Schema::hasTable('nomina_descuentos_mercancia')) {
+            return collect();
+        }
+
+        $query = NominaDescuentoMercancia::query()
+            ->with(['empleado.cliente'])
+            ->where('estado', '!=', 'CANCELADO')
+            ->where(function ($q) {
+                $q->where('destino', NominaDescuentoMercancia::DESTINO_NOMINA)->orWhereNull('destino');
+            })
+            ->where(function ($q) use ($periodo) {
+                $q->where('nomina_periodo_id', $periodo->id)
+                    ->orWhere(function ($pendiente) use ($periodo) {
+                        $pendiente->where('estado', 'PENDIENTE')
+                            ->whereDate('quincena_inicio', $periodo->fecha_inicio->toDateString())
+                            ->whereDate('quincena_fin', $periodo->fecha_fin->toDateString());
+                    });
+            })
+            ->orderBy('id');
+
+        $this->deudas->aplicarExclusionAQuery($query, $periodo, NominaPeriodoExclusion::ENTIDAD_MERCANCIA);
+
+        return $query->get();
     }
 
     private function faltantesNomina(NominaPeriodo $periodo)
@@ -899,6 +915,8 @@ class PeriodoController extends Controller
                 $q->where('destino', NominaComisionDescuento::DESTINO_NOMINA)->orWhereNull('destino');
             });
         }
+
+        $this->deudas->aplicarExclusionAQuery($query, $periodo, NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO);
 
         return $query->orderBy('id')->get();
     }
