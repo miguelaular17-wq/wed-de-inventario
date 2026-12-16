@@ -3,6 +3,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Cobranza;
 use App\Models\CobranzaResumen;
+use App\Services\Cobranza\CobranzaAlertaPagoService;
 use App\Services\CobranzaHeaderHydrator;
 use App\Services\CobranzaIndicatorService;
 use Illuminate\Http\Request;
@@ -153,6 +154,10 @@ class CobranzaController extends Controller
                 'cobranza_intermediarios.nombre_intermediario',
             ]);
         }
+        $alertasSvc = app(CobranzaAlertaPagoService::class);
+        if ($alertasSvc->disponible()) {
+            $this->joinAlertasPago($clientes_lista);
+        }
         $clientes_lista = $clientes_lista
             ->addSelect([
                 'historial_cobranzas.codigo_cliente as codigo', 
@@ -167,11 +172,17 @@ class CobranzaController extends Controller
                 'cobranza_notas.nota as nota_anclada'
             ])
             ->selectRaw('EXISTS(SELECT 1 FROM cliente_personals WHERE cliente_personals.codigo_cliente = historial_cobranzas.codigo_cliente) as es_personal')
-            ->orderBy('historial_cobranzas.nombre_cliente', 'asc')
-            ->get();
+            ->orderBy('historial_cobranzas.nombre_cliente', 'asc');
+        if ($alertasSvc->disponible()) {
+            $clientes_lista->addSelect('cobranza_alertas_pago.fecha_alerta as fecha_alerta_pago');
+        }
+        $clientes_lista = $clientes_lista->get();
         $this->abonosWeb()->aplicar($clientes_lista, 'saldo_usd', 'sede');
         $this->aplicarApartados($clientes_lista);
         $this->anexarTelefonos($clientes_lista);
+        // Por si el cron no corrió: dispara campana al abrir Cobranza.
+        $alertasSvc->dispararPendientes();
+        $alertas_hoy = $alertasSvc->pendientesHastaHoy();
 
         if (config('app.debug')) {
             \Log::info(sprintf('Clientes => %d registros', $clientes_lista->count()));
@@ -202,7 +213,8 @@ class CobranzaController extends Controller
             'semanal_list',
             'mostrar_clientes',
             'filtro_estatus',
-            'puede_cambiar_tipo_cliente'
+            'puede_cambiar_tipo_cliente',
+            'alertas_hoy'
         ));
         $html = $view->render();
         \Log::info(sprintf('Render Blade => %.2f ms', (microtime(true)-$t)*1000));
@@ -238,6 +250,31 @@ class CobranzaController extends Controller
         }
 
         return response()->json(['success' => true]);
+    }
+
+    /** Programa (o quita) la fecha en que se supone deben cancelar la deuda. */
+    public function guardarAlertaPago(Request $request, CobranzaAlertaPagoService $alertas)
+    {
+        $data = $request->validate([
+            'id_documento' => 'required|string|max:255',
+            'fecha_alerta' => 'nullable|date',
+            'codigo_cliente' => 'nullable|string|max:255',
+            'nombre_cliente' => 'nullable|string|max:255',
+            'sede' => 'nullable|string|max:255',
+            'saldo_usd' => 'nullable|numeric',
+        ]);
+
+        $resultado = $alertas->guardar(
+            $this->claveDocumento($data['id_documento']),
+            $data['fecha_alerta'] ?? null,
+            auth()->id(),
+            $data['codigo_cliente'] ?? null,
+            $data['nombre_cliente'] ?? null,
+            $data['sede'] ?? null,
+            isset($data['saldo_usd']) ? (float) $data['saldo_usd'] : null,
+        );
+
+        return response()->json($resultado, $resultado['success'] ? 200 : 422);
     }
 
     /** Marca (o quita, si viene vacío) a la persona que intermedia la factura de otro cliente. */
@@ -638,6 +675,8 @@ class CobranzaController extends Controller
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+        app(CobranzaAlertaPagoService::class)->quitarPorDocumento($clave);
             
         return response()->json([
             'success' => true,
@@ -2293,6 +2332,15 @@ class CobranzaController extends Controller
         return $query->leftJoin('cobranza_notas', function ($join) {
             $join->whereRaw(
                 'cobranza_notas.id_documento IN (historial_cobranzas.numero_documento, historial_cobranzas.id_documento, historial_cobranzas.factura_padre)'
+            );
+        });
+    }
+
+    private function joinAlertasPago($query)
+    {
+        return $query->leftJoin('cobranza_alertas_pago', function ($join) {
+            $join->whereRaw(
+                'cobranza_alertas_pago.id_documento IN (historial_cobranzas.numero_documento, historial_cobranzas.id_documento, historial_cobranzas.factura_padre)'
             );
         });
     }

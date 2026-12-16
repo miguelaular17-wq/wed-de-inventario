@@ -901,6 +901,7 @@ Route::middleware(['auth', 'permission:cobranza'])->prefix('cobranza')->group(fu
     Route::post('/marcar-apartado', [CobranzaController::class, 'marcarApartado'])->name('cobranza.marcar_apartado');
     Route::post('/marcar-ventas-mayor', [CobranzaController::class, 'marcarVentasMayor'])->name('cobranza.marcar_ventas_mayor');
     Route::post('/guardar-nota', [CobranzaController::class, 'guardarNota'])->name('cobranza.guardar_nota');
+    Route::post('/guardar-alerta-pago', [CobranzaController::class, 'guardarAlertaPago'])->name('cobranza.guardar_alerta_pago');
     Route::post('/guardar-intermediario', [CobranzaController::class, 'guardarIntermediario'])->name('cobranza.guardar_intermediario');
     Route::get('/facturas-cerradas', [\App\Http\Controllers\Cobranza\FacturasCerradasController::class, 'index'])->name('cobranza.facturas_cerradas');
     Route::delete('/facturas-cerradas/{id}', [\App\Http\Controllers\Cobranza\FacturasCerradasController::class, 'reabrir'])->whereNumber('id')->name('cobranza.facturas_cerradas.reabrir');

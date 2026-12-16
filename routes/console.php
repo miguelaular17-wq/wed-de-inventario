@@ -17,6 +17,7 @@ Schedule::call(function () {
 
 // Schedule::command('finanzas:reset')->dailyAt('02:00'); // Desactivado por solicitud del usuario
 Schedule::command('contratos:notificar')->dailyAt('08:00');
+Schedule::command('cobranza:alertas-pago')->dailyAt('08:05');
 Schedule::command('catalogo:generar')->dailyAt('04:00')->withoutOverlapping()->runInBackground();
 
 Schedule::call(function () {

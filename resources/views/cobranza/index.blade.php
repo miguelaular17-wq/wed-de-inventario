@@ -44,6 +44,28 @@
         </div>
     @endif
 
+    @if(!empty($alertas_hoy) && $alertas_hoy->isNotEmpty())
+        <div class="cob-alerta-banner" role="alert">
+            <h3>🔔 Alertas de pago para hoy / vencidas ({{ $alertas_hoy->count() }})</h3>
+            <ul>
+                @foreach($alertas_hoy as $alerta)
+                    <li>
+                        <strong>{{ $alerta->nombre_cliente ?: ($alerta->codigo_cliente ?: 'Cliente') }}</strong>
+                        · factura {{ $alerta->id_documento }}
+                        · programada {{ $alerta->fecha_alerta?->format('d/m/Y') }}
+                        @if($alerta->saldo_usd !== null)
+                            · saldo $ {{ number_format((float) $alerta->saldo_usd, 2, ',', '.') }}
+                        @endif
+                        @if($alerta->sede)
+                            · {{ $alerta->sede }}
+                        @endif
+                        <a href="{{ route('cobranza.index', ['buscar_cliente' => $alerta->codigo_cliente ?: $alerta->nombre_cliente]) }}" style="margin-left: 6px; color: #9a3412; font-weight: 700;">Ver</a>
+                    </li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
     <style>
         .indicadores-table {
             width: 100%;
@@ -169,6 +191,36 @@
         .cob-act--mayor.is-on { background: #dbeafe; border-color: #2563eb; color: #1e40af; }
         .cob-act--llamadas { background: #eff6ff; border-color: #93c5fd; color: #1e40af; }
         .cob-act--edocuenta { background: #fef3c7; border-color: #fbbf24; color: #b45309; }
+        .cob-act--alerta { background: #fff7ed; border-color: #fdba74; color: #c2410c; }
+        .cob-act--alerta.is-on { background: #ffedd5; border-color: #f97316; color: #9a3412; font-weight: 700; }
+        .cob-alerta-banner {
+            background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
+            border: 1px solid #fdba74;
+            border-left: 5px solid #ea580c;
+            border-radius: 10px;
+            padding: 14px 16px;
+            margin-bottom: 18px;
+            box-shadow: 0 4px 14px rgba(234, 88, 12, 0.08);
+        }
+        .cob-alerta-banner h3 {
+            margin: 0 0 8px;
+            font-size: 1rem;
+            color: #9a3412;
+        }
+        .cob-alerta-banner ul {
+            margin: 0;
+            padding-left: 18px;
+            color: #7c2d12;
+            font-size: 0.9rem;
+        }
+        .cob-alerta-banner li { margin: 4px 0; }
+        .cob-alerta-link {
+            cursor: pointer;
+            color: #c2410c;
+            font-weight: 600;
+            font-size: 0.75rem;
+        }
+        .cob-alerta-link.is-due { color: #b91c1c; }
         .client-table td { padding: 10px 12px; font-variant-numeric: tabular-nums; }
         .client-table th { padding: 10px 12px; font-size: .76rem; white-space: nowrap; }
         .client-table tbody tr:hover td {
@@ -503,9 +555,21 @@
                                     <div style="margin-top: 2px; font-size: 0.78rem; color: #1e40af; font-weight: 600;">{{ $c->telefono_celular }}</div>
                                 @endif
                                 <div style="margin-top: 4px; font-size: 0.75rem;">
-                                    @php $claveNota = $c->numero_documento ?: $c->id_documento; @endphp
+                                    @php
+                                        $claveNota = $c->numero_documento ?: $c->id_documento;
+                                        $fechaAlertaPago = $c->fecha_alerta_pago ?? null;
+                                        $fechaAlertaFmt = $fechaAlertaPago ? \Carbon\Carbon::parse($fechaAlertaPago)->format('d/m/Y') : null;
+                                        $alertaVencida = $fechaAlertaPago && \Carbon\Carbon::parse($fechaAlertaPago)->lte(now()->startOfDay());
+                                    @endphp
                                     <span style="cursor: pointer; {{ $c->nota_anclada ? 'color: #ea580c; font-weight: 600;' : 'color: #9ca3af;' }}" onclick='event.stopPropagation(); abrirModalNota(@json($claveNota), @json($c->nota_anclada ?? ""))'>
                                         📌 {{ $c->nota_anclada ? $c->nota_anclada : 'Añadir nota...' }}
+                                    </span>
+                                </div>
+                                <div style="margin-top: 2px; font-size: 0.75rem;" data-alerta-doc="{{ $claveNota }}">
+                                    <span class="cob-alerta-link {{ $alertaVencida ? 'is-due' : '' }}"
+                                          title="Fecha en que se supone deben cancelar esta deuda"
+                                          onclick='event.stopPropagation(); abrirModalAlertaPago(@json($claveNota), @json($c->codigo), @json($c->cliente), @json($c->sede ?? ""), @json((float) $c->saldo_usd), @json($fechaAlertaPago ? \Carbon\Carbon::parse($fechaAlertaPago)->toDateString() : ""))'>
+                                        🔔 {{ $fechaAlertaFmt ? ('Pago: '.$fechaAlertaFmt) : 'Alerta de pago...' }}
                                     </span>
                                 </div>
                                 <div style="margin-top: 2px; font-size: 0.75rem;">
@@ -561,6 +625,11 @@
                                     <button type="button" class="cob-act cob-act--llamadas" onclick='abrirModalLlamadas(@json($c->codigo), @json($c->cliente), @json($c->telefono_celular ?? ""))'>
                                         📞 Llamadas
                                     </button>
+                                    <button type="button" class="cob-act cob-act--alerta {{ $fechaAlertaFmt ? 'is-on' : '' }}"
+                                            title="{{ $fechaAlertaFmt ? 'Cambiar alerta de pago ('.$fechaAlertaFmt.')' : 'Programar alerta de pago' }}"
+                                            onclick='abrirModalAlertaPago(@json($claveNota), @json($c->codigo), @json($c->cliente), @json($c->sede ?? ""), @json((float) $c->saldo_usd), @json($fechaAlertaPago ? \Carbon\Carbon::parse($fechaAlertaPago)->toDateString() : ""))'>
+                                        🔔 {{ $fechaAlertaFmt ?: 'Alerta' }}
+                                    </button>
                                 </div>
                             </td>
                         </tr>
@@ -591,6 +660,36 @@
                 <div style="display: flex; justify-content: flex-end; gap: 10px;">
                     <button type="button" onclick="cerrarModalNota()" style="padding: 8px 16px; background: #e2e8f0; color: #475569; border: none; border-radius: 6px; font-weight: 600; cursor: pointer;">Cancelar</button>
                     <button type="submit" style="padding: 8px 16px; background: #ea580c; color: white; border: none; border-radius: 6px; font-weight: 600; cursor: pointer;">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Alerta de pago -->
+<div id="modal-alerta-pago" class="modal-overlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1200; align-items: center; justify-content: center;">
+    <div class="panel modal-box" style="width: 95%; max-width: 420px; background: white; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.2); position: relative;">
+        <div style="background-color: #ea580c; color: white; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center;">
+            <h3 style="margin: 0; font-size: 1.1rem; font-weight: 600;">🔔 Alerta de pago</h3>
+            <button type="button" onclick="cerrarModalAlertaPago()" style="background: transparent; border: none; color: white; font-size: 1.5rem; cursor: pointer; line-height: 1;">&times;</button>
+        </div>
+        <div style="padding: 20px; background: #f8fafc;">
+            <p id="alerta_pago_cliente" style="margin: 0 0 12px; font-size: 0.92rem; color: #334155;"></p>
+            <form id="formAlertaPago" onsubmit="guardarAlertaPago(event)">
+                <input type="hidden" id="alerta_id_documento">
+                <input type="hidden" id="alerta_codigo_cliente">
+                <input type="hidden" id="alerta_nombre_cliente">
+                <input type="hidden" id="alerta_sede">
+                <input type="hidden" id="alerta_saldo_usd">
+                <label for="alerta_fecha" style="display:block; font-size: 0.85rem; font-weight: 600; color: #475569; margin-bottom: 6px;">Fecha en que deben cancelar</label>
+                <input type="date" id="alerta_fecha" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; margin-bottom: 10px; font-size: 0.95rem;">
+                <p style="margin: 0 0 16px; font-size: 0.8rem; color: #64748b;">Ese día verás un aviso en Cobranza y una notificación en la campana.</p>
+                <div style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                    <button type="button" onclick="quitarAlertaPago()" style="padding: 8px 14px; background: #fee2e2; color: #b91c1c; border: none; border-radius: 6px; font-weight: 600; cursor: pointer;">Quitar alerta</button>
+                    <div style="display: flex; gap: 10px; margin-left: auto;">
+                        <button type="button" onclick="cerrarModalAlertaPago()" style="padding: 8px 16px; background: #e2e8f0; color: #475569; border: none; border-radius: 6px; font-weight: 600; cursor: pointer;">Cancelar</button>
+                        <button type="submit" style="padding: 8px 16px; background: #ea580c; color: white; border: none; border-radius: 6px; font-weight: 600; cursor: pointer;">Guardar</button>
+                    </div>
                 </div>
             </form>
         </div>
@@ -772,6 +871,79 @@
 
     function cerrarModalNota() {
         document.getElementById('modal-nota').style.display = 'none';
+    }
+
+    function abrirModalAlertaPago(idDocumento, codigo, cliente, sede, saldoUsd, fechaAlerta) {
+        document.getElementById('alerta_id_documento').value = idDocumento;
+        document.getElementById('alerta_codigo_cliente').value = codigo || '';
+        document.getElementById('alerta_nombre_cliente').value = cliente || '';
+        document.getElementById('alerta_sede').value = sede || '';
+        document.getElementById('alerta_saldo_usd').value = saldoUsd != null ? saldoUsd : '';
+        document.getElementById('alerta_fecha').value = fechaAlerta || '';
+        document.getElementById('alerta_pago_cliente').textContent =
+            (cliente || 'Cliente') + (codigo ? ' · ' + codigo : '') + (idDocumento ? ' · factura ' + idDocumento : '');
+        document.getElementById('modal-alerta-pago').style.display = 'flex';
+        setTimeout(() => document.getElementById('alerta_fecha').focus(), 100);
+    }
+
+    function cerrarModalAlertaPago() {
+        document.getElementById('modal-alerta-pago').style.display = 'none';
+    }
+
+    async function enviarAlertaPago(fechaAlerta) {
+        const payload = {
+            id_documento: document.getElementById('alerta_id_documento').value,
+            fecha_alerta: fechaAlerta || null,
+            codigo_cliente: document.getElementById('alerta_codigo_cliente').value || null,
+            nombre_cliente: document.getElementById('alerta_nombre_cliente').value || null,
+            sede: document.getElementById('alerta_sede').value || null,
+            saldo_usd: document.getElementById('alerta_saldo_usd').value || null,
+        };
+        const res = await fetch(`{{ route('cobranza.guardar_alerta_pago') }}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+            },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+            throw new Error(data.message || 'No se pudo guardar la alerta');
+        }
+        return data;
+    }
+
+    async function guardarAlertaPago(e) {
+        e.preventDefault();
+        const fecha = document.getElementById('alerta_fecha').value;
+        if (!fecha) {
+            alert('Elige la fecha en que deben cancelar la deuda.');
+            return;
+        }
+        const btn = e.target.querySelector('button[type="submit"]');
+        const originalText = btn.innerText;
+        btn.innerText = 'Guardando...';
+        btn.disabled = true;
+        try {
+            await enviarAlertaPago(fecha);
+            window.location.reload();
+        } catch (err) {
+            alert(err.message || 'Error al guardar la alerta');
+            btn.innerText = originalText;
+            btn.disabled = false;
+        }
+    }
+
+    async function quitarAlertaPago() {
+        if (!confirm('¿Quitar la alerta de pago de esta factura?')) return;
+        try {
+            await enviarAlertaPago(null);
+            window.location.reload();
+        } catch (err) {
+            alert(err.message || 'Error al quitar la alerta');
+        }
     }
 
     async function guardarNotaAnclada(e) {
