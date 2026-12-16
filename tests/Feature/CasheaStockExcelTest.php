@@ -90,6 +90,59 @@ class CasheaStockExcelTest extends TestCase
         @unlink($b);
     }
 
+    public function test_asigna_a_mano_un_producto_a_una_fila_sin_match_y_se_puede_deshacer(): void
+    {
+        $id = DB::table('productos')->insertGetId([
+            'codigo' => 'LOC-777',
+            'nombre' => 'ROUTER INALAMBRICO DOBLE BANDA',
+            'activo' => true,
+            'oculto' => false,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('stock_actual')->insert(['producto_id' => $id, 'sede' => 'DORAL', 'existencia' => 9, 'updated_at' => now()]);
+        DB::table('stock_actual')->insert(['producto_id' => $id, 'sede' => 'MIAMI', 'existencia' => 4, 'updated_at' => now()]);
+
+        $bin = SimpleXlsxWriter::toString([
+            'Tecnología' => [
+                ['Tecnología'],
+                ['Características'],
+                ['ID producto', 'Estado', 'Título de la publicación', 'SKU', 'Stock', 'Precio (USD)'],
+                ['Obligatorio', 'Obligatorio', null, 'Obligatorio', 'Obligatorio', 'Obligatorio'],
+                ['Notas', null, null, null, null, null],
+                [2001, 'Activa', 'Router Inalámbrico Doble Banda AC1300', '99787', 2, 40],
+            ],
+        ]);
+        $tmp = tempnam(sys_get_temp_dir(), 'cashea').'.xlsx';
+        file_put_contents($tmp, $bin);
+
+        $svc = app(CasheaStockExcelService::class);
+        $plan = $svc->revisar($tmp, 'DORAL');
+        $this->assertSame('sin_match', $plan['filas'][0]['estado']);
+
+        $encontrados = $svc->buscarProductos('router doble', 'DORAL');
+        $this->assertCount(1, $encontrados);
+        $this->assertSame(9, $encontrados[0]['stock']);
+
+        $fila = $svc->asignar($plan['filas'][0], $id, 'DORAL');
+        $this->assertSame('actualizar', $fila['estado']);
+        $this->assertSame('manual', $fila['match']);
+        $this->assertSame(9, $fila['stock_nuevo']);
+        $this->assertTrue($fila['manual']);
+
+        $plan['filas'][0] = $fila;
+        $this->assertSame(1, $svc->totalesDe($plan['filas'])['actualizar']);
+        $this->assertSame(0, $svc->totalesDe($plan['filas'])['sin_match']);
+        $this->assertGreaterThan(100, strlen($svc->generarExcel($tmp, $plan['filas'])));
+
+        $deshecha = $svc->asignar($fila, null, 'DORAL');
+        $this->assertSame('sin_match', $deshecha['estado']);
+        $this->assertFalse($deshecha['manual']);
+        $this->assertSame(2, $deshecha['stock_nuevo']);
+
+        @unlink($tmp);
+    }
+
     private function crearTablas(): void
     {
         if (! Schema::hasTable('productos')) {

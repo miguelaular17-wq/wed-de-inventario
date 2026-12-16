@@ -82,7 +82,7 @@
         @if($empleados->isEmpty())
             <p class="muted">
                 @if($esRrhh)
-                    No hay empleados activos@if($sedeId) en esa sede@endif.
+                    No hay empleados activos{{ $sedeId ? ' en esa sede' : '' }}.
                 @else
                     No tienes personal a cargo vinculado en nómina.
                 @endif

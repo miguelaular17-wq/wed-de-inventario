@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class InsumoPedidoController extends Controller
 {
@@ -240,6 +241,170 @@ class InsumoPedidoController extends Controller
         $pdf->setOption('dpi', 96);
 
         return $pdf->stream('nota_traslado_insumos_'.$pedido->id.'.pdf');
+    }
+
+    /**
+     * Reporte de productos que no se enviaron en despacho: «Por comprar» o «No aplica».
+     * Lo ven quienes despachan y Compras; se puede filtrar y cambiar el motivo de cada línea.
+     */
+    public function reporte(Request $request): View|StreamedResponse
+    {
+        abort_unless($request->user()->canAccess('insumos.reporte'), 403);
+
+        $filtros = $request->validate([
+            'motivo' => ['nullable', 'in:por_comprar,no_aplica'],
+            'q' => ['nullable', 'string', 'max:120'],
+            'sede' => ['nullable', 'string', 'max:80'],
+            'desde' => ['nullable', 'date'],
+            'hasta' => ['nullable', 'date'],
+            'agrupar' => ['nullable', 'boolean'],
+        ]);
+
+        $query = InsumoPedidoItem::query()
+            ->with(['pedido.user', 'marcadoPor'])
+            ->where('estado_envio', InsumoPedidoItem::NO_ENVIADO)
+            ->whereIn('nota', array_keys(InsumoPedidoItem::MOTIVOS_NO_ENVIADO))
+            ->whereHas('pedido', fn ($p) => $p->whereNotIn('estado', [InsumoPedido::ANULADO, InsumoPedido::BORRADOR]));
+
+        if (! empty($filtros['motivo'])) {
+            $query->where('nota', $filtros['motivo']);
+        }
+        if (! empty($filtros['q'])) {
+            $query->whereRaw('LOWER(nombre) LIKE ?', ['%'.mb_strtolower(trim($filtros['q'])).'%']);
+        }
+        if (! empty($filtros['sede'])) {
+            $query->whereHas('pedido', fn ($p) => $p->whereRaw('UPPER(TRIM(sede)) = ?', [mb_strtoupper(trim($filtros['sede']), 'UTF-8')]));
+        }
+        if (! empty($filtros['desde'])) {
+            $query->whereDate('marcado_at', '>=', $filtros['desde']);
+        }
+        if (! empty($filtros['hasta'])) {
+            $query->whereDate('marcado_at', '<=', $filtros['hasta']);
+        }
+
+        $items = $query->orderByDesc('marcado_at')->orderByDesc('id')->get();
+
+        $resumen = [
+            'por_comprar' => $items->where('nota', 'por_comprar')->count(),
+            'no_aplica' => $items->where('nota', 'no_aplica')->count(),
+            'total' => $items->count(),
+        ];
+
+        // Vista agrupada: un renglón por producto con la cantidad total pedida.
+        $agrupados = $items->groupBy(fn ($i) => mb_strtolower(trim($i->nombre)).'|'.$i->nota)
+            ->map(fn ($g) => (object) [
+                'nombre' => $g->first()->nombre,
+                'unidad' => $g->first()->unidad,
+                'nota' => $g->first()->nota,
+                'cantidad' => $g->sum(fn ($i) => (float) $i->cantidad),
+                'veces' => $g->count(),
+                'sedes' => $g->map(fn ($i) => $i->pedido?->sede)->filter()->unique()->values()->all(),
+                'ultima' => $g->max('marcado_at'),
+                'ids' => $g->pluck('id')->all(),
+            ])
+            ->sortBy('nombre', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
+
+        if ($request->query('export') === 'csv') {
+            return $this->exportarReporte($items);
+        }
+
+        $sedes = $this->sedesParaFiltro();
+
+        return view('insumos.reporte', [
+            'items' => $items,
+            'agrupados' => $agrupados,
+            'resumen' => $resumen,
+            'filtros' => $filtros,
+            'sedes' => $sedes,
+            'agrupar' => ! empty($filtros['agrupar']),
+        ]);
+    }
+
+    /**
+     * Todas las sedes/áreas: las configuradas (JRZ, tiendas, ADMON…) más cualquier otra que ya se haya escrito en un pedido.
+     *
+     * @return list<string>
+     */
+    private function sedesParaFiltro(): array
+    {
+        $config = array_merge(
+            config('inventario.sedes_stock', []),
+            config('inventario.sedes_locales', []),
+            config('inventario.sedes_finanzas_extra', []),
+        );
+        $usadas = InsumoPedido::query()->whereNotNull('sede')->where('sede', '!=', '')->distinct()->pluck('sede')->all();
+
+        $unicas = [];
+        foreach (array_merge($config, $usadas) as $s) {
+            $s = trim((string) $s);
+            if ($s === '') {
+                continue;
+            }
+            $unicas[mb_strtoupper($s, 'UTF-8')] ??= $s;
+        }
+        ksort($unicas);
+
+        return array_values($unicas);
+    }
+
+    /** Cambia el motivo de una línea no enviada (por comprar ⇄ no aplica). */
+    public function reporteMotivo(Request $request, InsumoPedidoItem $item): RedirectResponse
+    {
+        abort_unless($request->user()->canAccess('insumos.reporte'), 403);
+        abort_unless($item->estado_envio === InsumoPedidoItem::NO_ENVIADO, 422, 'La línea no está marcada como no enviada.');
+
+        $data = $request->validate([
+            'motivo' => ['required', 'in:'.implode(',', array_keys(InsumoPedidoItem::MOTIVOS_NO_ENVIADO))],
+        ]);
+
+        $item->update(['nota' => $data['motivo']]);
+
+        return back()->with('success', $item->nombre.': '.InsumoPedidoItem::etiquetaMotivoNo($data['motivo']).'.');
+    }
+
+    /** Cambia el motivo de varias líneas a la vez (vista agrupada por producto). */
+    public function reporteMotivoLote(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->canAccess('insumos.reporte'), 403);
+
+        $data = $request->validate([
+            'motivo' => ['required', 'in:'.implode(',', array_keys(InsumoPedidoItem::MOTIVOS_NO_ENVIADO))],
+            'ids' => ['required', 'array', 'min:1', 'max:500'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $n = InsumoPedidoItem::query()
+            ->whereIn('id', $data['ids'])
+            ->where('estado_envio', InsumoPedidoItem::NO_ENVIADO)
+            ->update(['nota' => $data['motivo']]);
+
+        return back()->with('success', $n.' línea(s) pasaron a «'.InsumoPedidoItem::etiquetaMotivoNo($data['motivo']).'».');
+    }
+
+    private function exportarReporte($items): StreamedResponse
+    {
+        $nombre = 'insumos_por_comprar_'.now()->format('Ymd_His').'.csv';
+
+        return response()->streamDownload(function () use ($items) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['Pedido', 'Producto', 'Cantidad', 'Unidad', 'Motivo', 'Sede', 'Solicitante', 'Marcado por', 'Fecha'], ';');
+            foreach ($items as $i) {
+                fputcsv($out, [
+                    $i->pedido_id,
+                    $i->nombre,
+                    rtrim(rtrim(number_format((float) $i->cantidad, 2, ',', ''), '0'), ','),
+                    $i->unidad,
+                    InsumoPedidoItem::etiquetaMotivoNo($i->nota),
+                    $i->pedido?->sede,
+                    $i->pedido?->user?->name,
+                    $i->marcadoPor?->name,
+                    $i->marcado_at?->format('d/m/Y H:i'),
+                ], ';');
+            }
+            fclose($out);
+        }, $nombre, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function catalogo(Request $request): View

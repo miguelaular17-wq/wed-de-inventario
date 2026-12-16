@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\V2\Producto;
 use App\Services\ProductoEdicionService;
+use App\Services\ProductoImagenStorage;
 use App\Services\ProductoLoteService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,7 +27,8 @@ class ProductController extends Controller
         $sedes = config('inventario.sedes_stock');
         $sede = strtoupper($request->query('sede', $sedes[0] ?? ''));
         $search = $request->query('buscar', '');
-        $filtroOculto = $request->query('oculto', ''); // '' = visibles, '1' = ocultos
+        $filtroOculto = (string) $request->query('oculto', ''); // '' = visibles, '1' = ocultos, 'todos' = ambos
+        $todas = $sede === 'TODAS'; // stock sumado de todas las sedes
 
         $perPage = 50;
         $page = \Illuminate\Pagination\Paginator::resolveCurrentPage() ?: 1;
@@ -36,9 +38,9 @@ class ProductController extends Controller
                 ->where('p.activo', true);
 
             // Filtro oculto: '' = solo visibles (default), '1' = solo ocultos (flag global, no por sede)
-            if ($filtroOculto == 1) {
+            if ($filtroOculto === '1') {
                 $query->where('p.oculto', true);
-            } else {
+            } elseif ($filtroOculto !== 'todos') {
                 $query->where(fn ($q) => $q->where('p.oculto', false)->orWhereNull('p.oculto'));
             }
 
@@ -50,22 +52,37 @@ class ProductController extends Controller
             }
 
             // Subqueries to fetch stock and dates for the specific sede
-            $query->leftJoin('inventario_v2.stock_actual as sa', function($join) use ($sede) {
-                $join->on('p.id', '=', 'sa.producto_id')
-                     ->where('sa.sede', '=', $sede);
-            });
-            $query->leftJoin('inventario_v2.ventas_historicas as vh', function($join) use ($sede) {
-                $join->on('p.id', '=', 'vh.producto_id')
-                     ->where('vh.sede', '=', $sede);
-            });
+            if ($todas) {
+                // Todas las sedes: stock sumado (con el detalle por sede) y fechas más recientes.
+                $stockAgg = DB::connection('pgsql')->table('inventario_v2.stock_actual')
+                    ->selectRaw('producto_id, SUM(existencia) as existencia, json_object_agg(sede, existencia) as por_sede')
+                    ->groupBy('producto_id');
+                $ventasAgg = DB::connection('pgsql')->table('inventario_v2.ventas_historicas')
+                    ->selectRaw('producto_id, MAX(ultima_venta) as ultima_venta, MAX(ultima_compra) as ultima_compra')
+                    ->groupBy('producto_id');
+                $query->leftJoinSub($stockAgg, 'sa', 'p.id', '=', 'sa.producto_id');
+                $query->leftJoinSub($ventasAgg, 'vh', 'p.id', '=', 'vh.producto_id');
+            } else {
+                $query->leftJoin('inventario_v2.stock_actual as sa', function($join) use ($sede) {
+                    $join->on('p.id', '=', 'sa.producto_id')
+                         ->where('sa.sede', '=', $sede);
+                });
+                $query->leftJoin('inventario_v2.ventas_historicas as vh', function($join) use ($sede) {
+                    $join->on('p.id', '=', 'vh.producto_id')
+                         ->where('vh.sede', '=', $sede);
+                });
+            }
 
             $total = $query->count();
-            
+
             $query->select([
                 'p.id', 'p.codigo', 'p.nombre as producto', 'p.categoria', 'p.proveedor', 'p.oculto',
                 'sa.existencia as stock',
-                'vh.ultima_venta', 'vh.ultima_compra', 'vh.venta_promedio', 'vh.ventas_60d'
+                'vh.ultima_venta', 'vh.ultima_compra',
             ]);
+            if ($todas) {
+                $query->addSelect('sa.por_sede');
+            }
             $query->orderBy('p.nombre');
             
             \Illuminate\Support\Facades\Log::info('ProductController Index Query', [
@@ -79,7 +96,15 @@ class ProductController extends Controller
             
             // Convert to Collection + aplicar ediciones manuales (prioridad sobre sync)
             $items = $this->ediciones->aplicarAColeccion(
-                collect($items)->map(fn ($item) => (array) $item)
+                collect($items)->map(function ($item) {
+                    $item = (array) $item;
+                    if (array_key_exists('por_sede', $item)) {
+                        $item['stock_sedes'] = $this->detalleSedes($item['por_sede']);
+                        unset($item['por_sede']);
+                    }
+
+                    return $item;
+                })
             );
         } else {
             // SQLite fallback
@@ -152,6 +177,25 @@ class ProductController extends Controller
             'categoriasTree'   => $categoriasTree,
             'filtroOculto'     => $filtroOculto,
         ]);
+    }
+
+    /**
+     * Detalle de stock por sede para el modal (solo sedes con existencia, de mayor a menor).
+     *
+     * @return list<array{sede:string,stock:int}>
+     */
+    private function detalleSedes(mixed $json): array
+    {
+        $mapa = is_string($json) ? (json_decode($json, true) ?: []) : [];
+        $out = [];
+        foreach ($mapa as $sede => $existencia) {
+            if ((float) $existencia > 0) {
+                $out[] = ['sede' => (string) config('inventario.display.'.$sede, $sede), 'stock' => (int) round((float) $existencia)];
+            }
+        }
+        usort($out, fn ($a, $b) => $b['stock'] <=> $a['stock']);
+
+        return $out;
     }
 
     public function show(Request $request, int $id): View|RedirectResponse
@@ -279,6 +323,92 @@ class ProductController extends Controller
         return redirect()
             ->route('admin.productos.show', ['id' => $producto->id, 'sede' => $request->input('sede')])
             ->with('success', 'Se restauró la información del sincronizador (se borró la edición manual).');
+    }
+
+    /** Sube una imagen nueva para el producto (queda como edición manual de url_imagen). */
+    public function subirImagen(Request $request, int $id, ProductoImagenStorage $storage): RedirectResponse
+    {
+        $producto = $this->productoPgsql($id);
+        if ($producto instanceof RedirectResponse) {
+            return $producto;
+        }
+
+        $data = $request->validate([
+            'imagen' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+            'sede' => ['nullable', 'string', 'max:32'],
+        ], [
+            'imagen.required' => 'Elige una imagen.',
+            'imagen.image' => 'El archivo debe ser una imagen.',
+            'imagen.mimes' => 'Usa una imagen JPG, PNG o WEBP.',
+            'imagen.max' => 'La imagen no puede pasar de 8 MB.',
+        ]);
+
+        $anterior = $this->ediciones->efectivo($producto)['edicion']?->url_imagen;
+        $url = $storage->guardar($producto->id, $request->file('imagen'));
+        $this->ediciones->guardar($producto, ['url_imagen' => $url], auth()->id());
+        $storage->borrarSiPropia($anterior);
+        $this->limpiarCachesProducto();
+
+        return redirect()
+            ->route('admin.productos.show', ['id' => $producto->id, 'sede' => $data['sede'] ?? null])
+            ->with('success', 'Imagen actualizada.');
+    }
+
+    /** Quita la imagen editada y vuelve a la del sincronizador. */
+    public function quitarImagen(Request $request, int $id, ProductoImagenStorage $storage): RedirectResponse
+    {
+        $producto = $this->productoPgsql($id);
+        if ($producto instanceof RedirectResponse) {
+            return $producto;
+        }
+
+        $anterior = $this->ediciones->efectivo($producto)['edicion']?->url_imagen;
+        $this->ediciones->guardar($producto, ['url_imagen' => null], auth()->id());
+        $storage->borrarSiPropia($anterior);
+        $this->limpiarCachesProducto();
+
+        return redirect()
+            ->route('admin.productos.show', ['id' => $producto->id, 'sede' => $request->input('sede')])
+            ->with('success', 'Se quitó la imagen editada; se usa la del sincronizador.');
+    }
+
+    /** Activa o desactiva un producto (inactivo = no aparece en catálogos ni stock). */
+    public function toggleActivo(Request $request, int $id): RedirectResponse
+    {
+        $producto = $this->productoPgsql($id);
+        if ($producto instanceof RedirectResponse) {
+            return $producto;
+        }
+
+        $producto->activo = ! (bool) $producto->activo;
+        $producto->save();
+        $this->limpiarCachesProducto();
+
+        return redirect()
+            ->route('admin.productos.show', ['id' => $producto->id, 'sede' => $request->input('sede')])
+            ->with('success', $producto->activo ? 'Producto activado.' : 'Producto desactivado: ya no aparece en catálogos ni stock.');
+    }
+
+    private function productoPgsql(int $id): Producto|RedirectResponse
+    {
+        if (config('database.default') !== 'pgsql') {
+            return redirect()->route('admin.productos.index')->with('error', 'Producto no disponible.');
+        }
+
+        return Producto::query()->find($id)
+            ?? redirect()->route('admin.productos.index')->with('error', 'Producto no encontrado.');
+    }
+
+    private function limpiarCachesProducto(): void
+    {
+        Cache::forget('inventario_v2.productos_updated_at');
+        Cache::forget('catalogo_categorias');
+        Cache::forget('catalogo_subcategorias');
+        Cache::forget('catalogo_cat_subcat_map');
+        Cache::forget('existencias_categorias');
+        Cache::forget('existencias_proveedores');
+        Cache::forget('vendedor_jrz_proveedores');
+        Cache::forget('dashboard.productos_activos');
     }
 
     /**

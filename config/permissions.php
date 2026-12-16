@@ -64,6 +64,7 @@ return [
         'insumos' => 'Insumos: crear y ver listas de productos necesarios (todos los usuarios)',
         'insumos.despachar' => 'Insumos: despachar y catálogo (gerente, call center JRZ, o permiso explícito p. ej. Ale)',
         'cashea.stock' => 'Cashea: actualizar stock (subir Excel de edición masiva)',
+        'insumos.reporte' => 'Insumos: reporte de productos por comprar / no aplica (lo ven también quienes despachan y Compras)',
     ],
 
     /*
@@ -71,7 +72,7 @@ return [
      * Las claves deben existir en "assignable".
      */
     'groups' => [
-        'Operaciones' => ['operacion', 'catalogo.existencias', 'catalogo.precios', 'catalogo.exportar_precios', 'productos.ocultar', 'vendedor.jrz', 'sede.cambiar', 'ventas_mayor', 'ventas_mayor.catalogo', 'insumos', 'insumos.despachar', 'cashea.stock'],
+        'Operaciones' => ['operacion', 'catalogo.existencias', 'catalogo.precios', 'catalogo.exportar_precios', 'productos.ocultar', 'vendedor.jrz', 'sede.cambiar', 'ventas_mayor', 'ventas_mayor.catalogo', 'insumos', 'insumos.despachar', 'insumos.reporte', 'cashea.stock'],
         'Compras y Marketing' => [
             'compras',
             'compras.distribucion',

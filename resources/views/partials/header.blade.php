@@ -61,6 +61,9 @@
         if ($u->canAccessComprasTab('publicidad')) {
             $items[] = $link('Efectividad Publicidad', $dash('publicidad'), $onDash && $tab === 'publicidad');
         }
+        if ($u->canAccess('insumos.reporte')) {
+            $items[] = $link('Insumos por comprar', route('insumos.reporte'), request()->routeIs('insumos.reporte*'));
+        }
 
         return $items;
     };
@@ -439,7 +442,7 @@
     }
 
     if ($u->role !== 'admin' && $u->canAccess('productos.ocultar')) {
-        $nav[] = $link('Ocultar productos', route('admin.productos.index'), request()->routeIs('admin.productos.*'));
+        $nav[] = $link('Ficha de productos', route('admin.productos.index'), request()->routeIs('admin.productos.*'));
     }
 
     if ($u->canAccess('cashea.stock')) {
@@ -453,6 +456,11 @@
     ];
     if ($u->canAccess('insumos.despachar')) {
         $insumosItems[] = $link('Despachar (JRZ)', route('insumos.despacho'), request()->routeIs('insumos.despacho'));
+    }
+    if ($u->canAccess('insumos.reporte')) {
+        $insumosItems[] = $link('Por comprar / No aplica', route('insumos.reporte'), request()->routeIs('insumos.reporte*'));
+    }
+    if ($u->canAccess('insumos.despachar')) {
         $insumosItems[] = $link('Catálogo insumos', route('insumos.catalogo'), request()->routeIs('insumos.catalogo*'));
     }
     $nav[] = $agrupar('Insumos', $insumosItems);

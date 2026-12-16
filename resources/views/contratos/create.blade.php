@@ -37,7 +37,7 @@
                     <option value="">— Sin garantía del catálogo —</option>
                     @foreach($garantiasDisponibles ?? [] as $g)
                         <option value="{{ $g->id }}" @selected(old('garantia_id') == $g->id)>
-                            [{{ $g->tipoLabel() }}] {{ $g->resumen() }}@if($g->genera_gastos) · genera gastos@endif
+                            [{{ $g->tipoLabel() }}] {{ $g->resumen() }}{{ $g->genera_gastos ? ' · genera gastos' : '' }}
                         </option>
                     @endforeach
                 </select>

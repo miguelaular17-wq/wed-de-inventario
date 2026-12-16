@@ -289,6 +289,9 @@ Route::middleware(['auth', 'permission:productos.ocultar'])->prefix('admin')->na
     Route::post('/productos/{id}/lotes', [\App\Http\Controllers\Admin\ProductController::class, 'guardarLotes'])->whereNumber('id')->name('productos.lotes');
     Route::post('/productos/{id}/restaurar-sync', [\App\Http\Controllers\Admin\ProductController::class, 'restaurarSync'])->whereNumber('id')->name('productos.restaurar_sync');
     Route::post('/productos/{id}/toggle-oculto', [\App\Http\Controllers\Admin\ProductController::class, 'toggleOculto'])->whereNumber('id')->name('productos.toggle_oculto');
+    Route::post('/productos/{id}/toggle-activo', [\App\Http\Controllers\Admin\ProductController::class, 'toggleActivo'])->whereNumber('id')->name('productos.toggle_activo');
+    Route::post('/productos/{id}/imagen', [\App\Http\Controllers\Admin\ProductController::class, 'subirImagen'])->whereNumber('id')->name('productos.imagen');
+    Route::post('/productos/{id}/imagen/quitar', [\App\Http\Controllers\Admin\ProductController::class, 'quitarImagen'])->whereNumber('id')->name('productos.imagen_quitar');
 });
 
 // API del sincronizador de escritorio (token en header/query)
@@ -364,6 +367,8 @@ Route::middleware(['auth', 'permission:compras,compras.distribucion,compras.nece
 Route::middleware(['auth', 'permission:cashea.stock'])->prefix('cashea')->group(function () {
     Route::get('/stock', [\App\Http\Controllers\CasheaStockController::class, 'index'])->name('cashea.stock.index');
     Route::post('/stock/preview', [\App\Http\Controllers\CasheaStockController::class, 'preview'])->name('cashea.stock.preview');
+    Route::get('/stock/{token}/productos', [\App\Http\Controllers\CasheaStockController::class, 'productos'])->name('cashea.stock.productos');
+    Route::post('/stock/{token}/asignar', [\App\Http\Controllers\CasheaStockController::class, 'asignar'])->name('cashea.stock.asignar');
     Route::get('/stock/descargar/{token}', [\App\Http\Controllers\CasheaStockController::class, 'descargar'])->name('cashea.stock.descargar');
 });
 
@@ -520,6 +525,9 @@ Route::middleware(['auth'])->prefix('insumos')->name('insumos.')->group(function
     Route::get('/crear', [\App\Http\Controllers\InsumoPedidoController::class, 'create'])->name('create');
     Route::post('/', [\App\Http\Controllers\InsumoPedidoController::class, 'store'])->name('store');
     Route::get('/despacho', [\App\Http\Controllers\InsumoPedidoController::class, 'despacho'])->name('despacho');
+    Route::get('/reporte', [\App\Http\Controllers\InsumoPedidoController::class, 'reporte'])->name('reporte');
+    Route::post('/reporte/motivo-lote', [\App\Http\Controllers\InsumoPedidoController::class, 'reporteMotivoLote'])->name('reporte.motivo_lote');
+    Route::post('/reporte/{item}/motivo', [\App\Http\Controllers\InsumoPedidoController::class, 'reporteMotivo'])->whereNumber('item')->name('reporte.motivo');
     Route::get('/catalogo', [\App\Http\Controllers\InsumoPedidoController::class, 'catalogo'])->name('catalogo');
     Route::post('/catalogo', [\App\Http\Controllers\InsumoPedidoController::class, 'catalogoStore'])->name('catalogo.store');
     Route::post('/catalogo/{producto}/toggle', [\App\Http\Controllers\InsumoPedidoController::class, 'catalogoToggle'])->whereNumber('producto')->name('catalogo.toggle');

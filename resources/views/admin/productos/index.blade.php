@@ -261,6 +261,7 @@ document.getElementById('export-modal').addEventListener('click', function(e) {
     <div class="field">
         <label for="sede">Sede a consultar</label>
         <select id="sede" name="sede">
+            <option value="TODAS" @selected($sedeSeleccionada === 'TODAS')>Todas las sedes (stock total)</option>
             @foreach($sedes as $s)
                 <option value="{{ $s }}" @selected($sedeSeleccionada === $s)>{{ config('inventario.display.'.$s, $s) }}</option>
             @endforeach
@@ -271,6 +272,7 @@ document.getElementById('export-modal').addEventListener('click', function(e) {
         <select id="oculto" name="oculto">
             <option value="" @selected(empty($filtroOculto))>Visibles</option>
             <option value="1" @selected($filtroOculto === '1')>Ocultos</option>
+            <option value="todos" @selected($filtroOculto === 'todos')>Todos (visibles y ocultos)</option>
         </select>
     </div>
     <div class="field" style="display: flex; align-items: flex-end; gap: 8px;">
@@ -290,13 +292,21 @@ document.getElementById('export-modal').addEventListener('click', function(e) {
                     <th>Producto</th>
                     <th>Categoría</th>
                     <th>Proveedor</th>
-                    <th style="text-align: center;">Demanda (15d)</th>
-                    <th style="text-align: center;">Demanda (60d)</th>
-                    <th style="text-align: center;">Stock en {{ config('inventario.display.'.$sedeSeleccionada, $sedeSeleccionada) }}</th>
-                    <th style="text-align: center; width: 210px;">Acciones</th>
+                    <th style="text-align: center;">
+                        @if($sedeSeleccionada === 'TODAS')
+                            Stock total
+                        @else
+                            Stock en {{ config('inventario.display.'.$sedeSeleccionada, $sedeSeleccionada) }}
+                        @endif
+                    </th>
+                    <th style="text-align: center; width: 160px;">Acciones</th>
                 </tr>
             </thead>
             <tbody>
+                @php
+                    // La ficha trabaja lotes por sede: con «Todas» se abre en la primera sede.
+                    $sedeFicha = $sedeSeleccionada === 'TODAS' ? ($sedes[0] ?? '') : $sedeSeleccionada;
+                @endphp
                 @forelse($rows as $row)
                     <tr style="{{ !empty($row['oculto']) ? 'opacity: 0.6; background: #f8fafc;' : '' }}">
                         <td style="font-family: ui-monospace, monospace; font-size: .85rem;">
@@ -306,7 +316,7 @@ document.getElementById('export-modal').addEventListener('click', function(e) {
                             @endif
                         </td>
                         <td style="font-weight: 500;">
-                            <a href="{{ route('admin.productos.show', ['id' => $row['id'], 'sede' => $sedeSeleccionada]) }}" style="color:inherit;text-decoration:none;">
+                            <a href="{{ route('admin.productos.show', ['id' => $row['id'], 'sede' => $sedeFicha]) }}" style="color:inherit;text-decoration:none;">
                                 {{ $row['producto'] ?? '—' }}
                             </a>
                             @if(!empty($row['editado']))
@@ -315,12 +325,11 @@ document.getElementById('export-modal').addEventListener('click', function(e) {
                         </td>
                         <td style="color: var(--muted); font-size: .9rem;">{{ $row['categoria'] ?? '—' }}</td>
                         <td style="color: var(--muted); font-size: .9rem;">{{ $row['proveedor'] ?? '—' }}</td>
-                        <td style="text-align: center; font-weight: 500;">{{ isset($row['venta_promedio']) ? round(floatval($row['venta_promedio']) * 15) : '0' }}</td>
-                        <td style="text-align: center; font-weight: 500;">{{ isset($row['ventas_60d']) ? intval($row['ventas_60d']) : '0' }}</td>
                         <td style="text-align: center;">
                             @if(($row['stock'] ?? 0) > 0)
                                 <button type="button" class="btn stock-btn" style="background: var(--blue); color: white; padding: 4px 12px; font-weight: bold; font-size: 1rem; border-radius: 6px;"
-                                    onclick="openHistoryModal('{{ addslashes($row['producto']) }}', '{{ $sedeSeleccionada }}', '{{ $row['stock'] }}', '{{ !empty($row['ultima_compra']) ? \Carbon\Carbon::parse($row['ultima_compra'])->format('d/m/Y') : 'Sin registro' }}', '{{ !empty($row['ultima_venta']) ? \Carbon\Carbon::parse($row['ultima_venta'])->format('d/m/Y') : 'Sin registro' }}')">
+                                    data-sedes="{{ json_encode($row['stock_sedes'] ?? []) }}"
+                                    onclick="openHistoryModal('{{ addslashes($row['producto']) }}', '{{ $sedeSeleccionada === 'TODAS' ? 'Todas las sedes' : $sedeSeleccionada }}', '{{ (int) $row['stock'] }}', '{{ !empty($row['ultima_compra']) ? \Carbon\Carbon::parse($row['ultima_compra'])->format('d/m/Y') : 'Sin registro' }}', '{{ !empty($row['ultima_venta']) ? \Carbon\Carbon::parse($row['ultima_venta'])->format('d/m/Y') : 'Sin registro' }}', this.dataset.sedes)">
                                     {{ $row['stock'] }}
                                 </button>
                             @else
@@ -329,8 +338,7 @@ document.getElementById('export-modal').addEventListener('click', function(e) {
                         </td>
                         <td style="text-align: center; vertical-align: middle;">
                             <div style="display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:center;">
-                                <a class="btn secondary" href="{{ route('admin.productos.show', ['id' => $row['id'], 'sede' => $sedeSeleccionada]) }}" style="padding:4px 10px; font-size:0.8rem; border-radius:6px;">Ficha</a>
-                                <a class="btn" href="{{ route('admin.productos.show', ['id' => $row['id'], 'sede' => $sedeSeleccionada, 'editar' => 1]) }}" style="padding:4px 10px; font-size:0.8rem; border-radius:6px; background-color:#0f766e; color:white;">Editar</a>
+                                <a class="btn secondary" href="{{ route('admin.productos.show', ['id' => $row['id'], 'sede' => $sedeFicha]) }}" style="padding:4px 10px; font-size:0.8rem; border-radius:6px;">Ficha</a>
                                 <form method="POST" action="{{ route('admin.productos.toggle_oculto', $row['id']) }}" style="display:inline; margin:0;">
                                     @csrf
                                     @if(!empty($row['oculto']))
@@ -348,7 +356,7 @@ document.getElementById('export-modal').addEventListener('click', function(e) {
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="8" style="text-align: center; padding: 32px; color: var(--muted);">No se encontraron productos.</td>
+                        <td colspan="6" style="text-align: center; padding: 32px; color: var(--muted);">No se encontraron productos.</td>
                     </tr>
                 @endforelse
             </tbody>
@@ -388,6 +396,10 @@ document.getElementById('export-modal').addEventListener('click', function(e) {
                     <strong id="modalUltimaVenta" style="font-size: 1rem; color: var(--text);"></strong>
                 </div>
             </div>
+            <div id="modalSedesWrap" style="display:none; margin-top:16px;">
+                <span style="display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">Stock por sede</span>
+                <div id="modalSedesList" style="border:1px solid var(--border); border-radius:8px; overflow:hidden; max-height:220px; overflow-y:auto;"></div>
+            </div>
         </div>
         <div style="padding: 16px 20px; border-top: 1px solid var(--border); text-align: right; background: #f8fafc;">
             <button type="button" class="btn primary" onclick="closeHistoryModal()" style="padding: 8px 24px;">Cerrar</button>
@@ -400,13 +412,28 @@ document.getElementById('export-modal').addEventListener('click', function(e) {
 <script>
     const modal = document.getElementById('historyModalOverlay');
 
-    function openHistoryModal(producto, sede, stock, compra, venta) {
+    function openHistoryModal(producto, sede, stock, compra, venta, sedesJson) {
         document.getElementById('modalProductName').textContent = producto;
         document.getElementById('modalSedeName').textContent = sede;
         document.getElementById('modalStock').textContent = stock;
         document.getElementById('modalUltimaCompra').textContent = compra;
         document.getElementById('modalUltimaVenta').textContent = venta;
-        
+
+        const wrap = document.getElementById('modalSedesWrap');
+        const lista = document.getElementById('modalSedesList');
+        let sedes = [];
+        try { sedes = JSON.parse(sedesJson || '[]'); } catch (e) { sedes = []; }
+        lista.innerHTML = '';
+        sedes.forEach(function (s) {
+            const fila = document.createElement('div');
+            fila.style.cssText = 'display:flex;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #eef2f7;font-size:.92rem;';
+            const a = document.createElement('span'); a.textContent = s.sede;
+            const b = document.createElement('strong'); b.textContent = s.stock;
+            fila.append(a, b);
+            lista.appendChild(fila);
+        });
+        wrap.style.display = sedes.length ? 'block' : 'none';
+
         modal.style.display = 'flex';
         // Add subtle fade in animation
         modal.animate([

@@ -68,6 +68,9 @@ class CasheaStockExcelService
                     'nombre_local' => $match['nombre'] ?? null,
                     'producto_id' => $match['producto_id'] ?? null,
                     'estado' => $match ? ($cambia ? 'actualizar' : 'igual') : 'sin_match',
+                    'manual' => false,
+                    // match automático original (para poder deshacer una asignación manual)
+                    'auto' => $match,
                     // datos originales para regenerar el Excel
                     'row' => $row,
                     'cols' => $meta,
@@ -75,14 +78,107 @@ class CasheaStockExcelService
             }
         }
 
-        $totales = [
+        $totales = $this->totalesDe($filas);
+
+        return compact('filas', 'hojas', 'totales');
+    }
+
+    /**
+     * @param  list<array<string,mixed>>  $filas
+     * @return array{total:int,actualizar:int,igual:int,sin_match:int}
+     */
+    public function totalesDe(array $filas): array
+    {
+        return [
             'total' => count($filas),
             'actualizar' => count(array_filter($filas, fn ($f) => $f['estado'] === 'actualizar')),
             'igual' => count(array_filter($filas, fn ($f) => $f['estado'] === 'igual')),
             'sin_match' => count(array_filter($filas, fn ($f) => $f['estado'] === 'sin_match')),
         ];
+    }
 
-        return compact('filas', 'hojas', 'totales');
+    /**
+     * Asigna a mano un producto local a una fila (toma su stock de la sede elegida).
+     * Con $productoId = null vuelve al match automático original (o a "sin match").
+     *
+     * @param  array<string,mixed>  $fila
+     * @return array<string,mixed> fila actualizada
+     */
+    public function asignar(array $fila, ?int $productoId, ?string $sede): array
+    {
+        if ($productoId === null) {
+            $match = $fila['auto'] ?? null;
+            $manual = false;
+        } else {
+            $p = DB::table('productos')
+                ->where('id', $productoId)
+                ->where('activo', true)
+                ->first(['id', 'codigo', 'nombre']);
+            if (! $p) {
+                throw new RuntimeException('El producto elegido no existe o está inactivo.');
+            }
+            $match = $this->hit($p, 'manual');
+            $manual = true;
+        }
+
+        $stockCashea = (int) $fila['stock_cashea'];
+        $nuevo = $match ? max(0, $this->stockDe((int) $match['producto_id'], $sede)) : $stockCashea;
+        $cambia = $match && $nuevo !== $stockCashea;
+
+        $fila['match'] = $match['via'] ?? null;
+        $fila['codigo_local'] = $match['codigo'] ?? null;
+        $fila['nombre_local'] = $match['nombre'] ?? null;
+        $fila['producto_id'] = $match['producto_id'] ?? null;
+        $fila['stock_nuevo'] = $nuevo;
+        $fila['cambia'] = $cambia;
+        $fila['estado'] = $match ? ($cambia ? 'actualizar' : 'igual') : 'sin_match';
+        $fila['manual'] = $manual;
+
+        return $fila;
+    }
+
+    /**
+     * Busca productos locales por código o nombre (todas las palabras) para asignarlos a mano.
+     *
+     * @return list<array{id:int,codigo:string,nombre:string,stock:int}>
+     */
+    public function buscarProductos(string $q, ?string $sede, int $limite = 15): array
+    {
+        $q = trim($q);
+        if (mb_strlen($q) < 2) {
+            return [];
+        }
+
+        $query = DB::table('productos')
+            ->where('activo', true)
+            ->where(fn ($w) => $w->where('oculto', false)->orWhereNull('oculto'));
+
+        $palabras = preg_split('/\s+/', mb_strtoupper($q, 'UTF-8'), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        foreach (array_slice($palabras, 0, 6) as $w) {
+            $like = '%'.$w.'%';
+            $query->where(fn ($x) => $x
+                ->whereRaw('UPPER(codigo) LIKE ?', [$like])
+                ->orWhereRaw('UPPER(nombre) LIKE ?', [$like]));
+        }
+
+        $rows = $query->orderBy('nombre')->limit($limite)->get(['id', 'codigo', 'nombre']);
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        $stocks = DB::table('stock_actual')
+            ->whereIn('producto_id', $rows->pluck('id')->all())
+            ->when($sede, fn ($s) => $s->whereRaw('UPPER(sede) = ?', [mb_strtoupper(trim((string) $sede), 'UTF-8')]))
+            ->groupBy('producto_id')
+            ->selectRaw('producto_id, SUM(existencia) as total')
+            ->pluck('total', 'producto_id');
+
+        return $rows->map(fn ($p) => [
+            'id' => (int) $p->id,
+            'codigo' => (string) $p->codigo,
+            'nombre' => (string) $p->nombre,
+            'stock' => max(0, (int) ($stocks[$p->id] ?? 0)),
+        ])->all();
     }
 
     /**

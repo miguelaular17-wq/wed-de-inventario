@@ -54,21 +54,7 @@ class CasheaStockController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        // No guardar filas gigantes en sesión: solo lo necesario + path
-        $vista = array_map(fn ($f) => [
-            'hoja' => $f['hoja'],
-            'fila_excel' => $f['fila_excel'],
-            'id_cashea' => $f['id_cashea'],
-            'sku' => $f['sku'],
-            'titulo' => $f['titulo'],
-            'stock_cashea' => $f['stock_cashea'],
-            'stock_nuevo' => $f['stock_nuevo'],
-            'cambia' => $f['cambia'],
-            'match' => $f['match'],
-            'codigo_local' => $f['codigo_local'],
-            'nombre_local' => $f['nombre_local'],
-            'estado' => $f['estado'],
-        ], $plan['filas']);
+        $vista = $this->vista($plan['filas']);
 
         $request->session()->put('cashea_stock.'.$token, [
             'path' => $path,
@@ -88,6 +74,88 @@ class CasheaStockController extends Controller
             'totales' => $plan['totales'],
             'hojas' => $plan['hojas'],
         ]);
+    }
+
+    /** Buscador de productos locales para asignar a mano a una fila. */
+    public function productos(Request $request, string $token)
+    {
+        $plan = $request->session()->get('cashea_stock.'.$token);
+        abort_unless(is_array($plan), 404);
+
+        return response()->json(
+            $this->service->buscarProductos((string) $request->query('q', ''), $plan['sede'] ?? null)
+        );
+    }
+
+    /** Asigna (o deshace) a mano el producto local de una fila; devuelve la fila renderizada y los totales. */
+    public function asignar(Request $request, string $token)
+    {
+        $plan = $request->session()->get('cashea_stock.'.$token);
+        if (! is_array($plan) || empty($plan['filas'])) {
+            return response()->json(['message' => 'La revisión expiró. Vuelve a subir el Excel.'], 410);
+        }
+
+        $data = $request->validate([
+            'idx' => ['required', 'integer', 'min:0'],
+            'producto_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $idx = (int) $data['idx'];
+        if (! isset($plan['filas'][$idx])) {
+            return response()->json(['message' => 'Fila no encontrada.'], 404);
+        }
+
+        try {
+            $plan['filas'][$idx] = $this->service->asignar(
+                $plan['filas'][$idx],
+                isset($data['producto_id']) ? (int) $data['producto_id'] : null,
+                $plan['sede'] ?? null,
+            );
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        $plan['totales'] = $this->service->totalesDe($plan['filas']);
+        $request->session()->put('cashea_stock.'.$token, $plan);
+
+        $fila = $this->vista([$idx => $plan['filas'][$idx]])[0];
+
+        return response()->json([
+            'html' => view('cashea._stock_fila', ['f' => $fila])->render(),
+            'totales' => $plan['totales'],
+        ]);
+    }
+
+    /**
+     * Solo lo necesario para pintar (no se envían las filas crudas del Excel).
+     *
+     * @param  array<int, array<string,mixed>>  $filas  indexadas por posición en el plan
+     * @return list<array<string,mixed>>
+     */
+    private function vista(array $filas): array
+    {
+        $out = [];
+        foreach ($filas as $idx => $f) {
+            $out[] = [
+                'idx' => $idx,
+                'hoja' => $f['hoja'],
+                'fila_excel' => $f['fila_excel'],
+                'id_cashea' => $f['id_cashea'],
+                'sku' => $f['sku'],
+                'titulo' => $f['titulo'],
+                'stock_cashea' => $f['stock_cashea'],
+                'stock_nuevo' => $f['stock_nuevo'],
+                'cambia' => $f['cambia'],
+                'match' => $f['match'],
+                'manual' => (bool) ($f['manual'] ?? false),
+                'tiene_auto' => ! empty($f['auto']),
+                'codigo_local' => $f['codigo_local'],
+                'nombre_local' => $f['nombre_local'],
+                'estado' => $f['estado'],
+            ];
+        }
+
+        return $out;
     }
 
     public function descargar(Request $request, string $token)

@@ -2,6 +2,58 @@
 
 @section('title', 'Ficha producto')
 
+@push('head')
+<style>
+    .fp-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+    .fp-main, .fp-side { min-width: 0; }
+    .fp-side { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; position: sticky; top: 12px; }
+    @media (max-width: 980px) { .fp-grid { grid-template-columns: 1fr; } .fp-side { position: static; } }
+
+    .fp-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .fp-card-head h3 { margin: 0; }
+    .fp-pills { display: flex; gap: 6px; }
+    .fp-pill { padding: 3px 10px; border-radius: 999px; font-size: .72rem; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }
+    .fp-pill.on { background: #dcfce7; color: #166534; }
+    .fp-pill.off { background: #fee2e2; color: #991b1b; }
+
+    .fp-prices { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .fp-price { background: #f0f9ff; border: 1px solid #e0f2fe; border-radius: 10px; padding: 10px 12px; }
+    .fp-price small { display: block; font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; font-weight: 700; color: #475569; }
+    .fp-price strong { display: block; font-size: 1.45rem; line-height: 1.25; color: #0c4a6e; }
+    .fp-sub { font-size: .72rem; color: #64748b; }
+
+    .fp-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0; margin: 0; border-top: 1px solid #eef2f7; }
+    .fp-field { padding: 10px 4px; border-bottom: 1px solid #eef2f7; margin: 0; }
+    .fp-field.fp-wide { grid-column: 1 / -1; }
+    .fp-field dt { font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; font-weight: 700; color: #64748b; margin: 0 0 3px; }
+    .fp-field dd { margin: 0; color: #0f172a; font-size: .95rem; line-height: 1.4; }
+    .fp-field dd.vacio { color: #cbd5e1; }
+    .fp-url { word-break: break-all; font-family: ui-monospace, monospace; font-size: .8rem !important; }
+
+    .fp-pill-btn { border: 0; cursor: pointer; font-family: inherit; transition: filter .15s; }
+    .fp-pill-btn:hover { filter: brightness(.93); }
+    .fp-pills form { margin: 0; }
+    .fp-foto { padding: 12px; text-align: center; }
+    .fp-foto-box { min-height: 160px; display: flex; align-items: center; justify-content: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+    .fp-foto-box a { display: block; line-height: 0; }
+    .fp-foto img { max-width: 100%; max-height: 280px; object-fit: contain; }
+    .fp-foto-vacia { display: flex; align-items: center; justify-content: center; min-height: 160px; width: 100%; color: #94a3b8; font-size: .85rem; font-weight: 600; }
+    .fp-foto-acciones { display: flex; gap: 8px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+    .fp-foto-acciones form { margin: 0; }
+    .fp-total { font-size: 1.4rem; font-weight: 800; color: #0f172a; }
+    .fp-total small { font-size: .68rem; font-weight: 700; text-transform: uppercase; color: #94a3b8; }
+    .fp-hint { margin: 0 0 8px; font-size: .78rem; }
+    .fp-sedes { list-style: none; margin: 0; padding: 0; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+    .fp-sedes li { border-bottom: 1px solid #eef2f7; }
+    .fp-sedes li:last-child { border-bottom: 0; }
+    .fp-sedes li a { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; text-decoration: none; color: #1e3a8a; font-weight: 600; }
+    .fp-sedes li a:hover { background: #f8fafc; }
+    .fp-sedes li.is-activa { background: #eff6ff; box-shadow: inset 3px 0 0 #2563eb; }
+    .fp-sedes li b { font-size: 1.05rem; color: #0f172a; font-variant-numeric: tabular-nums; }
+    .fp-sedes li b.cero { color: #dc2626; }
+</style>
+@endpush
+
 @section('content')
 @php
     $camposEditados = $efectivo['campos_editados'] ?? [];
@@ -42,8 +94,8 @@
         </div>
     </div>
 
-    <p class="muted" style="margin-top:12px;">
-        Lo editado se guarda en una tabla aparte. El sincronizador sigue actualizando el original; en pantallas se muestra primero la edición y, si no hay, el dato sync.
+    <p class="muted" style="margin-top:12px;font-size:.82rem;">
+        Lo editado se guarda aparte: se muestra primero la edición y, si no hay, el dato del sincronizador.
     </p>
 
     @if(session('success'))
@@ -58,6 +110,8 @@
         </div>
     @endif
 
+    <div class="fp-grid">
+    <div class="fp-main">
     @if($editando)
         <form method="POST" action="{{ route('admin.productos.update', $producto->id) }}" class="nomina-card" style="margin-top:16px;">
             @csrf
@@ -118,52 +172,72 @@
             </div>
         </form>
     @else
-        <div class="nomina-card" style="margin-top:16px;">
-            <h3 style="margin-top:0;">Datos que se muestran</h3>
-            <table class="data-table">
-                <tbody>
-                    <tr>
-                        <th style="width:180px;">Nombre</th>
-                        <td>{{ $efectivo['nombre'] ?: '—' }} {!! $badge('nombre') !!}</td>
-                    </tr>
-                    <tr>
-                        <th>Categoría</th>
-                        <td>{{ $efectivo['categoria'] ?: '—' }} {!! $badge('categoria') !!}</td>
-                    </tr>
-                    <tr>
-                        <th>Subcategoría</th>
-                        <td>{{ $efectivo['subcategoria'] ?: '—' }} {!! $badge('subcategoria') !!}</td>
-                    </tr>
-                    <tr>
-                        <th>Proveedor</th>
-                        <td>{{ $efectivo['proveedor'] ?: '—' }} {!! $badge('proveedor') !!}</td>
-                    </tr>
-                    <tr>
-                        <th>Precio unidad</th>
-                        <td>${{ number_format((float) ($efectivo['precio_unidad'] ?? 0), 2) }} {!! $badge('precio_unidad') !!}</td>
-                    </tr>
-                    <tr>
-                        <th>Precio mayor</th>
-                        <td>${{ number_format((float) ($efectivo['precio_mayor'] ?? 0), 2) }} {!! $badge('precio_mayor') !!}</td>
-                    </tr>
-                    <tr>
-                        <th>Unidad de manejo</th>
-                        <td>{{ $efectivo['lote_inicial'] ? ((int) $efectivo['lote_inicial']).' und. (mín. compra)' : '—' }} {!! $badge('lote_inicial') !!}</td>
-                    </tr>
-                    <tr>
-                        <th>URL imagen</th>
-                        <td style="word-break:break-all;">{{ $efectivo['url_imagen'] ?: '—' }} {!! $badge('url_imagen') !!}</td>
-                    </tr>
-                    <tr>
-                        <th>Descripción ampliada</th>
-                        <td>{{ $efectivo['descripcion_ampliada'] ?: '—' }} {!! $badge('descripcion_ampliada') !!}</td>
-                    </tr>
-                    <tr>
-                        <th>Estado</th>
-                        <td>{{ $producto->oculto ? 'Oculto' : 'Visible' }} · {{ $producto->activo ? 'Activo' : 'Inactivo' }}</td>
-                    </tr>
-                </tbody>
-            </table>
+        <div class="nomina-card fp-card" style="margin-top:16px;">
+            <div class="fp-card-head">
+                <h3>Datos que se muestran</h3>
+                <div class="fp-pills">
+                    <form method="POST" action="{{ route('admin.productos.toggle_oculto', $producto->id) }}"
+                          onsubmit="return confirm('{{ $producto->oculto ? '¿Volver a mostrar este producto en catálogos y vistas?' : '¿Ocultar este producto en todas las sedes, catálogos y vistas?' }}')">
+                        @csrf
+                        <button type="submit" class="fp-pill fp-pill-btn {{ $producto->oculto ? 'off' : 'on' }}"
+                                title="{{ $producto->oculto ? 'Clic para volver a mostrarlo' : 'Clic para ocultarlo' }}">
+                            {{ $producto->oculto ? 'Oculto' : 'Visible' }} ⇄
+                        </button>
+                    </form>
+                    <form method="POST" action="{{ route('admin.productos.toggle_activo', $producto->id) }}"
+                          onsubmit="return confirm('{{ $producto->activo ? '¿Desactivar este producto? Dejará de aparecer en catálogos y stock.' : '¿Activar este producto?' }}')">
+                        @csrf
+                        <input type="hidden" name="sede" value="{{ $sede }}">
+                        <button type="submit" class="fp-pill fp-pill-btn {{ $producto->activo ? 'on' : 'off' }}"
+                                title="{{ $producto->activo ? 'Clic para desactivarlo' : 'Clic para activarlo' }}">
+                            {{ $producto->activo ? 'Activo' : 'Inactivo' }} ⇄
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="fp-prices">
+                <div class="fp-price">
+                    <small>Precio unidad {!! $badge('precio_unidad') !!}</small>
+                    <strong>${{ number_format((float) ($efectivo['precio_unidad'] ?? 0), 2) }}</strong>
+                </div>
+                <div class="fp-price">
+                    <small>Precio mayor {!! $badge('precio_mayor') !!}</small>
+                    <strong>${{ number_format((float) ($efectivo['precio_mayor'] ?? 0), 2) }}</strong>
+                </div>
+                <div class="fp-price">
+                    <small>Unidad de manejo {!! $badge('lote_inicial') !!}</small>
+                    <strong>{{ $efectivo['lote_inicial'] ? ((int) $efectivo['lote_inicial']).' und.' : '—' }}</strong>
+                    @if($efectivo['lote_inicial'])<span class="fp-sub">mín. de compra al mayor</span>@endif
+                </div>
+            </div>
+
+            <dl class="fp-fields">
+                <div class="fp-field fp-wide">
+                    <dt>Nombre {!! $badge('nombre') !!}</dt>
+                    <dd>{{ $efectivo['nombre'] ?: '—' }}</dd>
+                </div>
+                <div class="fp-field">
+                    <dt>Categoría {!! $badge('categoria') !!}</dt>
+                    <dd class="{{ $efectivo['categoria'] ? '' : 'vacio' }}">{{ $efectivo['categoria'] ?: '—' }}</dd>
+                </div>
+                <div class="fp-field">
+                    <dt>Subcategoría {!! $badge('subcategoria') !!}</dt>
+                    <dd class="{{ $efectivo['subcategoria'] ? '' : 'vacio' }}">{{ $efectivo['subcategoria'] ?: '—' }}</dd>
+                </div>
+                <div class="fp-field">
+                    <dt>Proveedor {!! $badge('proveedor') !!}</dt>
+                    <dd class="{{ $efectivo['proveedor'] ? '' : 'vacio' }}">{{ $efectivo['proveedor'] ?: '—' }}</dd>
+                </div>
+                <div class="fp-field fp-wide">
+                    <dt>URL imagen {!! $badge('url_imagen') !!}</dt>
+                    <dd class="fp-url {{ $efectivo['url_imagen'] ? '' : 'vacio' }}">{{ $efectivo['url_imagen'] ?: '—' }}</dd>
+                </div>
+                <div class="fp-field fp-wide">
+                    <dt>Descripción ampliada {!! $badge('descripcion_ampliada') !!}</dt>
+                    <dd class="{{ $efectivo['descripcion_ampliada'] ? '' : 'vacio' }}">{{ $efectivo['descripcion_ampliada'] ?: '—' }}</dd>
+                </div>
+            </dl>
         </div>
 
         @if($efectivo['editado'])
@@ -208,33 +282,72 @@
             </div>
         @endif
     @endif
+    </div>{{-- /fp-main --}}
 
-    <div class="nomina-card" style="margin-top:16px;">
-        <h3 style="margin-top:0;">Stock por sede</h3>
-        <p class="muted" style="margin-top:0;">Haz clic en una sede para trabajar sus lotes / vencimientos.</p>
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>Sede</th>
-                    <th>Existencia</th>
-                </tr>
-            </thead>
-            <tbody>
+    <aside class="fp-side">
+        @php
+            $imgEditada = in_array('url_imagen', $camposEditados, true);
+            $imgUrl = (string) ($efectivo['url_imagen'] ?? '');
+        @endphp
+        <div class="nomina-card fp-card fp-foto">
+            <div class="fp-foto-box">
+                @if($imgUrl !== '')
+                    <a href="{{ $imgUrl }}" target="_blank" rel="noopener" title="Abrir imagen completa">
+                        <img src="{{ $imgUrl }}" alt="{{ $efectivo['nombre'] }}" loading="lazy"
+                             onerror="this.style.display='none';this.parentElement.nextElementSibling.style.display='flex'">
+                    </a>
+                    <div class="fp-foto-vacia" style="display:none;">No se pudo cargar la imagen</div>
+                @else
+                    <div class="fp-foto-vacia">Sin imagen</div>
+                @endif
+            </div>
+            <div class="fp-foto-acciones">
+                <form method="POST" action="{{ route('admin.productos.imagen', $producto->id) }}" enctype="multipart/form-data" id="form-imagen">
+                    @csrf
+                    <input type="hidden" name="sede" value="{{ $sede }}">
+                    <input type="file" name="imagen" id="input-imagen" accept="image/jpeg,image/png,image/webp" hidden
+                           onchange="if(this.files.length){document.getElementById('btn-imagen').textContent='Subiendo…';document.getElementById('btn-imagen').disabled=true;this.form.submit();}">
+                    <button type="button" class="btn secondary" id="btn-imagen" onclick="document.getElementById('input-imagen').click()">
+                        {{ $imgUrl !== '' ? 'Cambiar imagen' : 'Subir imagen' }}
+                    </button>
+                </form>
+                @if($imgEditada)
+                    <form method="POST" action="{{ route('admin.productos.imagen_quitar', $producto->id) }}"
+                          onsubmit="return confirm('¿Quitar la imagen editada y volver a la del sincronizador?')">
+                        @csrf
+                        <input type="hidden" name="sede" value="{{ $sede }}">
+                        <button type="submit" class="btn secondary" style="color:#b45309;">Quitar</button>
+                    </form>
+                @endif
+            </div>
+            <p class="muted fp-hint" style="margin:8px 0 0;text-align:center;">
+                JPG, PNG o WEBP · máx. 8 MB
+                @if($imgEditada) · <b>imagen editada</b> @endif
+            </p>
+        </div>
+
+        <div class="nomina-card fp-card">
+            <div class="fp-card-head">
+                <h3>Stock por sede</h3>
+                <span class="fp-total" title="Existencia total">{{ number_format((float) $stocks->sum('existencia'), 0) }} <small>total</small></span>
+            </div>
+            <p class="muted fp-hint">Haz clic en una sede para trabajar sus lotes / vencimientos.</p>
+            <ul class="fp-sedes">
                 @forelse($stocks as $fila)
-                    <tr @if(strtoupper($fila->sede) === strtoupper($sede)) style="background:#f0f9ff;" @endif>
-                        <td>
-                            <a href="{{ route('admin.productos.show', ['id' => $producto->id, 'sede' => $fila->sede]) }}" style="font-weight:600;text-decoration:none;">
-                                {{ config('inventario.display.'.$fila->sede, $fila->sede) }}
-                            </a>
-                        </td>
-                        <td>{{ number_format((float) $fila->existencia, 0) }}</td>
-                    </tr>
+                    @php $activa = strtoupper($fila->sede) === strtoupper($sede); $ex = (float) $fila->existencia; @endphp
+                    <li class="{{ $activa ? 'is-activa' : '' }}">
+                        <a href="{{ route('admin.productos.show', ['id' => $producto->id, 'sede' => $fila->sede]) }}">
+                            <span>{{ config('inventario.display.'.$fila->sede, $fila->sede) }}</span>
+                            <b class="{{ $ex <= 0 ? 'cero' : '' }}">{{ number_format($ex, 0) }}</b>
+                        </a>
+                    </li>
                 @empty
-                    <tr><td colspan="2" class="muted">Sin stock registrado.</td></tr>
+                    <li class="muted" style="padding:10px 12px;">Sin stock registrado.</li>
                 @endforelse
-            </tbody>
-        </table>
-    </div>
+            </ul>
+        </div>
+    </aside>
+    </div>{{-- /fp-grid --}}
 
     @if($lotesDisponibles ?? false)
         @php

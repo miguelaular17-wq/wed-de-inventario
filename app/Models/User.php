@@ -621,6 +621,12 @@ class User extends Authenticatable
         if ($permission === 'insumos') {
             return true;
         }
+        // Reporte «por comprar / no aplica»: quien despacha insumos y Compras (acceso completo) lo ven.
+        if ($permission === 'insumos.reporte') {
+            return in_array('insumos.reporte', $owned, true)
+                || $this->canAccess('insumos.despachar')
+                || ($this->hasFullComprasAccess() && ! $this->isMarketing());
+        }
         if ($permission === 'insumos.despachar') {
             if (in_array('insumos.despachar', $owned, true)) {
                 return true;
