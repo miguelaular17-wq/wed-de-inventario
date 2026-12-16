@@ -58,7 +58,8 @@ return [
             'IGTF|' => ['RECARGO FACTURA', null, false],
         ],
     ],
-    'metodos_cuadre' => ['01', '02', 'TDD', 'TRFBS', 'TRF', '10', '11', 'CASHEA', '1212', '05', 'GIFTCARD', 'NDC', 'NDC1', 'IGTF'],
+    // TDC (tarjeta de crédito) se cobra en el mismo punto de venta que TDD: la cajera declara un solo total del P.V.
+    'metodos_cuadre' => ['01', '02', 'TDD', 'TDC', 'TRFBS', 'TRF', '10', '11', 'CASHEA', '1212', '05', 'GIFTCARD', 'NDC', 'NDC1', 'IGTF'],
 
     /*
      * Como en la configuración de las formas de pago de Suite:
