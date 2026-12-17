@@ -1191,6 +1191,17 @@ class CobranzaFlujoService
             ->first();
 
         if ($existente) {
+            // Ya validado dentro de un día cerrado de la caja: solo se admite si no cambia nada que mueva el saldo.
+            if ($existente->validado_at !== null && $caja->diaCerrado($existente->fecha)) {
+                $igual = (int) $existente->caja_id === (int) $caja->id
+                    && $existente->tipo === $tipoCaja
+                    && abs((float) $existente->monto - $monto) < 0.005;
+                if ($igual) {
+                    return;
+                }
+                $this->rechazarPorCajaCerrada($caja);
+            }
+
             // Si ya estaba validado, se deshace el saldo y vuelve a pendiente.
             $this->revertirSaldoCajaPorMovimiento($existente);
             $existente->update($payload);
@@ -1232,8 +1243,24 @@ class CobranzaFlujoService
             return;
         }
 
+        if ($existente->validado_at !== null) {
+            $caja = TesoreriaCaja::query()->find($existente->caja_id);
+            if ($caja && $caja->diaCerrado($existente->fecha)) {
+                $this->rechazarPorCajaCerrada($caja);
+            }
+        }
+
         $this->revertirSaldoCajaPorMovimiento($existente);
         $existente->delete();
+    }
+
+    private function rechazarPorCajaCerrada(TesoreriaCaja $caja): never
+    {
+        throw ValidationException::withMessages([
+            'monto_usd' => 'Ese cobro en efectivo ya entró a la Caja Principal en un día cerrado (hasta el '
+                .\Carbon\Carbon::parse((string) $caja->fechaCerradaHasta())->format('d/m/Y')
+                .'). Para cambiarlo, Tesorería debe reabrir el cierre de caja con el código de la gerente.',
+        ]);
     }
 
     /**

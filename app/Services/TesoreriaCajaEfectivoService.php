@@ -54,10 +54,31 @@ class TesoreriaCajaEfectivoService
             $detalles = TesoreriaCajaMovimientoDetalle::query()
                 ->where('cuadre_caja_id', $cuadre->id)
                 ->get();
+
+            // Antes de quitar nada: si algún monto ya está en un día cerrado de la caja, no se puede deshacer.
+            foreach ($detalles as $detalle) {
+                $padre = TesoreriaCajaMovimiento::query()->find($detalle->movimiento_id);
+                $caja = $padre ? TesoreriaCaja::query()->find($padre->caja_id) : null;
+                if ($padre && $caja && $caja->diaCerrado($padre->fecha)) {
+                    throw $this->arqueoEnDiaCerrado($caja, $padre);
+                }
+            }
+
             foreach ($detalles as $detalle) {
                 $this->eliminarDetalle($detalle);
             }
         });
+    }
+
+    private function arqueoEnDiaCerrado(TesoreriaCaja $caja, TesoreriaCajaMovimiento $padre): \DomainException
+    {
+        $hasta = $caja->fechaCerradaHasta();
+
+        return new \DomainException(
+            'El efectivo de este arqueo ya entró a la Caja Principal en un día cerrado'
+            .($hasta ? ' (cerrada hasta el '.\Carbon\Carbon::parse($hasta)->format('d/m/Y').')' : '')
+            .'. Para cambiarlo, reabre primero el cierre de caja con el código de la gerente, o registra un ajuste con la fecha de hoy.'
+        );
     }
 
     private function esCajaExcluidaDeTesoreria(CuadreCaja $cuadre): bool
@@ -94,10 +115,24 @@ class TesoreriaCajaEfectivoService
             ->lockForUpdate()
             ->firstOrFail();
 
+        $caja->olvidarCierres();
+
         $detalle = TesoreriaCajaMovimientoDetalle::query()
             ->where('cuadre_caja_id', $cuadre->id)
             ->where('moneda', $moneda)
             ->first();
+
+        // Si el efectivo de este arqueo ya está en un día cerrado de la caja, ese día no se toca:
+        // se acepta repetir el mismo monto (p. ej. al cerrar un arqueo ya procesado), no cambiarlo.
+        if ($detalle) {
+            $padreDetalle = TesoreriaCajaMovimiento::query()->find($detalle->movimiento_id);
+            if ($padreDetalle && $caja->diaCerrado($padreDetalle->fecha)) {
+                if (abs((float) $detalle->monto - $monto) < 0.005) {
+                    return;
+                }
+                throw $this->arqueoEnDiaCerrado($caja, $padreDetalle);
+            }
+        }
 
         if ($monto < 0.01) {
             if ($detalle) {
@@ -111,7 +146,8 @@ class TesoreriaCajaEfectivoService
         $padreAnteriorId = $detalle?->movimiento_id;
         // Clave = día de caja (fecha_cierre), no el día en que se arquedó.
         $fechaCierre = $cuadre->fecha_cierre?->toDateString() ?: now()->toDateString();
-        $fechaLibro = now()->toDateString();
+        // Hoy, o el día siguiente al último cierre si hoy ya se cerró (un día cerrado no se mueve).
+        $fechaLibro = $caja->fechaLibroMinima();
         if ($padreAnteriorId) {
             $viejo = TesoreriaCajaMovimiento::query()->find($padreAnteriorId);
             if ($viejo && $viejo->fecha) {
@@ -127,6 +163,17 @@ class TesoreriaCajaEfectivoService
             ->where('referencia', $referencia)
             ->lockForUpdate()
             ->first();
+
+        // El movimiento del día/sede ya quedó dentro de un día cerrado: lo nuevo va en otro, con la fecha abierta.
+        if ($mov && $caja->diaCerrado($mov->fecha)) {
+            $referencia .= ':L'.$fechaLibro;
+            $mov = TesoreriaCajaMovimiento::query()
+                ->where('caja_id', $caja->id)
+                ->where('origen', TesoreriaCajaMovimiento::ORIGEN_CUADRE_DIARIO)
+                ->where('referencia', $referencia)
+                ->lockForUpdate()
+                ->first();
+        }
 
         if (! $mov) {
             $mov = TesoreriaCajaMovimiento::query()->create([

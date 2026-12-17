@@ -476,6 +476,9 @@ Route::middleware(['auth', 'permission:tesoreria'])->prefix('tesoreria')->name('
     Route::get('/caja', [\App\Http\Controllers\TesoreriaCajaController::class, 'index'])->name('caja.index');
     Route::get('/caja/reporte/{moneda}', [\App\Http\Controllers\TesoreriaCajaController::class, 'reportePdf'])->whereIn('moneda', ['bs', 'divisas'])->name('caja.reporte_pdf');
     Route::post('/caja', [\App\Http\Controllers\TesoreriaCajaController::class, 'store'])->name('caja.store');
+    Route::get('/caja/cierre/previa', [\App\Http\Controllers\TesoreriaCajaController::class, 'cierrePrevia'])->name('caja.cierre.previa');
+    Route::post('/caja/cierre', [\App\Http\Controllers\TesoreriaCajaController::class, 'cerrarDia'])->name('caja.cierre.store');
+    Route::post('/caja/cierre/reabrir', [\App\Http\Controllers\TesoreriaCajaController::class, 'reabrirDia'])->name('caja.cierre.reabrir');
     Route::post('/caja/movimientos/{movimiento}/validar-cobranza', [\App\Http\Controllers\TesoreriaCajaController::class, 'validarCobranza'])->whereNumber('movimiento')->name('caja.validar_cobranza');
     Route::delete('/caja/movimientos/{movimiento}', [\App\Http\Controllers\TesoreriaCajaController::class, 'destroy'])->whereNumber('movimiento')->name('caja.destroy');
     Route::post('/ingreso-banco', [\App\Http\Controllers\TesoreriaController::class, 'storeIngresoBanco'])->name('ingreso_banco.store');

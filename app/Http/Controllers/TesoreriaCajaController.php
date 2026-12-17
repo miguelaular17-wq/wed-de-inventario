@@ -2,11 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CuadreCaja;
 use App\Models\FinanzasCatalogo;
 use App\Models\FlujoCaja;
 use App\Models\TesoreriaCaja;
+use App\Models\TesoreriaCajaCierre;
 use App\Models\TesoreriaCajaMovimiento;
 use App\Services\BcvRateService;
+use App\Services\TesoreriaCajaCierreService;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -111,6 +116,7 @@ class TesoreriaCajaController extends Controller
         }
 
         return view('tesoreria.caja', [
+            'cierreInfo' => $this->infoCierre($cajas, $fechaCorte),
             'cajas' => $cajas,
             'egresos' => $egresos,
             'ingresos' => $ingresos,
@@ -325,6 +331,7 @@ class TesoreriaCajaController extends Controller
         DB::transaction(function () use ($data, $monto, $monedaDivisa, $request) {
             /** @var TesoreriaCaja $caja */
             $caja = TesoreriaCaja::query()->lockForUpdate()->findOrFail((int) $data['caja_id']);
+            $this->exigirDiaAbierto($caja, $data['fecha'], 'fecha');
             $delta = $data['tipo'] === TesoreriaCajaMovimiento::INGRESO ? $monto : -$monto;
 
             if (! $caja->esBolivares() && $monedaDivisa) {
@@ -421,10 +428,16 @@ class TesoreriaCajaController extends Controller
                     'movimiento' => 'Al validar, la caja quedaría en negativo (saldo actual '.$caja->formatoSaldo().').',
                 ]);
             }
-            $mov->update([
+            $cambios = [
                 'validado_at' => now(),
                 'validado_por' => $request->user()?->id,
-            ]);
+            ];
+            // Si ese día ya se cerró, el movimiento entra con la fecha en que se valida (el día abierto),
+            // para no alterar el saldo con el que cerró la caja.
+            if ($caja->diaCerrado($mov->fecha)) {
+                $cambios['fecha'] = $caja->fechaLibroMinima();
+            }
+            $mov->update($cambios);
             $caja->recalcularSaldo();
         });
 
@@ -456,6 +469,7 @@ class TesoreriaCajaController extends Controller
         DB::transaction(function () use ($movimiento) {
             /** @var TesoreriaCaja $caja */
             $caja = TesoreriaCaja::query()->lockForUpdate()->findOrFail($movimiento->caja_id);
+            $this->exigirDiaAbierto($caja, $movimiento->fecha, 'movimiento');
             $delta = $movimiento->esIngreso() ? -$movimiento->monto : $movimiento->monto;
             $nuevo = round((float) $caja->saldo + $delta, 2);
             $this->borrarEspejoFinanzas($movimiento);
@@ -543,6 +557,170 @@ class TesoreriaCajaController extends Controller
             ->where('origen', FlujoCaja::ORIGEN_TESORERIA_CAJA)
             ->delete();
         $mov->forceFill(['flujo_caja_id' => null])->saveQuietly();
+    }
+
+    /**
+     * Vista previa del cierre de un día (JSON para el modal «Cerrar caja»).
+     */
+    public function cierrePrevia(Request $request, TesoreriaCajaCierreService $cierres): JsonResponse
+    {
+        abort_unless($cierres->disponible(), 503, 'Falta migrar la tabla de cierres de caja.');
+        $this->asegurarCajas();
+
+        $fecha = $this->fecha($request->query('fecha')) ?? now()->toDateString();
+        if ($fecha > now()->toDateString()) {
+            $fecha = now()->toDateString();
+        }
+
+        $cajas = [];
+        foreach ($cierres->previsualizar($fecha) as $p) {
+            $cajas[] = [
+                'id' => $p['caja']->id,
+                'es_bs' => $p['caja']->esBolivares(),
+                'ultimo_cierre' => $p['ultimo_cierre'],
+            ] + $p['calculo'];
+        }
+
+        return response()->json(['fecha' => $fecha, 'cajas' => $cajas]);
+    }
+
+    /**
+     * Cierra el día en ambas cajas: congela el saldo y lo deja como apertura del día siguiente.
+     */
+    public function cerrarDia(Request $request, TesoreriaCajaCierreService $cierres): RedirectResponse
+    {
+        abort_unless($cierres->disponible(), 503, 'Falta migrar la tabla de cierres de caja.');
+        $this->asegurarCajas();
+
+        $data = $request->validate([
+            'fecha' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'fisico_bs' => ['nullable', 'string', 'max:30'],
+            'fisico_usd' => ['nullable', 'string', 'max:30'],
+            'fisico_eur' => ['nullable', 'string', 'max:30'],
+            'observacion' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        try {
+            $creados = $cierres->cerrar($data['fecha'], $request->user(), [
+                'bs' => $data['fisico_bs'] ?? null,
+                'usd' => $data['fisico_usd'] ?? null,
+                'eur' => $data['fisico_eur'] ?? null,
+            ], $data['observacion'] ?? null);
+        } catch (\DomainException $e) {
+            return redirect()->route('tesoreria.caja.index')->withInput()->withErrors(['cierre' => $e->getMessage()]);
+        }
+
+        $dia = Carbon::parse($data['fecha'])->format('d/m/Y');
+        $sig = Carbon::parse($data['fecha'])->addDay()->format('d/m/Y');
+        $resumen = $creados->map(function (TesoreriaCajaCierre $c) {
+            $caja = $c->caja ?: TesoreriaCaja::query()->find($c->caja_id);
+            if ($caja && $caja->esBolivares()) {
+                return 'Bs. '.number_format($c->saldo_final, 2, ',', '.');
+            }
+
+            return '$'.number_format($c->saldo_final, 2, ',', '.').' · €'.number_format($c->saldo_final_eur, 2, ',', '.');
+        })->implode(' | ');
+
+        return redirect()->route('tesoreria.caja.index')
+            ->with('success', "Caja cerrada al {$dia}. Saldo de cierre (apertura del {$sig}): {$resumen}.");
+    }
+
+    /**
+     * Reabre el último día cerrado (código diario de la gerente).
+     */
+    public function reabrirDia(Request $request, TesoreriaCajaCierreService $cierres): RedirectResponse
+    {
+        abort_unless($cierres->disponible(), 503, 'Falta migrar la tabla de cierres de caja.');
+
+        $data = $request->validate([
+            'fecha' => ['required', 'date_format:Y-m-d'],
+            'codigo_gerente' => ['nullable', 'string', 'max:20'],
+        ]);
+
+        try {
+            $cierres->reabrir($data['fecha'], $request->user(), $data['codigo_gerente'] ?? null);
+        } catch (\DomainException $e) {
+            return redirect()->route('tesoreria.caja.index')->withErrors(['cierre' => $e->getMessage()]);
+        }
+
+        return redirect()->route('tesoreria.caja.index')
+            ->with('success', 'Caja reabierta: el '.Carbon::parse($data['fecha'])->format('d/m/Y').' vuelve a estar abierto.');
+    }
+
+    /**
+     * Datos del cierre para la vista: último cierre, historial reciente y arqueos pendientes.
+     *
+     * @param  \Illuminate\Support\Collection<int, TesoreriaCaja>  $cajas
+     * @return array<string, mixed>
+     */
+    private function infoCierre($cajas, string $fechaCorte): array
+    {
+        $info = [
+            'disponible' => Schema::hasTable('tesoreria_caja_cierres'),
+            'ultimo' => null,
+            'primer_cerrable' => null,
+            'historial' => collect(),
+            'arqueos_pendientes' => 0,
+            'hoy_cerrado' => false,
+        ];
+        if (! $info['disponible']) {
+            return $info;
+        }
+
+        foreach ($cajas as $caja) {
+            $h = $caja->fechaCerradaHasta();
+            if ($h !== null && ($info['ultimo'] === null || $h > $info['ultimo'])) {
+                $info['ultimo'] = $h;
+            }
+        }
+        $hoy = now()->toDateString();
+        $info['hoy_cerrado'] = $info['ultimo'] !== null && $info['ultimo'] >= $hoy;
+        $info['primer_cerrable'] = $info['ultimo'] ? Carbon::parse($info['ultimo'])->addDay()->toDateString() : null;
+
+        $info['historial'] = TesoreriaCajaCierre::query()
+            ->with(['caja:id,codigo,moneda', 'usuario:id,name'])
+            ->orderByDesc('fecha')->orderByDesc('id')
+            ->limit(24)
+            ->get();
+
+        if (Schema::hasTable('cuadres_caja')) {
+            $excluidas = array_map(
+                fn ($p) => mb_strtoupper(trim((string) $p), 'UTF-8'),
+                array_merge((array) config('cuadre_caja.cajas_ocultas', []), (array) config('cuadre_caja.cajas_sin_efectivo_tesoreria', []))
+            );
+            $info['arqueos_pendientes'] = CuadreCaja::query()
+                ->whereNull('conciliado_at')
+                ->where(fn ($q) => $q->whereNull('estado_tesoreria')->orWhere('estado_tesoreria', CuadreCaja::PENDIENTE))
+                ->whereDate('fecha_cierre', '>=', $fechaCorte)
+                ->get(['descripcion_caja', 'codigo_caja'])
+                ->reject(function ($c) use ($excluidas) {
+                    $nombre = mb_strtoupper(trim((string) ($c->descripcion_caja ?: $c->codigo_caja)), 'UTF-8');
+                    foreach ($excluidas as $p) {
+                        if ($p !== '' && str_contains($nombre, $p)) {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                })
+                ->count();
+        }
+
+        return $info;
+    }
+
+    /** Un día cerrado no admite altas ni bajas: el saldo con el que cerró no se puede mover. */
+    private function exigirDiaAbierto(TesoreriaCaja $caja, mixed $fecha, string $campo): void
+    {
+        $caja->olvidarCierres();
+        if (! $caja->diaCerrado($fecha instanceof \DateTimeInterface ? $fecha : (string) $fecha)) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            $campo => 'La caja ya está cerrada hasta el '.Carbon::parse($caja->fechaCerradaHasta())->format('d/m/Y')
+                .': no se pueden registrar ni quitar movimientos de un día cerrado. Para corregirlo reabre el cierre con el código de la gerente.',
+        ]);
     }
 
     private function asegurarCajas(): void

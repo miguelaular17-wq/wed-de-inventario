@@ -47,6 +47,23 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                 Nuevo Egreso
             </button>
+            @if(!empty($cierreInfo['disponible']))
+                @if(!$cierreInfo['hoy_cerrado'])
+                    <button type="button" id="tc-btn-cerrar-caja" onclick="tcAbrirCierre()" style="background-color:#7f1d1d; color:#fff; padding:10px 20px; border:none; border-radius:8px; cursor:pointer; font-weight:600; display:flex; align-items:center; gap:8px; box-shadow:0 2px 4px rgba(127,29,29,0.25);">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                        Cerrar caja
+                    </button>
+                @else
+                    <span style="background:#fef2f2; color:#991b1b; border:1px solid #fecaca; border-radius:8px; padding:9px 14px; font-weight:700; font-size:.85rem;">
+                        🔒 Caja cerrada al {{ \Carbon\Carbon::parse($cierreInfo['ultimo'])->format('d/m/Y') }}
+                    </span>
+                @endif
+                @if($cierreInfo['ultimo'])
+                    <button type="button" onclick="tcAbrirReapertura()" style="background:#fff; color:#475569; padding:9px 14px; border:1px solid #cbd5e1; border-radius:8px; cursor:pointer; font-weight:600; font-size:.82rem;">
+                        Reabrir {{ \Carbon\Carbon::parse($cierreInfo['ultimo'])->format('d/m') }}
+                    </button>
+                @endif
+            @endif
         </div>
     </div>
 
@@ -150,6 +167,77 @@
             </tfoot>
         </table>
     </div>
+
+    {{-- CIERRES DE CAJA --}}
+    @if(!empty($cierreInfo['disponible']) && $cierreInfo['historial']->isNotEmpty())
+        <div class="tc-modern" style="margin-bottom:28px;">
+            <table>
+                <thead>
+                    <tr><th colspan="8" class="tc-header-main">CIERRES DE CAJA · el saldo de cierre es el saldo de apertura del día siguiente</th></tr>
+                    <tr>
+                        <th>Día cerrado</th>
+                        <th>Caja</th>
+                        <th style="text-align:right;">Apertura</th>
+                        <th style="text-align:right;">Ingresos</th>
+                        <th style="text-align:right;">Egresos</th>
+                        <th style="text-align:right;">Saldo de cierre</th>
+                        <th>Cerró</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($cierreInfo['historial'] as $c)
+                        @php
+                            $esBsC = $c->caja?->esBolivares() ?? true;
+                            $simC = $esBsC ? 'Bs. ' : '$';
+                            $n = fn ($v) => number_format((float) $v, 2, ',', '.');
+                        @endphp
+                        <tr style="{{ $c->vigente() ? '' : 'opacity:.55;' }}">
+                            <td>
+                                <strong>{{ $c->fecha?->format('d/m/Y') }}</strong>
+                                @if($c->desde && $c->desde->ne($c->fecha))
+                                    <div class="muted" style="font-size:.7rem;">desde {{ $c->desde->format('d/m') }}</div>
+                                @endif
+                            </td>
+                            <td>{{ $esBsC ? 'BOLÍVARES' : 'DIVISAS' }}</td>
+                            <td style="text-align:right;">
+                                {{ $simC }}{{ $n($c->saldo_inicial) }}
+                                @if(!$esBsC && (abs($c->saldo_inicial_eur) > 0.004 || abs($c->saldo_final_eur) > 0.004 || abs($c->ingresos_eur) > 0.004 || abs($c->egresos_eur) > 0.004))
+                                    <div class="muted" style="font-size:.72rem;">€{{ $n($c->saldo_inicial_eur) }}</div>
+                                @endif
+                            </td>
+                            <td class="tc-ingreso" style="text-align:right;">
+                                +{{ $simC }}{{ $n($c->ingresos) }}
+                                @if(!$esBsC && abs($c->ingresos_eur) > 0.004)<div style="font-size:.72rem;">+€{{ $n($c->ingresos_eur) }}</div>@endif
+                            </td>
+                            <td class="tc-egreso" style="text-align:right;">
+                                −{{ $simC }}{{ $n($c->egresos) }}
+                                @if(!$esBsC && abs($c->egresos_eur) > 0.004)<div style="font-size:.72rem;">−€{{ $n($c->egresos_eur) }}</div>@endif
+                            </td>
+                            <td style="text-align:right; font-weight:800;">
+                                {{ $simC }}{{ $n($c->saldo_final) }}
+                                @if(!$esBsC && (abs($c->saldo_final_eur) > 0.004 || abs($c->saldo_inicial_eur) > 0.004))
+                                    <div style="font-size:.78rem;">€{{ $n($c->saldo_final_eur) }}</div>
+                                @endif
+                            </td>
+                            <td>
+                                {{ $c->usuario?->name ?: '—' }}
+                                <div class="muted" style="font-size:.7rem;">{{ $c->created_at?->format('d/m/Y H:i') }}</div>
+                                @if($c->observacion)<div class="muted" style="font-size:.7rem; max-width:200px;">{{ $c->observacion }}</div>@endif
+                            </td>
+                            <td>
+                                @if($c->vigente())
+                                    <span style="background:#fef2f2; color:#991b1b; border:1px solid #fecaca; border-radius:999px; padding:1px 8px; font-size:.68rem; font-weight:700;">CERRADO</span>
+                                @else
+                                    <span style="background:#f1f5f9; color:#64748b; border:1px solid #cbd5e1; border-radius:999px; padding:1px 8px; font-size:.68rem; font-weight:700;">REABIERTO</span>
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    @endif
 
     <form method="GET" action="{{ route('tesoreria.caja.index') }}" class="tc-filter" style="margin-bottom:16px; background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; box-shadow:0 1px 3px rgba(15,23,42,.04);">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1; min-width:0;">
@@ -399,7 +487,7 @@
                 </div>
                 <div style="flex:1;">
                     <label class="tc-lbl">Fecha</label>
-                    <input type="date" name="fecha" value="{{ old('fecha', now()->toDateString()) }}" max="{{ now()->toDateString() }}" required class="tc-inp">
+                    <input type="date" name="fecha" value="{{ old('fecha', now()->toDateString()) }}" max="{{ now()->toDateString() }}" @if(!empty($cierreInfo['primer_cerrable'])) min="{{ $cierreInfo['primer_cerrable'] }}" @endif required class="tc-inp">
                 </div>
             </div>
 
@@ -493,6 +581,119 @@
     </div>
 </div>
 
+@if(!empty($cierreInfo['disponible']))
+{{-- Modal Cerrar caja --}}
+<div id="tc-modal-cierre" class="tc-modal" onclick="if(event.target===this) tcCerrarCierre()">
+    <div class="tc-modal-box" style="max-width:680px;">
+        <button type="button" onclick="tcCerrarCierre()" aria-label="Cerrar" style="position:absolute; right:15px; top:15px; background:none; border:none; font-size:20px; cursor:pointer;">&times;</button>
+        <h3 style="margin:0 0 6px; font-size:1.1rem; color:#7f1d1d;">🔒 Cerrar caja</h3>
+        <p class="muted" style="margin:0 0 12px; font-size:.82rem;">
+            Congela el saldo de <strong>Bolívares y Divisas</strong>. Con el saldo con el que cierras hoy abres mañana.
+            Un día cerrado no admite ingresos, egresos ni cambios (se corrige reabriendo con el código de la gerente).
+        </p>
+
+        <form method="POST" action="{{ route('tesoreria.caja.cierre.store') }}" id="tc-form-cierre" onsubmit="return confirm('¿Cerrar la caja? Ese día quedará congelado y el saldo de cierre será la apertura del día siguiente.');">
+            @csrf
+            <div style="margin-bottom:10px; max-width:220px;">
+                <label class="tc-lbl">Día a cerrar</label>
+                <input type="date" name="fecha" id="tc-cierre-fecha" value="{{ now()->toDateString() }}" max="{{ now()->toDateString() }}" @if($cierreInfo['primer_cerrable']) min="{{ $cierreInfo['primer_cerrable'] }}" @endif required class="tc-inp" onchange="tcCargarPrevia()">
+            </div>
+
+            <div id="tc-cierre-previa" style="margin-bottom:12px;">
+                <div class="muted" style="font-size:.85rem;">Calculando…</div>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:10px;">
+                <button type="button" onclick="tcCerrarCierre()" style="padding:10px 20px; background-color:#f1f5f9; color:#475569; border:1px solid #cbd5e1; border-radius:6px; cursor:pointer; font-weight:500;">Cancelar</button>
+                <button type="submit" style="padding:10px 20px; background-color:#7f1d1d; color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:600;">Cerrar caja</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{{-- Modal Reabrir cierre --}}
+@if($cierreInfo['ultimo'])
+<div id="tc-modal-reabrir" class="tc-modal" onclick="if(event.target===this) tcCerrarReapertura()">
+    <div class="tc-modal-box" style="max-width:440px;">
+        <button type="button" onclick="tcCerrarReapertura()" aria-label="Cerrar" style="position:absolute; right:15px; top:15px; background:none; border:none; font-size:20px; cursor:pointer;">&times;</button>
+        <h3 style="margin:0 0 6px; font-size:1.05rem; color:var(--blue);">Reabrir el {{ \Carbon\Carbon::parse($cierreInfo['ultimo'])->format('d/m/Y') }}</h3>
+        <p class="muted" style="margin:0 0 12px; font-size:.82rem;">
+            Solo se puede reabrir el último día cerrado. Llama a la gerente y escribe el código del día. El cierre queda registrado como reabierto.
+        </p>
+        <form method="POST" action="{{ route('tesoreria.caja.cierre.reabrir') }}">
+            @csrf
+            <input type="hidden" name="fecha" value="{{ $cierreInfo['ultimo'] }}">
+            <div style="margin-bottom:12px;">
+                <label class="tc-lbl">Código de la gerente</label>
+                <input type="text" name="codigo_gerente" inputmode="numeric" maxlength="6" autocomplete="off" required class="tc-inp" placeholder="6 dígitos">
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:10px;">
+                <button type="button" onclick="tcCerrarReapertura()" style="padding:10px 20px; background-color:#f1f5f9; color:#475569; border:1px solid #cbd5e1; border-radius:6px; cursor:pointer; font-weight:500;">Cancelar</button>
+                <button type="submit" style="padding:10px 20px; background-color:#1a4273; color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:500;">Reabrir</button>
+            </div>
+        </form>
+    </div>
+</div>
+@endif
+
+<script>
+(function () {
+    const modalC = document.getElementById('tc-modal-cierre');
+    const previaBox = document.getElementById('tc-cierre-previa');
+    const urlPrevia = @json(route('tesoreria.caja.cierre.previa'));
+    let previa = null;
+
+    const num = (v) => new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+    const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+    function pintarPrevia() {
+        if (!previa) return;
+        let html = '<table style="width:100%; border-collapse:collapse; font-size:.85rem;"><thead><tr>'
+            + '<th style="text-align:left; padding:5px 8px; background:#f8fafc; border-bottom:1px solid #e2e8f0;">Caja</th>'
+            + '<th style="text-align:right; padding:5px 8px; background:#f8fafc; border-bottom:1px solid #e2e8f0;">Apertura</th>'
+            + '<th style="text-align:right; padding:5px 8px; background:#f8fafc; border-bottom:1px solid #e2e8f0;">Ingresos</th>'
+            + '<th style="text-align:right; padding:5px 8px; background:#f8fafc; border-bottom:1px solid #e2e8f0;">Egresos</th>'
+            + '<th style="text-align:right; padding:5px 8px; background:#f8fafc; border-bottom:1px solid #e2e8f0;">Saldo de cierre</th></tr></thead><tbody>';
+        previa.cajas.forEach(c => {
+            const s = c.es_bs ? 'Bs. ' : '$';
+            html += '<tr><td style="padding:5px 8px; border-bottom:1px solid #f1f5f9; font-weight:600;">' + (c.es_bs ? 'BOLÍVARES' : 'DIVISAS (USD)') + '</td>'
+                + '<td style="text-align:right; padding:5px 8px; border-bottom:1px solid #f1f5f9;">' + s + num(c.saldo_inicial) + '</td>'
+                + '<td style="text-align:right; padding:5px 8px; border-bottom:1px solid #f1f5f9; color:#15803d;">+' + s + num(c.ingresos) + '</td>'
+                + '<td style="text-align:right; padding:5px 8px; border-bottom:1px solid #f1f5f9; color:#b91c1c;">−' + s + num(c.egresos) + '</td>'
+                + '<td style="text-align:right; padding:5px 8px; border-bottom:1px solid #f1f5f9; font-weight:800;">' + s + num(c.saldo_final) + '</td></tr>';
+            if (!c.es_bs) {
+                html += '<tr><td style="padding:5px 8px; border-bottom:1px solid #f1f5f9; font-weight:600;">DIVISAS (EUR)</td>'
+                    + '<td style="text-align:right; padding:5px 8px; border-bottom:1px solid #f1f5f9;">€' + num(c.saldo_inicial_eur) + '</td>'
+                    + '<td style="text-align:right; padding:5px 8px; border-bottom:1px solid #f1f5f9; color:#15803d;">+€' + num(c.ingresos_eur) + '</td>'
+                    + '<td style="text-align:right; padding:5px 8px; border-bottom:1px solid #f1f5f9; color:#b91c1c;">−€' + num(c.egresos_eur) + '</td>'
+                    + '<td style="text-align:right; padding:5px 8px; border-bottom:1px solid #f1f5f9; font-weight:800;">€' + num(c.saldo_final_eur) + '</td></tr>';
+            }
+        });
+        html += '</tbody></table>';
+        const d = new Date(previa.fecha + 'T12:00:00'); d.setDate(d.getDate() + 1);
+        html += '<div class="muted" style="font-size:.78rem; margin-top:6px;">Estos saldos serán la apertura del ' + esc(d.toLocaleDateString('es-VE')) + '.</div>';
+        previaBox.innerHTML = html;
+    }
+
+    window.tcCargarPrevia = function () {
+        const f = document.getElementById('tc-cierre-fecha').value;
+        previaBox.innerHTML = '<div class="muted" style="font-size:.85rem;">Calculando…</div>';
+        fetch(urlPrevia + '?fecha=' + encodeURIComponent(f), { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+            .then(r => r.ok ? r.json() : Promise.reject())
+            .then(j => { previa = j; pintarPrevia(); })
+            .catch(() => { previaBox.innerHTML = '<div style="color:#b91c1c; font-size:.85rem;">No se pudo calcular el cierre. Recarga la página.</div>'; });
+    };
+    window.tcAbrirCierre = function () { modalC.classList.add('abierto'); tcCargarPrevia(); };
+    window.tcCerrarCierre = function () { modalC.classList.remove('abierto'); };
+
+    const modalR = document.getElementById('tc-modal-reabrir');
+    window.tcAbrirReapertura = function () { if (modalR) modalR.classList.add('abierto'); };
+    window.tcCerrarReapertura = function () { if (modalR) modalR.classList.remove('abierto'); };
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { tcCerrarCierre(); tcCerrarReapertura(); } });
+})();
+</script>
+@endif
+
 <script>
 (function () {
     const modal = document.getElementById('tc-modal');
@@ -563,7 +764,7 @@
     };
     monedaDivisa.addEventListener('change', actualizarLblDivisa);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') tcCerrarModal(); });
-    @if($errors->any())
+    @if($errors->any() && !$errors->has('cierre'))
         tcAbrirModal(@json(old('tipo', 'egreso')));
     @endif
 })();
