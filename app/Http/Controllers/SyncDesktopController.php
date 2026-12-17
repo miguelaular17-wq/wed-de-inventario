@@ -28,6 +28,24 @@ class SyncDesktopController extends Controller
         return $this->dir().'/'.config('sync_desktop.exe_name');
     }
 
+    private function zipPath(): string
+    {
+        return $this->dir().'/'.config('sync_desktop.zip_name', 'WinSyncService_Instalador.zip');
+    }
+
+    /** Prefiere el ZIP onedir; si no hay, el .exe suelto (clientes viejos). */
+    private function paquetePath(): ?string
+    {
+        if ($this->disk()->exists($this->zipPath())) {
+            return $this->zipPath();
+        }
+        if ($this->disk()->exists($this->exePath())) {
+            return $this->exePath();
+        }
+
+        return null;
+    }
+
     private function tokenOk(Request $request): bool
     {
         $esperado = trim((string) config('sync_desktop.token'));
@@ -67,7 +85,7 @@ class SyncDesktopController extends Controller
         if (! is_array($data)) {
             return ['version' => '0.0.0', 'publicado' => false];
         }
-        $data['publicado'] = $this->disk()->exists($this->exePath())
+        $data['publicado'] = $this->paquetePath() !== null
             && ! empty($data['version'])
             && (string) $data['version'] !== '0.0.0';
 
@@ -149,18 +167,20 @@ class SyncDesktopController extends Controller
         return response()->json($manifest);
     }
 
-    /** Descarga del .exe (token requerido). */
+    /** Descarga del paquete (ZIP onedir o .exe). Token requerido. */
     public function download(Request $request): StreamedResponse
     {
         $this->abortSinToken($request);
-        $path = $this->exePath();
-        if (! $this->disk()->exists($path)) {
+        $path = $this->paquetePath();
+        if ($path === null) {
             abort(404, 'No hay instalador publicado');
         }
 
+        $name = basename($path);
+
         return $this->disk()->download(
             $path,
-            config('sync_desktop.exe_name'),
+            $name,
             ['Content-Type' => 'application/octet-stream']
         );
     }
@@ -185,41 +205,66 @@ class SyncDesktopController extends Controller
 
         if ($ext === 'exe') {
             $this->disk()->putFileAs($dir, $file, config('sync_desktop.exe_name'));
+            if ($this->disk()->exists($this->zipPath())) {
+                $this->disk()->delete($this->zipPath());
+            }
+            $filename = config('sync_desktop.exe_name');
+            $size = $this->disk()->size($this->exePath());
         } else {
-            $tmpZip = storage_path('app/'.$dir.'/upload.zip');
-            @mkdir(dirname($tmpZip), 0775, true);
-            $file->move(dirname($tmpZip), 'upload.zip');
+            // Guardar el ZIP completo (onedir: exe + _internal). Extraer solo el
+            // .exe dejaba el auto-update sin el código Python.
+            $this->disk()->putFileAs($dir, $file, config('sync_desktop.zip_name', 'WinSyncService_Instalador.zip'));
+            $tmpZip = storage_path('app/'.$this->zipPath());
             $zip = new \ZipArchive;
             if ($zip->open($tmpZip) !== true) {
-                @unlink($tmpZip);
+                $this->disk()->delete($this->zipPath());
 
                 return back()->withErrors(['paquete' => 'No se pudo abrir el ZIP.']);
             }
             $found = false;
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $name = $zip->getNameIndex($i);
-                if (str_ends_with(strtolower($name), '.exe')) {
+                if (str_ends_with(strtolower((string) $name), 'winsyncservice.exe')
+                    || (str_ends_with(strtolower((string) $name), '.exe') && ! str_contains(strtolower((string) $name), '/'))) {
                     $content = $zip->getFromIndex($i);
-                    $this->disk()->put($this->exePath(), $content);
-                    $found = true;
-                    break;
+                    if ($content !== false) {
+                        $this->disk()->put($this->exePath(), $content);
+                        $found = true;
+                        break;
+                    }
+                }
+            }
+            if (! $found) {
+                for ($i = 0; $i < $zip->numFiles; $i++) {
+                    $name = $zip->getNameIndex($i);
+                    if (str_ends_with(strtolower((string) $name), '.exe')) {
+                        $content = $zip->getFromIndex($i);
+                        if ($content !== false) {
+                            $this->disk()->put($this->exePath(), $content);
+                            $found = true;
+                            break;
+                        }
+                    }
                 }
             }
             $zip->close();
-            @unlink($tmpZip);
             if (! $found) {
+                $this->disk()->delete($this->zipPath());
+
                 return back()->withErrors(['paquete' => 'El ZIP no contiene un .exe.']);
             }
+            $filename = config('sync_desktop.zip_name', 'WinSyncService_Instalador.zip');
+            $size = $this->disk()->size($this->zipPath());
         }
 
-        $size = $this->disk()->exists($this->exePath()) ? $this->disk()->size($this->exePath()) : 0;
         $manifest = [
             'version' => $request->version,
             'notes' => (string) ($request->notes ?? ''),
             'published_at' => now()->toIso8601String(),
-            'filename' => config('sync_desktop.exe_name'),
+            'filename' => $filename,
             'size' => $size,
             'published_by' => $request->user()?->email,
+            'formato' => $ext === 'zip' ? 'onedir-zip' : 'exe',
         ];
         $this->disk()->put($this->manifestPath(), json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
 

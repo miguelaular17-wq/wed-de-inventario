@@ -60,6 +60,13 @@ class TesoreriaCajaController extends Controller
         }
 
         $cajas = TesoreriaCaja::query()->orderBy('orden')->orderBy('id')->get();
+        $fechaCorte = $cajas->pluck('fecha_corte')->filter()->min()?->toDateString() ?: '2026-12-09';
+        if ($desde < $fechaCorte) {
+            $desde = $fechaCorte;
+            if ($hasta < $desde) {
+                $hasta = $desde;
+            }
+        }
 
         $base = TesoreriaCajaMovimiento::query()
             ->with(['caja', 'usuario:id,name'])
@@ -85,8 +92,6 @@ class TesoreriaCajaController extends Controller
             ->orderByDesc('id');
 
         // Cobranza pendiente de validar solo sale en el bloque de pendientes (no en el historial ni en totales).
-        $fechaCorte = $cajas->pluck('fecha_corte')->filter()->min()?->toDateString() ?: '2026-12-09';
-
         if (Schema::hasColumn('tesoreria_caja_movimientos', 'validado_at')) {
             $base->where(function ($w) {
                 $w->whereNull('origen')
@@ -137,6 +142,7 @@ class TesoreriaCajaController extends Controller
                 'hasta' => $hasta,
                 'q' => $q,
             ],
+            'fechaCorteMin' => $fechaCorte,
         ]);
     }
 
@@ -158,6 +164,22 @@ class TesoreriaCajaController extends Controller
             [$desde, $hasta] = [$hasta, $desde];
         }
 
+        // El saldo_inicial ya resume todo lo anterior al corte. Si el reporte
+        // empieza antes, esos movimientos se sumarían otra vez y el PDF queda inflado.
+        $fechaCorte = $caja->fecha_corte?->toDateString();
+        $desdeSolicitado = $desde;
+        $avisoCorte = null;
+        if ($fechaCorte && $desde < $fechaCorte) {
+            $desde = $fechaCorte;
+            $avisoCorte = 'El reporte empieza en el corte del '
+                .\Carbon\Carbon::parse($fechaCorte)->format('d/m/Y')
+                .' (pediste desde '.\Carbon\Carbon::parse($desdeSolicitado)->format('d/m/Y').'). '
+                .'El saldo inicial del corte ya incluye lo anterior; no se vuelve a sumar.';
+        }
+        if ($hasta < $desde) {
+            $hasta = $desde;
+        }
+
         $soloValidados = function ($query): void {
             if (Schema::hasColumn('tesoreria_caja_movimientos', 'validado_at')) {
                 $query->where(function ($w) {
@@ -168,8 +190,7 @@ class TesoreriaCajaController extends Controller
             }
         };
 
-        // Saldo inicial al comienzo del período [desde, hasta].
-        $fechaCorte = $caja->fecha_corte?->toDateString();
+        // Saldo inicial al comienzo del período [desde, hasta] (siempre >= corte).
         $prevQuery = TesoreriaCajaMovimiento::query()
             ->where('caja_id', $caja->id)
             ->whereDate('fecha', '<', $desde);
@@ -254,6 +275,7 @@ class TesoreriaCajaController extends Controller
             'totales' => $totales,
             'filas' => $filas,
             'etiquetas' => $etiquetas,
+            'avisoCorte' => $avisoCorte,
             'generadoEn' => now()->format('d/m/Y H:i'),
         ])->setPaper('letter', 'landscape');
 

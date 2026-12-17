@@ -62,14 +62,25 @@ class SyncService:
                     config.get("sync_categorias", False) or es_sede_maestra_catalogo(sede_actual)
                 )
                 if sync_stock or sync_cats:
-                    alm = config.get("almacen") or "?"
+                    from utils.constants import codigo_almacen
+                    alm = config.get("almacen") or codigo_almacen(sede_actual) or "01"
                     logger.info(
                         f"[Apertura] ▶ Módulo: Stock / Inventario (sede {sede_actual or '?'} · almacén {alm}"
                         + (" · stock" if sync_stock else "")
                         + (" · categorías" if sync_cats else "")
                         + ")"
                     )
-                    success = SnapshotService.execute()
+                    # No marcar success=False: si stock se cuelga/falla, el resto del día debe seguir
+                    # (ventas/cobranzas) y no reintentar toda la apertura en bucle.
+                    try:
+                        ok_stock = SnapshotService.execute()
+                        if not ok_stock:
+                            logger.error(
+                                "[Apertura] Stock/Inventario no terminó bien. "
+                                "Se continúa con cobranzas/clientes; el stock se reintentará en el periódico."
+                            )
+                    except Exception as e:
+                        logger.error(f"[Apertura] Error en SnapshotService: {e}")
                     self.last_detalle["stock"] = time.time()
                 else:
                     logger.info("[Apertura] ⏭ Módulo Stock/Inventario y categorías desactivados. Saltando.")

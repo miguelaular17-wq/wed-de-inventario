@@ -50,6 +50,7 @@ def cargar_perfil(sede: str):
         # Categoría/subcategoría: Doral ON por defecto; el resto lo activa en la UI si quiere.
         "sync_categorias": es_doral,
         "almacen": codigo_almacen(nombre),
+        "snapshot_timeout_s": 600,
         "sync_precios": precios,
         "sync_compras": compras,
         # JRZ (compras=True): también periódico para refrescar CxP Suite.

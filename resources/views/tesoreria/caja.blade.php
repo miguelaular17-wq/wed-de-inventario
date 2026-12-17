@@ -243,7 +243,7 @@
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1; min-width:0;">
             <label style="display:inline-flex; align-items:center; gap:5px; font-weight:600; color:#475569; font-size:.82rem; white-space:nowrap;">
                 Desde
-                <input type="date" id="tc-filtro-desde" name="desde" value="{{ $filtros['desde'] }}" style="padding:6px 8px; font-size:.84rem;">
+                <input type="date" id="tc-filtro-desde" name="desde" value="{{ $filtros['desde'] }}" @if(!empty($fechaCorteMin)) min="{{ $fechaCorteMin }}" @endif style="padding:6px 8px; font-size:.84rem;">
             </label>
             <label style="display:inline-flex; align-items:center; gap:5px; font-weight:600; color:#475569; font-size:.82rem; white-space:nowrap;">
                 Hasta

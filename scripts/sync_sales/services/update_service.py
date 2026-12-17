@@ -14,7 +14,7 @@ from utils.logger import AppLogger
 
 
 class UpdateService:
-    """Trae credenciales de la nube y actualiza el .exe desde la web."""
+    """Trae credenciales de la nube y actualiza el paquete onedir desde la web."""
 
     @staticmethod
     def _base_url():
@@ -126,6 +126,14 @@ class UpdateService:
         return parts(remote) > parts(local)
 
     @staticmethod
+    def _es_zip(path: str) -> bool:
+        try:
+            with open(path, "rb") as f:
+                return f.read(4) == b"PK\x03\x04"
+        except OSError:
+            return False
+
+    @staticmethod
     def download_and_apply(progress_cb=None):
         logger = AppLogger.get_logger()
         if not getattr(sys, "frozen", False):
@@ -154,9 +162,9 @@ class UpdateService:
         )
         ctx = ssl.create_default_context()
         tmp_dir = tempfile.mkdtemp(prefix="jrz_sync_upd_")
-        new_exe = os.path.join(tmp_dir, "WinSyncService_new.exe")
+        descarga = os.path.join(tmp_dir, "paquete_descarga.bin")
         last_pct = -1
-        with urllib.request.urlopen(req, timeout=600, context=ctx) as resp, open(new_exe, "wb") as out:
+        with urllib.request.urlopen(req, timeout=600, context=ctx) as resp, open(descarga, "wb") as out:
             total = int(resp.headers.get("Content-Length") or 0)
             done = 0
             while True:
@@ -175,36 +183,91 @@ class UpdateService:
         if last_pct < 100:
             report("Descargando... 100%")
 
-        if os.path.getsize(new_exe) < 1_000_000:
+        if os.path.getsize(descarga) < 1_000_000:
             raise RuntimeError("El archivo descargado parece incompleto.")
 
         current = os.path.abspath(sys.executable)
         bat = os.path.join(BASE_DIR, "_aplicar_update.bat")
-        # Reintenta el copy: el .exe viejo puede seguir bloqueado unos segundos.
-        bat_body = (
-            "@echo off\n"
-            "setlocal\n"
-            f'set "SRC={new_exe}"\n'
-            f'set "DST={current}"\n'
-            "set /a N=0\n"
-            ":retry\n"
-            "set /a N+=1\n"
-            "timeout /t 2 /nobreak >nul\n"
-            'copy /y "%SRC%" "%DST%" >nul\n'
-            "if errorlevel 1 (\n"
-            "  if %N% LSS 30 goto retry\n"
-            "  exit /b 1\n"
-            ")\n"
-            'start "" "%DST%"\n'
-            'del /q "%SRC%" >nul 2>&1\n'
-            'del /q "%~f0" >nul 2>&1\n'
-        )
+        es_zip = UpdateService._es_zip(descarga)
+
+        if es_zip:
+            zip_path = os.path.join(tmp_dir, "WinSyncService_Instalador.zip")
+            os.replace(descarga, zip_path)
+            ps1 = os.path.join(tmp_dir, "_aplicar_update.ps1")
+            with open(ps1, "w", encoding="utf-8") as f:
+                f.write(
+                    "$ErrorActionPreference = 'Stop'\n"
+                    f"$zip = {json.dumps(zip_path)}\n"
+                    f"$dst = {json.dumps(BASE_DIR)}\n"
+                    "$tmp = Join-Path $env:TEMP ('jrz_upd_' + [guid]::NewGuid().ToString())\n"
+                    "New-Item -ItemType Directory -Path $tmp | Out-Null\n"
+                    "Add-Type -AssemblyName System.IO.Compression.FileSystem\n"
+                    "[System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)\n"
+                    "$raiz = $tmp\n"
+                    "$kids = @(Get-ChildItem -LiteralPath $tmp)\n"
+                    "if ($kids.Count -eq 1 -and $kids[0].PSIsContainer) { $raiz = $kids[0].FullName }\n"
+                    "$keep = @('config.json','state.json','sync.log')\n"
+                    "Get-ChildItem -LiteralPath $raiz -Force | ForEach-Object {\n"
+                    "  if ($keep -contains $_.Name -or $_.Name -like 'sync.log*') { return }\n"
+                    "  $target = Join-Path $dst $_.Name\n"
+                    "  if ($_.PSIsContainer) {\n"
+                    "    if (Test-Path -LiteralPath $target) {\n"
+                    "      Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue\n"
+                    "    }\n"
+                    "    Copy-Item -LiteralPath $_.FullName -Destination $target -Recurse -Force\n"
+                    "  } else {\n"
+                    "    Copy-Item -LiteralPath $_.FullName -Destination $target -Force\n"
+                    "  }\n"
+                    "}\n"
+                    "Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue\n"
+                )
+            bat_body = (
+                "@echo off\n"
+                "setlocal\n"
+                f'set "PS1={ps1}"\n'
+                f'set "EXE={current}"\n'
+                f'set "ZIP={zip_path}"\n'
+                "set /a N=0\n"
+                ":retry\n"
+                "set /a N+=1\n"
+                "timeout /t 2 /nobreak >nul\n"
+                'powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%"\n'
+                "if errorlevel 1 (\n"
+                "  if %N% LSS 30 goto retry\n"
+                "  exit /b 1\n"
+                ")\n"
+                'start "" "%EXE%"\n'
+                'del /q "%ZIP%" >nul 2>&1\n'
+                'del /q "%PS1%" >nul 2>&1\n'
+                'del /q "%~f0" >nul 2>&1\n'
+            )
+        else:
+            new_exe = os.path.join(tmp_dir, "WinSyncService_new.exe")
+            os.replace(descarga, new_exe)
+            bat_body = (
+                "@echo off\n"
+                "setlocal\n"
+                f'set "SRC={new_exe}"\n'
+                f'set "DST={current}"\n'
+                "set /a N=0\n"
+                ":retry\n"
+                "set /a N+=1\n"
+                "timeout /t 2 /nobreak >nul\n"
+                'copy /y "%SRC%" "%DST%" >nul\n'
+                "if errorlevel 1 (\n"
+                "  if %N% LSS 30 goto retry\n"
+                "  exit /b 1\n"
+                ")\n"
+                'start "" "%DST%"\n'
+                'del /q "%SRC%" >nul 2>&1\n'
+                'del /q "%~f0" >nul 2>&1\n'
+            )
+
         with open(bat, "w", encoding="utf-8") as f:
             f.write(bat_body)
 
         report("Reiniciando con la nueva versión...")
         logger.info(f"[Update] Aplicando versión {info.get('version')}...")
-        # DETACHED: el bat sigue vivo aunque cerremos este proceso.
         flags = 0
         if hasattr(subprocess, "DETACHED_PROCESS"):
             flags |= subprocess.DETACHED_PROCESS

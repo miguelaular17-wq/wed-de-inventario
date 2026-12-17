@@ -30,5 +30,8 @@ return [
 
     'storage_dir' => 'sync-desktop',
     'exe_name' => 'WinSyncService.exe',
+    // Paquete onedir completo (exe + _internal). Sin esto el auto-update solo
+    // reemplaza el launcher y el código Python no cambia.
+    'zip_name' => 'WinSyncService_Instalador.zip',
     'manifest_name' => 'manifest.json',
 ];

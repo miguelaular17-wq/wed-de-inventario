@@ -10,7 +10,7 @@ CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 STATE_PATH = os.path.join(BASE_DIR, "state.json")
 SEDES_DIR = os.path.join(BASE_DIR, "sedes")
 
-APP_VERSION = "2.6.7"
+APP_VERSION = "2.6.8"
 APP_NAME = "JRZ-TECH Sync"
 
 DEFAULT_UPDATE_URL = "https://wed-de-inventario.onrender.com"

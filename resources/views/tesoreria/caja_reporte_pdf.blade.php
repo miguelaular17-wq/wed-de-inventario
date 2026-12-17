@@ -65,6 +65,9 @@
                 <p class="hdr-title">Caja Principal Tesorería — {{ $esBs ? 'Bolívares (Bs)' : 'Divisas (USD / EUR)' }}</p>
                 <p class="hdr-sub">Movimientos cronológicos de ingresos y egresos · Período: {{ $desdeFmt }}{{ $desde !== $hasta ? ' al '.$hastaFmt : '' }}</p>
                 <p class="hdr-sub" style="font-size:8.5px;">Generado: {{ $generadoEn }} · Total movimientos: {{ count($filas) }}</p>
+                @if(!empty($avisoCorte))
+                    <p class="hdr-sub" style="font-size:8.5px; color:#b45309;">{{ $avisoCorte }}</p>
+                @endif
             </td>
             @if($logoDer)
                 <td style="width:170px; vertical-align:middle; text-align:right;">
