@@ -163,6 +163,86 @@ class NominaLiquidacionComision extends Model
         return round(max(0, (float) $this->abonos - $this->bonoProductosMeta()), 2);
     }
 
+    /**
+     * Desglose de abonos de la quincena: meta automática (solo lectura) y bonos que se pueden anular.
+     *
+     * @return list<array{tipo: string, comentario: string, monto: float, origen: ?string, id: ?int}>
+     */
+    public function lineasBono(): array
+    {
+        $periodo = $this->periodo;
+        $empleadoId = (int) $this->empleado_id;
+        if (! $periodo || $empleadoId <= 0) {
+            return [];
+        }
+
+        $lineas = [];
+        $meta = $this->bonoProductosMeta();
+        if ($meta > 0.009) {
+            $lineas[] = [
+                'tipo' => 'Meta',
+                'comentario' => 'Bono de productos meta (sale de las ventas)',
+                'monto' => $meta,
+                'origen' => null,
+                'id' => null,
+            ];
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('nomina_empleado_ajustes')) {
+            $bonos = NominaEmpleadoAjuste::query()
+                ->where('empleado_id', $empleadoId)
+                ->where('tipo', NominaEmpleadoAjuste::TIPO_BONIFICACION)
+                ->where('destino', NominaEmpleadoAjuste::DESTINO_COMISION)
+                ->where('estado', NominaEmpleadoAjuste::APLICADO)
+                ->where('nomina_periodo_id', $periodo->id)
+                ->orderBy('id')
+                ->get();
+
+            foreach ($bonos as $bono) {
+                $lineas[] = [
+                    'tipo' => 'Bono',
+                    'comentario' => trim((string) $bono->motivo) !== '' ? (string) $bono->motivo : 'Bono de comisión',
+                    'monto' => round((float) $bono->monto, 2),
+                    'origen' => 'ajuste',
+                    'id' => (int) $bono->id,
+                ];
+            }
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('nomina_comision_abonos')) {
+            $abonos = NominaComisionAbono::query()
+                ->where('empleado_id', $empleadoId)
+                ->where('estado', 'APLICADO')
+                ->where('periodo_id', $periodo->id)
+                ->orderBy('id')
+                ->get();
+
+            foreach ($abonos as $abono) {
+                $lineas[] = [
+                    'tipo' => 'Abono',
+                    'comentario' => trim((string) $abono->motivo) !== '' ? (string) $abono->motivo : 'Abono de comisión',
+                    'monto' => round((float) $abono->monto, 2),
+                    'origen' => 'abono',
+                    'id' => (int) $abono->id,
+                ];
+            }
+        }
+
+        $suma = round(array_sum(array_column($lineas, 'monto')), 2);
+        $resto = round((float) $this->abonos - $suma, 2);
+        if (abs($resto) >= 0.01) {
+            $lineas[] = [
+                'tipo' => 'Bono',
+                'comentario' => 'Otros abonos de la quincena',
+                'monto' => $resto,
+                'origen' => null,
+                'id' => null,
+            ];
+        }
+
+        return $lineas;
+    }
+
     public function comisionSt(): float
     {
         $snap = $this->snapshot ?? [];

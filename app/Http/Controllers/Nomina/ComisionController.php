@@ -9,6 +9,7 @@ use App\Models\Nomina\NominaLiquidacionComision;
 use App\Models\Nomina\NominaPagoManual;
 use App\Models\Nomina\NominaPeriodo;
 use App\Services\BcvRateService;
+use App\Models\Nomina\NominaComisionAbono;
 use App\Models\Nomina\NominaComisionDescuento;
 use App\Models\Nomina\NominaEmpleadoAjuste;
 use App\Models\Nomina\NominaPrestamoPlan;
@@ -342,8 +343,13 @@ class ComisionController extends Controller
         }
 
         if ($periodo->estado !== NominaPeriodo::ABIERTO) {
-            $this->periods->recalcularComisiones($periodo, auth()->id());
-            $mensaje .= ' Comisiones recalculadas.';
+            if ($data['concepto'] === 'bono') {
+                $this->refrescarLiquidacionTrasBono($periodo, $empleado);
+                $mensaje .= ' Se actualizó solo la comisión de esa persona.';
+            } else {
+                $this->periods->recalcularComisiones($periodo, auth()->id());
+                $mensaje .= ' Comisiones recalculadas.';
+            }
         }
 
         return $volver()->with('status', $mensaje);
@@ -360,7 +366,10 @@ class ComisionController extends Controller
         $this->ajustes->quitarBonoComision($ajuste, $periodo);
 
         if ($periodo->estado !== NominaPeriodo::ABIERTO) {
-            $this->periods->recalcularComisiones($periodo, auth()->id());
+            $empleado = NominaEmpleado::query()->find($ajuste->empleado_id);
+            if ($empleado) {
+                $this->refrescarLiquidacionTrasBono($periodo, $empleado);
+            }
         }
 
         return redirect()
@@ -460,6 +469,112 @@ class ComisionController extends Controller
         return redirect()
             ->route('nomina.comisiones.show', $periodo)
             ->with('status', $mensaje);
+    }
+
+    public function opcionesBono(NominaPeriodo $periodo, NominaEmpleado $empleado): JsonResponse
+    {
+        $liq = NominaLiquidacionComision::query()
+            ->where('periodo_id', $periodo->id)
+            ->where('empleado_id', $empleado->id)
+            ->first();
+        if ($liq) {
+            $liq->setRelation('periodo', $periodo);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'lineas' => $liq ? $liq->lineasBono() : [],
+            'monto' => $liq ? round((float) $liq->abonos, 2) : 0,
+            'bono_manual' => $liq ? $liq->bonoManual() : 0,
+            'bono_meta' => $liq ? $liq->bonoProductosMeta() : 0,
+        ]);
+    }
+
+    public function agregarBono(Request $request, NominaPeriodo $periodo, NominaEmpleado $empleado): JsonResponse
+    {
+        if ($msg = $this->mensajeSiNoEditable($periodo)) {
+            return response()->json(['ok' => false, 'message' => $msg], 422);
+        }
+
+        $data = $request->validate([
+            'monto' => ['required', 'numeric', 'min:0.01'],
+            'motivo' => ['required', 'string', 'max:500'],
+        ]);
+
+        if (! $empleado->generaComision()) {
+            return response()->json(['ok' => false, 'message' => 'Esa persona no genera comisión.'], 422);
+        }
+
+        $motivo = trim((string) $data['motivo']);
+        if ($motivo === '') {
+            return response()->json(['ok' => false, 'message' => 'Indica el motivo del bono.'], 422);
+        }
+
+        try {
+            $this->registrarBonoComision(
+                $empleado,
+                $periodo->fecha_fin->toDateString(),
+                round((float) $data['monto'], 2),
+                $motivo
+            );
+        } catch (ValidationException $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => collect($e->errors())->flatten()->first() ?: 'No se pudo guardar el bono.',
+            ], 422);
+        }
+
+        return $this->responderBonoActualizado(
+            $periodo,
+            $empleado,
+            'Bono de $'.number_format((float) $data['monto'], 2).' agregado a '.$empleado->nombre().'.'
+        );
+    }
+
+    public function anularBono(Request $request, NominaPeriodo $periodo, NominaEmpleado $empleado): JsonResponse
+    {
+        if ($msg = $this->mensajeSiNoEditable($periodo)) {
+            return response()->json(['ok' => false, 'message' => $msg], 422);
+        }
+
+        $data = $request->validate([
+            'origen' => ['required', 'in:ajuste,abono'],
+            'id' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $id = (int) $data['id'];
+        try {
+            if ($data['origen'] === 'ajuste') {
+                $ajuste = NominaEmpleadoAjuste::query()
+                    ->where('empleado_id', $empleado->id)
+                    ->findOrFail($id);
+                $this->ajustes->quitarBonoComision($ajuste, $periodo);
+            } else {
+                $abono = NominaComisionAbono::query()
+                    ->where('empleado_id', $empleado->id)
+                    ->findOrFail($id);
+                $pertenece = (int) $abono->periodo_id === (int) $periodo->id
+                    || ($abono->estado === 'PENDIENTE'
+                        && $abono->fecha
+                        && $abono->fecha->toDateString() >= $periodo->fecha_inicio->toDateString()
+                        && $abono->fecha->toDateString() <= $periodo->fecha_fin->toDateString());
+                if (! $pertenece) {
+                    throw ValidationException::withMessages([
+                        'abono' => 'Ese abono no está en esta quincena.',
+                    ]);
+                }
+                $abono->estado = 'CANCELADO';
+                $abono->periodo_id = null;
+                $abono->save();
+            }
+        } catch (ValidationException $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => collect($e->errors())->flatten()->first() ?: 'No se pudo anular el bono.',
+            ], 422);
+        }
+
+        return $this->responderBonoActualizado($periodo, $empleado, 'Bono anulado. Se actualizó solo esta persona.');
     }
 
     public function opcionesDeduccion(NominaPeriodo $periodo, NominaEmpleado $empleado): JsonResponse
@@ -836,16 +951,8 @@ class ComisionController extends Controller
             NominaEmpleadoAjuste::TIPO_BONIFICACION
         );
 
-        $abonosExtra = 0.0;
-        if (Schema::hasTable('nomina_comision_abonos')) {
-            $abonosExtra = (float) \App\Models\Nomina\NominaComisionAbono::query()
-                ->where('empleado_id', $empleado->id)
-                ->where('periodo_id', $periodo->id)
-                ->where('estado', 'APLICADO')
-                ->sum('monto');
-        }
-
-        $abonos = round($abonosAjuste + $abonosExtra, 2);
+        $abonosExtra = $this->aplicarAbonosComisionEmpleado($periodo, $empleado);
+        $abonos = round($abonosAjuste + $abonosExtra + $liq->bonoProductosMeta(), 2);
         $comisionTotal = round((float) $liq->comision_total, 2);
         $bruto = round($comisionTotal + $abonos, 2);
         $modo = (string) ($liq->modo ?: $empleado->modo_comision);
@@ -878,6 +985,91 @@ class ComisionController extends Controller
         return $liq->fresh();
     }
 
+    private function responderBonoActualizado(NominaPeriodo $periodo, NominaEmpleado $empleado, string $mensaje): JsonResponse
+    {
+        $liqAntes = NominaLiquidacionComision::query()
+            ->where('periodo_id', $periodo->id)
+            ->where('empleado_id', $empleado->id)
+            ->first();
+
+        $liq = $periodo->estado === NominaPeriodo::ABIERTO
+            ? $liqAntes
+            : $this->refrescarLiquidacionTrasBono($periodo, $empleado);
+
+        if ($liq) {
+            $liq->setRelation('periodo', $periodo);
+        }
+
+        $abonos = $liq ? round((float) $liq->abonos, 2) : 0.0;
+        $lineas = $liq ? $liq->lineasBono() : [];
+
+        return response()->json([
+            'ok' => true,
+            'message' => $mensaje,
+            'empleado_id' => (int) $empleado->id,
+            'abonos' => $abonos,
+            'bono_manual' => $liq ? $liq->bonoManual() : 0.0,
+            'bono_meta' => $liq ? $liq->bonoProductosMeta() : 0.0,
+            'lineas' => $lineas,
+            'retencion' => $liq ? round((float) $liq->retencion, 2) : null,
+            'total_pagar' => $liq ? $liq->totalPagarNeto() : null,
+            'comision_total' => $liq ? round((float) $liq->comision_total, 2) : null,
+            'delta_abonos' => $liq && $liqAntes
+                ? round((float) $liq->abonos - (float) $liqAntes->abonos, 2)
+                : 0.0,
+            'delta_retencion' => $liq && $liqAntes
+                ? round((float) $liq->retencion - (float) $liqAntes->retencion, 2)
+                : 0.0,
+            'delta_pagar' => $liq && $liqAntes
+                ? round($liq->totalPagarNeto() - $liqAntes->totalPagarNeto(), 2)
+                : 0.0,
+        ]);
+    }
+
+    private function aplicarAbonosComisionEmpleado(NominaPeriodo $periodo, NominaEmpleado $empleado): float
+    {
+        if (! Schema::hasTable('nomina_comision_abonos')) {
+            return 0.0;
+        }
+
+        $inicio = $periodo->fecha_inicio->toDateString();
+        $fin = $periodo->fecha_fin->toDateString();
+        $pago = $periodo->fecha_pago_comision?->toDateString()
+            ?? $periodo->fecha_fin?->copy()->addDays(3)->toDateString();
+        if ($pago && $pago > $fin) {
+            $fin = $pago;
+        }
+
+        $query = NominaComisionAbono::query()
+            ->where('empleado_id', $empleado->id)
+            ->where('estado', '!=', 'CANCELADO')
+            ->where(function ($q) use ($periodo, $inicio, $fin) {
+                $q->where(function ($ya) use ($periodo) {
+                    $ya->where('periodo_id', $periodo->id)
+                        ->whereIn('estado', ['PENDIENTE', 'APLICADO']);
+                })->orWhere(function ($q2) use ($inicio, $fin) {
+                    $q2->where('estado', 'PENDIENTE')
+                        ->whereNull('periodo_id')
+                        ->whereDate('fecha', '>=', $inicio)
+                        ->whereDate('fecha', '<=', $fin);
+                });
+            });
+        $this->deudas->aplicarExclusionAQuery($query, $periodo, NominaPeriodoExclusion::ENTIDAD_ABONO_COMISION);
+        $items = $query->get();
+
+        foreach ($items as $item) {
+            if ($item->estado === 'APLICADO' && (int) $item->periodo_id === (int) $periodo->id) {
+                continue;
+            }
+            $item->update([
+                'estado' => 'APLICADO',
+                'periodo_id' => $periodo->id,
+            ]);
+        }
+
+        return round((float) $items->sum('monto'), 2);
+    }
+
     public function aplicarBonos(Request $request, NominaPeriodo $periodo): RedirectResponse
     {
         if ($msg = $this->mensajeSiNoEditable($periodo)) {
@@ -893,14 +1085,17 @@ class ComisionController extends Controller
         $marcadosMercancia = array_map('intval', (array) $request->input('mercancia_ids', []));
         $ajustes = $this->ajustesPeriodo($periodo);
         $quitados = 0;
+        $empleadosBono = [];
 
         foreach ($ajustes['bonos'] as $bono) {
             if (in_array((int) $bono->id, $marcadosBonos, true)) {
                 continue;
             }
             $this->ajustes->quitarBonoComision($bono, $periodo);
+            $empleadosBono[] = (int) $bono->empleado_id;
             $quitados++;
         }
+        $quitadosBonos = $quitados;
         $userId = auth()->id();
         $quitados += $this->omitirNoMarcados($ajustes['prestamos'], $marcadosPlanes, function ($plan) use ($periodo, $userId) {
             $this->deudas->restaurarPendienteComision($plan, NominaPeriodoExclusion::ENTIDAD_PLAN, $periodo, $userId);
@@ -937,7 +1132,16 @@ class ComisionController extends Controller
         }
 
         if ($quitados > 0 && $periodo->estado !== NominaPeriodo::ABIERTO) {
-            $this->periods->recalcularComisiones($periodo, auth()->id());
+            if ($quitados === $quitadosBonos) {
+                foreach (array_unique($empleadosBono) as $empleadoId) {
+                    $empleado = NominaEmpleado::query()->find($empleadoId);
+                    if ($empleado) {
+                        $this->refrescarLiquidacionTrasBono($periodo, $empleado);
+                    }
+                }
+            } else {
+                $this->periods->recalcularComisiones($periodo, auth()->id());
+            }
         }
 
         $mensaje = $quitados > 0

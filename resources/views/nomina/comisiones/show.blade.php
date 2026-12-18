@@ -249,10 +249,11 @@
                         @endif
                         <td data-col="comision">${{ number_format($comisionMostrada, 2) }}</td>
                         <td data-col="bonos">
-                            @include('nomina.partials.bono-rapido', [
+                            @include('nomina.partials.bono-comision-celda', [
                                 'periodo' => $periodo,
                                 'empleado' => $liq->empleado,
-                                'monto' => $liq->bonoManual(),
+                                'monto' => $abonosMostrados,
+                                'lineas' => $liq->lineasBono(),
                                 'bonoMeta' => $liq->bonoProductosMeta(),
                                 'puede' => $puedeBonoRapido,
                             ])
@@ -424,10 +425,11 @@
                         </td>
                         <td data-col="comision">${{ number_format($comisionSt, 2) }}</td>
                         <td data-col="bonos">
-                            @include('nomina.partials.bono-rapido', [
+                            @include('nomina.partials.bono-comision-celda', [
                                 'periodo' => $periodo,
                                 'empleado' => $liq->empleado,
-                                'monto' => $liq->bonoManual(),
+                                'monto' => (float) $liq->abonos,
+                                'lineas' => $liq->lineasBono(),
                                 'bonoMeta' => $liq->bonoProductosMeta(),
                                 'puede' => ! in_array($periodo->estado, ['PAGADO', 'CERRADO'], true),
                             ])
@@ -713,193 +715,6 @@ document.addEventListener('DOMContentLoaded', function () {
     if (abrir === 'sedes' && document.getElementById('modal-sedes')) {
         document.getElementById('modal-sedes').hidden = false;
     }
-
-    function fmtUsd(n) {
-        return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    }
-
-    function actualizarKpi(selector, delta) {
-        if (!delta) return;
-        const el = document.querySelector(selector);
-        if (!el) return;
-        const actual = parseFloat(String(el.textContent || '').replace(/[^0-9.-]/g, '')) || 0;
-        el.textContent = fmtUsd(actual + delta);
-    }
-
-    document.querySelectorAll('form.com-bono-rapido').forEach(function (form) {
-        const boton = form.querySelector('.com-bono-valor');
-        const input = form.querySelector('.com-bono-input');
-        if (!boton || !input) return;
-        let actual = form.getAttribute('data-monto-actual') || '0';
-        let bonoMeta = 0;
-        const metaHintInicial = form.parentElement?.querySelector('.muted');
-        if (metaHintInicial && /Meta\s*\$/.test(metaHintInicial.textContent || '')) {
-            bonoMeta = parseFloat(String(metaHintInicial.textContent).replace(/[^0-9.-]/g, '')) || 0;
-        }
-        let guardando = false;
-
-        function pintarMeta(meta) {
-            bonoMeta = Number(meta || 0);
-            let hint = form.parentElement?.querySelector('[data-bono-meta]');
-            if (bonoMeta > 0.009) {
-                if (!hint) {
-                    hint = document.createElement('div');
-                    hint.className = 'muted';
-                    hint.setAttribute('data-bono-meta', '1');
-                    hint.style.cssText = 'font-size:.72rem;color:#0f766e;margin-top:2px;';
-                    form.parentElement?.appendChild(hint);
-                }
-                hint.textContent = 'Meta ' + fmtUsd(bonoMeta);
-                hint.title = 'Valor de productos meta × unidades vendidas';
-            } else if (hint) {
-                hint.remove();
-            }
-        }
-
-        function mostrarTexto(montoManual, meta) {
-            actual = Number(montoManual || 0).toFixed(2);
-            if (meta != null) {
-                pintarMeta(meta);
-            }
-            form.setAttribute('data-monto-actual', actual);
-            boton.textContent = fmtUsd(Number(actual) + Number(bonoMeta || 0));
-            input.value = actual;
-            input.hidden = true;
-            boton.hidden = false;
-        }
-
-        function abrirEdicion() {
-            if (guardando) return;
-            boton.hidden = true;
-            input.hidden = false;
-            input.value = actual;
-            input.focus();
-            input.select();
-        }
-
-        function cancelarEdicion() {
-            mostrarTexto(actual);
-        }
-
-        function aplicarFila(data) {
-            const fila = form.closest('tr');
-            if (!fila) return;
-            if (data.bono_manual != null) {
-                mostrarTexto(data.bono_manual, data.bono_meta);
-            } else if (data.abonos != null) {
-                mostrarTexto(data.abonos, data.bono_meta);
-            }
-            if (data.retencion != null) {
-                const celda = fila.querySelector('[data-col="retencion"]');
-                if (celda) {
-                    const hint = celda.querySelector('.muted');
-                    celda.textContent = '';
-                    celda.appendChild(document.createTextNode(fmtUsd(data.retencion)));
-                    if (hint) celda.appendChild(hint);
-                }
-            }
-            if (data.total_pagar != null) {
-                const celda = fila.querySelector('[data-col="pagar"]');
-                if (celda) {
-                    const fuerte = celda.querySelector('strong');
-                    if (fuerte) fuerte.textContent = fmtUsd(data.total_pagar);
-                    else celda.textContent = fmtUsd(data.total_pagar);
-                }
-            }
-            actualizarKpi('.nomina-kpi span + strong', 0);
-            const kpis = document.querySelectorAll('.nomina-kpi');
-            kpis.forEach(function (kpi) {
-                const label = (kpi.querySelector('span')?.textContent || '').toLowerCase();
-                const strong = kpi.querySelector('strong');
-                if (!strong) return;
-                if (label.includes('bonos')) {
-                    const actualKpi = parseFloat(String(strong.textContent || '').replace(/[^0-9.-]/g, '')) || 0;
-                    strong.textContent = fmtUsd(actualKpi + (data.delta_abonos || 0));
-                }
-                if (label.includes('retención') || label.includes('retencion')) {
-                    const actualKpi = parseFloat(String(strong.textContent || '').replace(/[^0-9.-]/g, '')) || 0;
-                    strong.textContent = fmtUsd(actualKpi + (data.delta_retencion || 0));
-                }
-                if (label.includes('a pagar')) {
-                    const actualKpi = parseFloat(String(strong.textContent || '').replace(/[^0-9.-]/g, '')) || 0;
-                    strong.textContent = fmtUsd(actualKpi + (data.delta_pagar || 0));
-                }
-            });
-        }
-
-        function guardarSiCambio() {
-            if (guardando) return;
-            const previo = actual;
-            const nuevo = (parseFloat(String(input.value).replace(',', '.')) || 0).toFixed(2);
-            if (nuevo === Number(previo).toFixed(2)) {
-                cancelarEdicion();
-                return;
-            }
-
-            guardando = true;
-            mostrarTexto(nuevo);
-            boton.textContent = '…';
-            boton.disabled = true;
-
-            const cuerpo = new FormData(form);
-            cuerpo.set('monto', nuevo);
-
-            fetch(form.action, {
-                method: 'POST',
-                headers: {
-                    'Accept': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                body: cuerpo,
-                credentials: 'same-origin',
-            })
-                .then(function (res) {
-                    return res.json().then(function (data) {
-                        return { ok: res.ok, data: data };
-                    }).catch(function () {
-                        return { ok: false, data: { message: 'No se pudo guardar el bono.' } };
-                    });
-                })
-                .then(function (result) {
-                    if (!result.ok || !result.data || result.data.ok === false) {
-                        throw new Error((result.data && result.data.message) || 'No se pudo guardar el bono.');
-                    }
-                    aplicarFila(result.data);
-                })
-                .catch(function (err) {
-                    mostrarTexto(previo);
-                    alert(err.message || 'No se pudo guardar el bono.');
-                })
-                .finally(function () {
-                    guardando = false;
-                    boton.disabled = false;
-                    if (boton.textContent === '…') boton.textContent = fmtUsd(actual);
-                });
-        }
-
-        form.addEventListener('submit', function (event) {
-            event.preventDefault();
-            guardarSiCambio();
-        });
-        boton.addEventListener('click', abrirEdicion);
-        input.addEventListener('keydown', function (event) {
-            if (event.key === 'Enter') {
-                event.preventDefault();
-                input.blur();
-                guardarSiCambio();
-            }
-            if (event.key === 'Escape') {
-                event.preventDefault();
-                cancelarEdicion();
-            }
-        });
-        input.addEventListener('blur', function () {
-            setTimeout(function () {
-                if (guardando || document.activeElement === input || input.hidden) return;
-                guardarSiCambio();
-            }, 80);
-        });
-    });
 
     document.querySelectorAll('form.com-alta').forEach(function (form) {
         const campo = form.querySelector('input[name="empleado_nombre"]');

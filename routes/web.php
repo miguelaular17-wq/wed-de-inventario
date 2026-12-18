@@ -611,6 +611,9 @@ Route::middleware(['auth', 'permission:nomina,nomina.comisiones'])->prefix('nomi
     Route::post('/comisiones/{periodo}/bonos/aplicar', [ComisionController::class, 'aplicarBonos'])->name('comisiones.bonos.aplicar');
     Route::post('/comisiones/{periodo}/bonos/{ajuste}', [ComisionController::class, 'quitarBono'])->name('comisiones.bonos.quitar');
     Route::post('/comisiones/{periodo}/empleados/{empleado}/bono', [ComisionController::class, 'guardarBonoRapido'])->name('comisiones.bono_rapido');
+    Route::get('/comisiones/{periodo}/empleados/{empleado}/bonos', [ComisionController::class, 'opcionesBono'])->name('comisiones.bonos.opciones');
+    Route::post('/comisiones/{periodo}/empleados/{empleado}/bonos/agregar', [ComisionController::class, 'agregarBono'])->name('comisiones.bonos.agregar');
+    Route::post('/comisiones/{periodo}/empleados/{empleado}/bonos/anular', [ComisionController::class, 'anularBono'])->name('comisiones.bonos.anular');
     Route::get('/comisiones/{periodo}/empleados/{empleado}/deducciones', [ComisionController::class, 'opcionesDeduccion'])->name('comisiones.deducciones.opciones');
     Route::post('/comisiones/{periodo}/empleados/{empleado}/deducciones/anular', [ComisionController::class, 'anularDeduccion'])->name('comisiones.deducciones.anular');
     Route::post('/comisiones/{periodo}/empleados/{empleado}/deducciones/aplicar', [ComisionController::class, 'aplicarDeduccion'])->name('comisiones.deducciones.aplicar');
