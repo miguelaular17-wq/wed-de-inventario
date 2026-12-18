@@ -52,7 +52,7 @@
         <div>
             <a href="{{ route('nomina.periodos.index') }}" class="muted" style="font-size:.82rem;">← Períodos</a>
             <h1 style="margin:4px 0 0;">Quincena {{ $periodo->etiqueta }}</h1>
-            <p class="muted" style="margin:4px 0 0;">Período #{{ $periodo->id }} · Estado actual: <strong>{{ $periodo->estado }}</strong></p>
+            <p class="muted" style="margin:4px 0 0;">Período #{{ $periodo->id }} · Nómina: <strong>{{ $periodo->estado }}</strong> · Comisiones: <strong>{{ $periodo->etiquetaEstadoComisiones() }}</strong></p>
         </div>
         <div>
             @if($periodo->estado === 'ABIERTO')

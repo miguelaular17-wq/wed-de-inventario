@@ -65,19 +65,19 @@
             <h1 style="margin:4px 0 0;">Comisiones {{ $periodo->etiqueta }}</h1>
             <p class="muted" style="margin:4px 0 0;">
                 Pago el {{ $periodo->fecha_pago_comision?->format('d/m/Y') ?: $periodo->fecha_fin?->copy()->addDays(3)->format('d/m/Y') }}.
+                · Nómina: <strong>{{ $periodo->estado }}</strong>
+                · Comisiones: <strong>{{ $periodo->etiquetaEstadoComisiones() }}</strong>
                 @if($periodo->estado === 'CERRADO')
-                    · <strong>{{ $periodo->estado }}</strong> (solo lectura)
-                @elseif($periodo->estado === 'PAGADO')
-                    · <strong>{{ $periodo->estado }}</strong> · puedes recalcular aquí o usar Ajuste para diferencias
-                @elseif($periodo->estado !== 'ABIERTO')
-                    · <strong>{{ $periodo->estado }}</strong>
+                    · solo lectura
+                @elseif($periodo->comisionesPagadas())
+                    · puedes recalcular aquí o usar Ajuste para diferencias
                 @endif
             </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
             @if(! in_array($periodo->estado, ['ABIERTO', 'CERRADO'], true))
                 <form method="POST" action="{{ route('nomina.comisiones.recalcular', $periodo) }}"
-                      onsubmit="return confirm(@json($periodo->estado === 'PAGADO'
+                      onsubmit="return confirm(@json($periodo->comisionesPagadas()
                           ? '¿Recalcular todas las comisiones de esta quincena YA PAGADA? Se actualizan montos (incluye bonos de productos meta) sin reabrir el período.'
                           : '¿Recalcular todas las comisiones de esta quincena con ventas y bonos de productos meta actuales?'))">
                     @csrf
@@ -92,6 +92,7 @@
     </div>
 
     @php
+        $comisionesEditables = $periodo->comisionesEditables();
         $liquidacionesSt = $liquidaciones->filter(fn ($l) => $l->esServicioTecnico())->values();
         $liquidacionesVentas = $liquidaciones->reject(fn ($l) => $l->esServicioTecnico())->values();
         $modosAgregados = array_merge(
@@ -163,7 +164,7 @@
                         $pagarMostrado = $esSt
                             ? \App\Models\Nomina\NominaLiquidacionComision::pisoPago($comisionMostrada + $abonosMostrados - $retencionMostrada)
                             : $liq->totalPagarNeto();
-                        $puedeEditarComision = ! in_array($periodo->estado, ['PAGADO', 'CERRADO'], true);
+                        $puedeEditarComision = $comisionesEditables;
                         $puedeMarcarExento = $puedeEditarComision && $periodo->estado !== 'ABIERTO';
                         $puedeBonoRapido = $puedeEditarComision;
                     @endphp
@@ -354,7 +355,7 @@
                             $manualesSt = ($egresosStManuales ?? collect())->get($liq->empleado_id, collect());
                             $flujoSt = ($egresosStFlujo ?? collect())->get($liq->empleado_id, collect());
                             $excluidosSt = ($egresosStExcluidos ?? collect())->get($liq->empleado_id, []);
-                            $puedeEgresosSt = ! in_array($periodo->estado, ['PAGADO', 'CERRADO'], true);
+                            $puedeEgresosSt = $comisionesEditables;
                         @endphp
                         <td>
                             @if($liq->egresos058() > 0)
@@ -431,7 +432,7 @@
                                 'monto' => (float) $liq->abonos,
                                 'lineas' => $liq->lineasBono(),
                                 'bonoMeta' => $liq->bonoProductosMeta(),
-                                'puede' => ! in_array($periodo->estado, ['PAGADO', 'CERRADO'], true),
+                                'puede' => $comisionesEditables,
                             ])
                         </td>
                         <td data-col="retencion">
@@ -445,7 +446,7 @@
                                 'monto' => $descuentosSt,
                                 'lineas' => $liq->lineasDescuento(),
                                 'titulo' => 'Desc. / préstamos',
-                                'puede' => ! in_array($periodo->estado, ['PAGADO', 'CERRADO'], true),
+                                'puede' => $comisionesEditables,
                             ])
                         </td>
                         <td data-col="pagar"><strong>${{ number_format($pagarSt, 2) }}</strong></td>
@@ -467,7 +468,7 @@
         'otros' => collect(),
         'mercancia' => collect(),
     ];
-    $puedeAjustar = ! in_array($periodo->estado, ['PAGADO', 'CERRADO'], true);
+    $puedeAjustar = $periodo->comisionesEditables();
 @endphp
 
 <div class="com-modal" id="modal-ajustes" hidden>

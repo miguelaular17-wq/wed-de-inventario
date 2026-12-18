@@ -67,6 +67,7 @@
                 <tr>
                     <th>Quincena</th>
                     <th>Estado nómina</th>
+                    <th>Estado comisiones</th>
                     <th>Pago comisión</th>
                     <th>Empleados</th>
                     <th>Comisión bruta</th>
@@ -85,6 +86,7 @@
                             <a href="{{ route('nomina.comisiones.show', $periodo) }}" style="font-weight:700;">{{ $periodo->etiqueta }}</a>
                         </td>
                         <td>{{ $periodo->estado }}</td>
+                        <td>{{ $periodo->etiquetaEstadoComisiones() }}</td>
                         <td>{{ $periodo->fecha_pago_comision?->format('d/m/Y') ?: $periodo->fecha_fin?->copy()->addDays(3)->format('d/m/Y') }}</td>
                         <td>{{ $periodo->liquidaciones_comision_count }}</td>
                         <td>${{ number_format($periodo->liquidaciones_comision_sum_comision_total ?? 0, 2) }}</td>
@@ -118,7 +120,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="muted">Todavía no hay quincenas. Ábrelas desde Períodos.</td></tr>
+                    <tr><td colspan="8" class="muted">Todavía no hay quincenas. Ábrelas desde Períodos.</td></tr>
                 @endforelse
             </tbody>
         </table>

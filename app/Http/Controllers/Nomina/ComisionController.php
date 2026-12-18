@@ -346,6 +346,15 @@ class ComisionController extends Controller
             if ($data['concepto'] === 'bono') {
                 $this->refrescarLiquidacionTrasBono($periodo, $empleado);
                 $mensaje .= ' Se actualizó solo la comisión de esa persona.';
+            } elseif ($data['concepto'] === 'prestamo') {
+                $aplicado = $this->periods->aplicarPrestamosComisionSiCalculado($empleado, [
+                    'inicio' => $periodo->fecha_inicio,
+                    'fin' => $periodo->fecha_fin,
+                    'etiqueta' => $periodo->etiqueta,
+                ], auth()->id());
+                if ($aplicado > 0) {
+                    $mensaje = 'Se descontaron $'.number_format($aplicado, 2).' de la comisión de '.$empleado->nombre().'.';
+                }
             } else {
                 $this->periods->recalcularComisiones($periodo, auth()->id());
                 $mensaje .= ' Comisiones recalculadas.';
@@ -809,7 +818,12 @@ class ComisionController extends Controller
         $descuentosCd = $this->aplicarDescuentosComisionEmpleado($periodo, $empleado);
         $this->ajustes->aplicarComision($periodo, $empleado, NominaEmpleadoAjuste::TIPO_DEDUCCION);
         $this->mercancia->aplicarComision($periodo, $empleado);
-        [, $prestamosNuevos] = $this->planes->aplicarLibresEmpleado($empleado, $periodo, auth()->id());
+        [, $prestamosNuevos] = $this->planes->aplicarLibresEmpleado(
+            $empleado,
+            $periodo,
+            auth()->id(),
+            NominaPrestamoPlan::DESTINO_COMISION
+        );
 
         $descuentosAjTotal = $this->ajustes->totalAplicado(
             $periodo,
@@ -871,6 +885,25 @@ class ComisionController extends Controller
             'total_pagar' => $totalPagar,
             'snapshot' => $snapshot,
         ])->save();
+
+        $registro = \App\Models\Nomina\NominaRegistro::query()
+            ->where('periodo_id', $periodo->id)
+            ->where('empleado_id', $empleado->id)
+            ->first();
+        if ($registro) {
+            $desglose = $registro->desglose();
+            $desglose['prestamos_comision'] = $prestamos;
+            if (isset($desglose['liquidacion']) && is_array($desglose['liquidacion'])) {
+                $desglose['liquidacion']['descuentos'] = $descuentos;
+                $desglose['liquidacion']['prestamos'] = $prestamos;
+                $desglose['liquidacion']['retencion'] = $retencion;
+                $desglose['liquidacion']['total_pagar'] = $totalPagar;
+            }
+            $registro->update([
+                'total_comisiones' => $totalPagar,
+                'observaciones' => json_encode($desglose, JSON_UNESCAPED_UNICODE),
+            ]);
+        }
 
         // Silenciar unused en análisis estático: se usa al aplicar pendientes.
         unset($descuentosAj, $descuentosMer);
@@ -1352,8 +1385,8 @@ class ComisionController extends Controller
 
     private function mensajeSiNoEditable(NominaPeriodo $periodo): ?string
     {
-        if ($periodo->estado === NominaPeriodo::PAGADO) {
-            return 'La quincena ya está pagada. Ya no se puede editar.';
+        if ($periodo->comisionesPagadas()) {
+            return 'Las comisiones de esta quincena ya están pagadas. Ya no se puede editar.';
         }
         if ($periodo->estado === NominaPeriodo::CERRADO) {
             return 'La quincena está cerrada. Ya no se puede editar.';

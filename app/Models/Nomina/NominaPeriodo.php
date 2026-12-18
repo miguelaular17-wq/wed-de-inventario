@@ -89,10 +89,33 @@ class NominaPeriodo extends Model
         return in_array($this->estado, [self::PAGADO, self::CERRADO], true);
     }
 
+    /** El TXT de comisiones marcó esta quincena como pagada. */
+    public function comisionesPagadas(): bool
+    {
+        return $this->comisiones_pagado_at !== null;
+    }
+
+    /** Bonos, descuentos y retención de comisión se editan hasta el TXT de comisiones. */
+    public function comisionesEditables(): bool
+    {
+        return $this->estado !== self::CERRADO && ! $this->comisionesPagadas();
+    }
+
+    public function etiquetaEstadoComisiones(): string
+    {
+        if ($this->estado === self::ABIERTO) {
+            return '—';
+        }
+
+        return $this->comisionesPagadas() || $this->estado === self::CERRADO
+            ? 'PAGADAS'
+            : 'PENDIENTES';
+    }
+
     /** Las comisiones del equipo solo se ven cuando RRHH las marcó pagadas (TXT de comisiones). */
     public function comisionesVisiblesParaEquipo(): bool
     {
-        return $this->comisiones_pagado_at !== null || $this->estado === self::CERRADO;
+        return $this->comisionesPagadas() || $this->estado === self::CERRADO;
     }
 
     public static function estados(): array

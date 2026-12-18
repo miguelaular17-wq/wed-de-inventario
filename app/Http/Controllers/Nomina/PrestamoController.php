@@ -12,12 +12,14 @@ use App\Services\BcvRateService;
 use App\Services\Nomina\LoanDiscountPlanService;
 use App\Services\Nomina\LoanPaymentService;
 use App\Services\Nomina\LoanService;
+use App\Services\Nomina\PayrollPeriodService;
 use App\Services\Nomina\QuincenaMovimientosExcelService;
 use App\Services\Nomina\SalaryAdvanceService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use ZipArchive;
@@ -31,6 +33,7 @@ class PrestamoController extends Controller
         private SalaryAdvanceService $quincenas,
         private BcvRateService $bcv,
         private QuincenaMovimientosExcelService $excelQuincena,
+        private PayrollPeriodService $periods,
     ) {
     }
 
@@ -46,6 +49,7 @@ class PrestamoController extends Controller
         $planesPorEmpleado = $planes
             ->where('estado', NominaPrestamoPlan::PENDIENTE)
             ->groupBy('empleado_id');
+        $planesPorEmpleado = $this->sumarPlanesComisionPendientes($planesPorEmpleado);
 
         $resultadosAlta = collect();
         if ($q !== '') {
@@ -190,9 +194,16 @@ class PrestamoController extends Controller
                 auth()->id(),
                 $prestamoId
             );
+            $aplicado = 0.0;
+            if ($n > 0 && $destino === NominaPrestamoPlan::DESTINO_COMISION) {
+                $aplicado = $this->periods->aplicarPrestamosComisionSiCalculado($empleado, $quincena, auth()->id());
+            }
             $mensaje = $n > 0
                 ? "Quedó programado el descuento por {$destino} para {$empleado->nombre()} en {$quincena['etiqueta']}."
                 : "No se pudo programar el descuento en {$quincena['etiqueta']}: ya hay uno aplicado en esa quincena o no quedó saldo libre.";
+            if ($aplicado > 0) {
+                $mensaje = 'Se descontaron $'.number_format($aplicado, 2).' de la comisión de '.$empleado->nombre().' en '.$quincena['etiqueta'].'.';
+            }
         }
 
         return redirect()
@@ -310,6 +321,44 @@ class PrestamoController extends Controller
     {
         return redirect()->route('nomina.prestamos.index')
             ->with('status', 'Los préstamos son en modo libre. Usa el modal del deudor para programar el descuento.');
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, \Illuminate\Support\Collection<int, NominaPrestamoPlan>>  $planesPorEmpleado
+     * @return \Illuminate\Support\Collection<int, \Illuminate\Support\Collection<int, NominaPrestamoPlan>>
+     */
+    private function sumarPlanesComisionPendientes($planesPorEmpleado)
+    {
+        $periodosQuery = NominaPeriodo::query()
+            ->where('estado', '!=', NominaPeriodo::CERRADO);
+        if (Schema::hasColumn('nomina_periodos', 'comisiones_pagado_at')) {
+            $periodosQuery->whereNull('comisiones_pagado_at');
+        }
+        $periodos = $periodosQuery->get(['fecha_inicio', 'fecha_fin']);
+        if ($periodos->isEmpty()) {
+            return $planesPorEmpleado;
+        }
+
+        $extra = NominaPrestamoPlan::query()
+            ->where('destino', NominaPrestamoPlan::DESTINO_COMISION)
+            ->where('estado', NominaPrestamoPlan::PENDIENTE)
+            ->where(function ($query) use ($periodos) {
+                foreach ($periodos as $periodo) {
+                    $query->orWhere(function ($inner) use ($periodo) {
+                        $inner->whereDate('quincena_inicio', $periodo->fecha_inicio->toDateString())
+                            ->whereDate('quincena_fin', $periodo->fecha_fin->toDateString());
+                    });
+                }
+            })
+            ->get()
+            ->groupBy('empleado_id');
+
+        foreach ($extra as $empleadoId => $planes) {
+            $actuales = $planesPorEmpleado->get($empleadoId, collect());
+            $planesPorEmpleado[$empleadoId] = $actuales->concat($planes)->unique('id')->values();
+        }
+
+        return $planesPorEmpleado;
     }
 
     /**

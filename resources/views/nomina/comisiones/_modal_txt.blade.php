@@ -5,7 +5,7 @@
     <div class="com-modal-head">
         <div>
             <h3 style="margin:0;">TXT del banco · {{ $periodo->etiqueta }}</h3>
-            <p class="muted" style="margin:4px 0 0;">Descarga por empresa o el TXT combinado. Solo abre “Excluir personas” si quieres sacar a alguien. Al descargar se marcan las comisiones como pagadas (el equipo podrá verlas). Tasa BCV: <strong>{{ number_format($tasaBcv, 2) }}</strong>.</p>
+            <p class="muted" style="margin:4px 0 0;">Descarga por empresa o el TXT combinado. Solo abre “Excluir personas” si quieres sacar a alguien. Al descargar se marcan pagadas las comisiones de esta misma quincena (el equipo podrá verlas). La nómina se marca aparte, con el TXT de nómina. Tasa BCV: <strong>{{ number_format($tasaBcv, 2) }}</strong>.</p>
         </div>
         <button class="btn secondary" type="button" data-cerrar-modal>Cerrar</button>
     </div>

@@ -486,6 +486,7 @@ class LoanDiscountPlanService
         NominaEmpleado $empleado,
         NominaPeriodo $periodo,
         ?int $usuarioId = null,
+        ?string $soloDestino = null,
     ): array {
         if (! $this->disponible()) {
             return [0.0, 0.0];
@@ -498,6 +499,10 @@ class LoanDiscountPlanService
             ->whereDate('quincena_fin', $periodo->fecha_fin->toDateString())
             ->where('estado', NominaPrestamoPlan::PENDIENTE)
             ->whereNull('cuota_id')
+            ->when(
+                in_array($soloDestino, [NominaPrestamoPlan::DESTINO_NOMINA, NominaPrestamoPlan::DESTINO_COMISION], true),
+                fn ($query) => $query->where('destino', $soloDestino)
+            )
             ->orderBy('id')
             ->get();
 

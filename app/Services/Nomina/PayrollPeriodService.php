@@ -244,6 +244,101 @@ class PayrollPeriodService
         });
     }
 
+    /**
+     * Aplica el descuento de préstamo a comisión ya programado, sin releer ventas.
+     * Sirve cuando la quincena ya está calculada y las comisiones todavía no se pagaron.
+     */
+    public function aplicarPrestamosComisionSiCalculado(
+        NominaEmpleado $empleado,
+        array $quincena,
+        ?int $usuarioId = null
+    ): float {
+        $inicio = $quincena['inicio'] instanceof Carbon
+            ? $quincena['inicio']->toDateString()
+            : Carbon::parse($quincena['inicio'])->toDateString();
+        $fin = $quincena['fin'] instanceof Carbon
+            ? $quincena['fin']->toDateString()
+            : Carbon::parse($quincena['fin'])->toDateString();
+
+        $periodo = NominaPeriodo::query()
+            ->whereDate('fecha_inicio', $inicio)
+            ->whereDate('fecha_fin', $fin)
+            ->first();
+
+        if (! $periodo
+            || in_array($periodo->estado, [NominaPeriodo::ABIERTO, NominaPeriodo::CERRADO], true)
+            || $periodo->comisionesPagadas()
+        ) {
+            return 0.0;
+        }
+
+        return DB::transaction(function () use ($periodo, $empleado, $usuarioId) {
+            $periodo = NominaPeriodo::query()->lockForUpdate()->findOrFail($periodo->id);
+            $liq = NominaLiquidacionComision::query()
+                ->where('periodo_id', $periodo->id)
+                ->where('empleado_id', $empleado->id)
+                ->lockForUpdate()
+                ->first();
+            if (! $liq) {
+                return 0.0;
+            }
+
+            [, $aplicado] = $this->loanPlans->aplicarLibresEmpleado(
+                $empleado,
+                $periodo,
+                $usuarioId,
+                NominaPrestamoPlan::DESTINO_COMISION
+            );
+            $aplicado = round((float) $aplicado, 2);
+            if ($aplicado <= 0) {
+                return 0.0;
+            }
+
+            $this->registrarDescuentoPrestamoComision($periodo, $empleado, $aplicado, $usuarioId);
+
+            $prestamos = round((float) $liq->prestamos + $aplicado, 2);
+            $bruto = round((float) $liq->comision_total + (float) $liq->abonos, 2);
+            $totalPagar = NominaLiquidacionComision::pisoPago(
+                $bruto - (float) $liq->retencion - (float) $liq->descuentos - $prestamos
+            );
+            $snapshot = $liq->snapshot ?? [];
+            $snapshot['descuentos_lineas'] = $this->descuentoComentarios->lineasComisionDesdePeriodo($periodo, $empleado);
+
+            $liq->forceFill([
+                'prestamos' => $prestamos,
+                'total_pagar' => $totalPagar,
+                'snapshot' => $snapshot,
+            ])->save();
+
+            $registro = NominaRegistro::query()
+                ->where('periodo_id', $periodo->id)
+                ->where('empleado_id', $empleado->id)
+                ->first();
+            if ($registro) {
+                $desglose = $registro->desglose();
+                $desglose['prestamos_comision'] = $prestamos;
+                if (isset($desglose['liquidacion']) && is_array($desglose['liquidacion'])) {
+                    $desglose['liquidacion']['prestamos'] = $prestamos;
+                    $desglose['liquidacion']['total_pagar'] = $totalPagar;
+                }
+                $registro->update([
+                    'total_comisiones' => $totalPagar,
+                    'observaciones' => json_encode($desglose, JSON_UNESCAPED_UNICODE),
+                ]);
+            }
+
+            NominaAuditLog::registrar('PRESTAMO_COMISION_APLICADO', 'periodo', $periodo->id, null, [
+                'empleado_id' => $empleado->id,
+                'monto' => $aplicado,
+                'prestamos' => $prestamos,
+                'total_pagar' => $totalPagar,
+                'usuario_id' => $usuarioId,
+            ]);
+
+            return $aplicado;
+        });
+    }
+
     public function recalcularComisiones(NominaPeriodo $periodo, ?int $usuarioId = null): NominaPeriodo
     {
         return DB::transaction(function () use ($periodo, $usuarioId) {

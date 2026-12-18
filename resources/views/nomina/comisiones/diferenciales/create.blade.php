@@ -34,7 +34,7 @@
     $hayPrevia = $vistaPrevia !== null;
     $fuente = $valores['fuente'] ?? 'ventas';
     $defaultPagado = $valores['default_pagado'] ?? 'si';
-    $periodoPagado = in_array($periodo->estado, ['PAGADO', 'CERRADO'], true);
+    $periodoPagado = $periodo->comisionesPagadas() || $periodo->estado === 'CERRADO';
 @endphp
 <div class="panel nomina-page">
     <div class="panel-header-flex">
@@ -42,7 +42,7 @@
             <a href="{{ route('nomina.comisiones.diferenciales.index', $periodo) }}" class="muted" style="font-size:.82rem;">← Ajustes {{ $periodo->etiqueta }}</a>
             <h1 style="margin:4px 0 0;">Ajuste / recálculo de comisión</h1>
             <p class="muted" style="margin:4px 0 0;">
-                Elige personas y marca si ya cobraron. Quincena en <strong>{{ $periodo->estado }}</strong>.
+                Elige personas y marca si ya cobraron. Nómina: <strong>{{ $periodo->estado }}</strong> · Comisiones: <strong>{{ $periodo->etiquetaEstadoComisiones() }}</strong>.
             </p>
         </div>
         <a class="btn secondary" href="{{ route('nomina.comisiones.show', $periodo) }}">Volver a comisiones</a>
@@ -53,7 +53,7 @@
             <h3 style="margin:0 0 6px;color:#1e3a8a;">No se le pagó</h3>
             <p class="muted" style="margin:0;font-size:.86rem;line-height:1.45;">
                 Se recalcula la liquidación y el TXT del diferencial paga el <strong>total nuevo</strong>
-                (complemento si la quincena ya está PAGADO, o primera vez).
+                (complemento si las comisiones ya están pagadas, o primera vez).
             </p>
         </div>
         <div class="nomina-card" style="margin:0;border-color:#fcd34d;background:#fffbeb;">
@@ -229,7 +229,7 @@
         </div>
         <p class="muted" style="margin:10px 0 0;font-size:.8rem;">
             “Solo recalcular” actualiza liquidaciones de quienes están en “No se le pagó” y los deja listos para el TXT principal.
-            Si la quincena ya está PAGADO, usa siempre el diferencial para el complemento o la diferencia.
+            Si las comisiones de esta quincena ya están pagadas, usa siempre el diferencial para el complemento o la diferencia.
         </p>
     </form>
 </div>

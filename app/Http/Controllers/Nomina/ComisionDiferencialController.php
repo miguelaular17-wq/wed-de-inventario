@@ -48,7 +48,7 @@ class ComisionDiferencialController extends Controller
             return $redirect;
         }
 
-        $periodoPagado = in_array($periodo->estado, [NominaPeriodo::PAGADO, NominaPeriodo::CERRADO], true);
+        $periodoPagado = $periodo->comisionesPagadas() || $periodo->estado === NominaPeriodo::CERRADO;
 
         return $this->formulario($periodo, [
             'motivo' => '',
@@ -92,7 +92,7 @@ class ComisionDiferencialController extends Controller
         foreach ($data['empleados'] ?? [] as $empleadoId) {
             $seleccion[(int) $empleadoId] = $request->input('pagado.'.$empleadoId) === 'no';
         }
-        $periodoPagado = in_array($periodo->estado, [NominaPeriodo::PAGADO, NominaPeriodo::CERRADO], true);
+        $periodoPagado = $periodo->comisionesPagadas() || $periodo->estado === NominaPeriodo::CERRADO;
         $valoresBase = [
             'motivo' => $data['motivo'],
             'fecha_pago' => $data['fecha_pago'],
@@ -274,7 +274,7 @@ class ComisionDiferencialController extends Controller
         $liquidaciones = $this->diferenciales->liquidaciones($periodo);
         $valores['fuente'] = $valores['fuente'] ?? CommissionDifferentialService::FUENTE_VENTAS;
         $valores['default_pagado'] = $valores['default_pagado']
-            ?? (in_array($periodo->estado, [NominaPeriodo::PAGADO, NominaPeriodo::CERRADO], true) ? 'si' : 'no');
+            ?? (($periodo->comisionesPagadas() || $periodo->estado === NominaPeriodo::CERRADO) ? 'si' : 'no');
 
         return view('nomina.comisiones.diferenciales.create', [
             'periodo' => $periodo,
