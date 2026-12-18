@@ -5,6 +5,7 @@ namespace App\Services\Cobranza;
 use App\Http\Controllers\FinanzasController;
 use App\Models\CobranzaFactura;
 use App\Models\CobranzaMovimiento;
+use App\Models\CobranzaMovimientoAplicacion;
 use App\Models\ConciliacionLinea;
 use App\Models\Contrato;
 use App\Models\ContratoCuota;
@@ -448,6 +449,14 @@ class CobranzaFlujoService
                 }
                 $datos['ambito'] = 'cobranza';
             }
+            if ($mov->vinculo_tipo === CobranzaMovimiento::VINCULO_PAGO_REPARTO && $cambiaMonto) {
+                throw ValidationException::withMessages([
+                    'monto_usd' => 'Un pago repartido no se corrige de monto: bórralo y vuelve a registrarlo.',
+                ]);
+            }
+            if ($mov->vinculo_tipo === CobranzaMovimiento::VINCULO_PAGO_REPARTO) {
+                $datos['ambito'] = $mov->ambito;
+            }
 
             $abonoViejo = null;
             $usdViejo = round((float) $mov->monto_usd, 2);
@@ -554,6 +563,11 @@ class CobranzaFlujoService
                 if ($m->vinculo_tipo === CobranzaFactura::VINCULO) {
                     $facturas[] = $m->vinculo_id;
                 }
+                if ($m->vinculo_tipo === CobranzaMovimiento::VINCULO_PAGO_REPARTO && Schema::hasTable('cobranza_movimiento_aplicaciones')) {
+                    foreach (CobranzaMovimientoAplicacion::query()->where('movimiento_id', $m->id)->where('tipo', 'factura')->pluck('destino_id') as $fid) {
+                        $facturas[] = $fid;
+                    }
+                }
                 if ($m->vinculo_tipo === CobranzaMovimiento::VINCULO_PAT_TRANSACCION) {
                     PatTransaccion::query()->whereKey($m->vinculo_id)->delete();
                 }
@@ -629,6 +643,10 @@ class CobranzaFlujoService
             $datos['vinculo_id'] = null;
 
             return $datos;
+        }
+
+        if ($tipo === CobranzaMovimiento::VINCULO_PAGO_REPARTO) {
+            return $this->prepararPagoReparto($datos);
         }
 
         // Dividido entre varias propiedades: cada parte con su tipo y su monto, que suman el total.
@@ -825,6 +843,11 @@ class CobranzaFlujoService
             $reserva = $this->pagos->crearReserva($datos['reserva_nueva']);
             $mov->forceFill(['vinculo_id' => $reserva->id])->saveQuietly();
         }
+        if ($tipo === CobranzaMovimiento::VINCULO_PAGO_REPARTO) {
+            $this->aplicarPagoReparto($mov, $datos, $user);
+
+            return;
+        }
         if ($tipo === CobranzaMovimiento::VINCULO_PAT_REPARTO) {
             $fecha = $mov->fecha;
             foreach ($datos['reparto_filas'] as $f) {
@@ -922,6 +945,11 @@ class CobranzaFlujoService
             if ($contrato = Contrato::query()->find($mov->vinculo_id)) {
                 $this->pagos->revertirAbonoCapital($contrato, $usd, $fecha);
             }
+
+            return;
+        }
+        if ($mov->vinculo_tipo === CobranzaMovimiento::VINCULO_PAGO_REPARTO) {
+            $this->revertirPagoReparto($mov);
         }
     }
 
@@ -1219,13 +1247,228 @@ class CobranzaFlujoService
     {
         if ($mov->vinculo_tipo === CobranzaFactura::VINCULO && $mov->vinculo_id) {
             $factura = CobranzaFactura::query()->find($mov->vinculo_id);
-            $sede = trim((string) ($factura?->sede ?? ''));
+            $sede = trim((string) ($factura?->sede ?? $factura?->sede_nombre ?? ''));
             if ($sede !== '') {
                 return mb_strtoupper($sede, 'UTF-8');
             }
         }
+        if ($mov->vinculo_tipo === CobranzaMovimiento::VINCULO_PAGO_REPARTO && Schema::hasTable('cobranza_movimiento_aplicaciones')) {
+            $fid = CobranzaMovimientoAplicacion::query()->where('movimiento_id', $mov->id)->where('tipo', 'factura')->value('destino_id');
+            if ($fid && ($factura = CobranzaFactura::query()->find($fid))) {
+                $sede = trim((string) ($factura->sede_nombre ?? ''));
+                if ($sede !== '') {
+                    return mb_strtoupper($sede, 'UTF-8');
+                }
+            }
+        }
 
         return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $datos
+     * @return array<string, mixed>
+     */
+    private function prepararPagoReparto(array $datos): array
+    {
+        if ($datos['tipo'] !== CobranzaMovimiento::TIPO_INGRESO) {
+            throw ValidationException::withMessages(['vinculo' => 'El reparto de un pago se registra desde un ingreso.']);
+        }
+        if (! Schema::hasTable('cobranza_movimiento_aplicaciones')) {
+            throw ValidationException::withMessages(['vinculo' => 'Falta la tabla de aplicaciones del pago. Corre las migraciones.']);
+        }
+
+        $filas = [];
+        $vistos = [];
+        foreach ((array) ($datos['aplicaciones'] ?? []) as $i => $f) {
+            $monto = round((float) ($f['monto_usd'] ?? 0), 2);
+            $tipo = (string) ($f['tipo'] ?? '');
+            if ($monto <= 0 && $tipo === '') {
+                continue;
+            }
+            if ($monto <= 0) {
+                throw ValidationException::withMessages(['aplicaciones' => 'Indica el monto de la línea '.($i + 1).'.']);
+            }
+            if ($tipo === 'factura') {
+                $factura = $this->facturas->resolver((string) ($f['sede'] ?? ''), (string) ($f['doc'] ?? ''));
+                $clave = 'factura:'.$factura->id;
+                if (isset($vistos[$clave])) {
+                    throw ValidationException::withMessages(['aplicaciones' => 'La factura '.$factura->etiqueta().' está repetida.']);
+                }
+                $saldo = $this->facturas->saldo($factura);
+                if ($saldo <= 0.009) {
+                    throw ValidationException::withMessages(['aplicaciones' => 'La factura '.$factura->etiqueta().' ya está saldada.']);
+                }
+                if ($monto - $saldo > 0.01) {
+                    throw ValidationException::withMessages(['aplicaciones' => 'El abono a '.$factura->etiqueta().' supera lo que debe ($'.number_format($saldo, 2).').']);
+                }
+                $vistos[$clave] = true;
+                $filas[] = ['tipo' => 'factura', 'destino_id' => $factura->id, 'modo' => 'abono', 'monto_usd' => $monto, 'cliente' => $factura->nombre_cliente];
+            } elseif ($tipo === 'contrato') {
+                $contrato = Contrato::query()->vigente()->whereKey((int) ($f['contrato_id'] ?? 0))->first();
+                if (! $contrato) {
+                    throw ValidationException::withMessages(['aplicaciones' => 'No se encontró el contrato de la línea '.($i + 1).'.']);
+                }
+                $clave = 'contrato:'.$contrato->id;
+                if (isset($vistos[$clave])) {
+                    throw ValidationException::withMessages(['aplicaciones' => 'El contrato '.$contrato->numero_contrato.' está repetido.']);
+                }
+                $modo = (($f['modo'] ?? '') === 'completo') ? 'completo' : 'abono';
+                $tope = $this->saldoCompletoContrato($contrato);
+                if ($monto - $tope > 0.01) {
+                    throw ValidationException::withMessages(['aplicaciones' => 'El monto del contrato '.$contrato->numero_contrato.' supera lo pendiente ($'.number_format($tope, 2).').']);
+                }
+                if ($modo === 'completo' && abs($monto - $tope) > 0.01) {
+                    throw ValidationException::withMessages(['aplicaciones' => 'Para pagar completo el contrato '.$contrato->numero_contrato.' el monto debe ser $'.number_format($tope, 2).'.']);
+                }
+                $vistos[$clave] = true;
+                $filas[] = ['tipo' => 'contrato', 'destino_id' => $contrato->id, 'modo' => $modo, 'monto_usd' => $monto, 'cliente' => $contrato->cliente];
+            } else {
+                throw ValidationException::withMessages(['aplicaciones' => 'La línea '.($i + 1).' no indica factura ni contrato.']);
+            }
+        }
+        if ($filas === []) {
+            throw ValidationException::withMessages(['aplicaciones' => 'Agrega al menos una factura o un contrato al pago.']);
+        }
+        $suma = round(array_sum(array_column($filas, 'monto_usd')), 2);
+        if (abs($suma - (float) $datos['monto_usd']) >= 0.01) {
+            throw ValidationException::withMessages([
+                'aplicaciones' => 'Lo aplicado suma $'.number_format($suma, 2).' y el pago es $'.number_format((float) $datos['monto_usd'], 2).': tienen que ser iguales.',
+            ]);
+        }
+
+        $tipos = array_unique(array_column($filas, 'tipo'));
+        if (count($tipos) === 1) {
+            $datos['ambito'] = $tipos[0] === 'factura' ? 'cobranza' : 'contratos';
+        } elseif (! in_array((string) ($datos['ambito'] ?? ''), ['cobranza', 'contratos'], true)) {
+            $datos['ambito'] = 'cobranza';
+        }
+        $datos['pago_filas'] = $filas;
+        $datos['vinculo_id'] = null;
+        $datos['contraparte'] = ($datos['contraparte'] ?? null) ?: ($filas[0]['cliente'] ?? null);
+
+        return $datos;
+    }
+
+    /** @param  array<string, mixed>  $datos */
+    private function aplicarPagoReparto(CobranzaMovimiento $mov, array $datos, User $user): void
+    {
+        $formaPago = $this->formaPagoDeCuenta($mov, $datos['forma_pago'] ?? null);
+        $bancoDestino = $this->esConciliable($mov->banco, $mov->titular) ? trim($mov->banco.' - '.$mov->titular) : null;
+        $comun = [
+            'fecha_pago' => $mov->fecha->toDateString(),
+            'forma_pago' => $formaPago,
+            'tasa_cambio' => (float) $mov->tasa_cambio > 0 ? (float) $mov->tasa_cambio : null,
+            'banco_destino' => $bancoDestino,
+            'banco_origen' => null,
+            'referencia' => $mov->referencia,
+            'comentario' => 'Desde el flujo de caja de Cobranza: '.$mov->concepto,
+        ];
+
+        foreach ($datos['pago_filas'] as $f) {
+            $detalle = $f['tipo'] === 'contrato'
+                ? $this->aplicarMontoAContrato(
+                    Contrato::query()->findOrFail($f['destino_id']),
+                    (float) $f['monto_usd'],
+                    $comun,
+                    $user
+                )
+                : null;
+            CobranzaMovimientoAplicacion::query()->create([
+                'movimiento_id' => $mov->id,
+                'tipo' => $f['tipo'],
+                'destino_id' => $f['destino_id'],
+                'modo' => $f['modo'],
+                'monto_usd' => $f['monto_usd'],
+                'detalle' => $detalle,
+            ]);
+            if ($f['tipo'] === 'factura') {
+                $this->facturas->actualizarPagada(CobranzaFactura::query()->findOrFail($f['destino_id']));
+            }
+        }
+    }
+
+    private function revertirPagoReparto(CobranzaMovimiento $mov): void
+    {
+        if (! Schema::hasTable('cobranza_movimiento_aplicaciones')) {
+            return;
+        }
+        $partes = CobranzaMovimientoAplicacion::query()->where('movimiento_id', $mov->id)->orderByDesc('id')->get();
+        foreach ($partes as $p) {
+            if ($p->tipo !== 'contrato') {
+                continue;
+            }
+            $pasos = array_reverse((array) ($p->detalle ?? []));
+            foreach ($pasos as $paso) {
+                if (($paso['tipo'] ?? '') === 'cuota') {
+                    if ($cuota = ContratoCuota::query()->find($paso['id'] ?? 0)) {
+                        $this->pagos->revertirCuota($cuota, (float) ($paso['monto'] ?? 0));
+                    }
+                } elseif (($paso['tipo'] ?? '') === 'capital') {
+                    if ($contrato = Contrato::query()->find($p->destino_id)) {
+                        $this->pagos->revertirAbonoCapital($contrato, (float) ($paso['monto'] ?? 0), $mov->fecha?->toDateString());
+                    }
+                }
+            }
+        }
+        CobranzaMovimientoAplicacion::query()->where('movimiento_id', $mov->id)->delete();
+    }
+
+    /**
+     * Aplica un monto al contrato: cuotas abiertas de la más vieja a la más nueva, y el resto a capital.
+     *
+     * @param  array<string, mixed>  $comun
+     * @return list<array{tipo: string, id?: int, monto: float}>
+     */
+    private function aplicarMontoAContrato(Contrato $contrato, float $monto, array $comun, User $user): array
+    {
+        $queda = round($monto, 2);
+        $pasos = [];
+        $cuotas = $contrato->cuotas()
+            ->whereIn('estatus', ['pendiente', 'parcial', 'vencido'])
+            ->orderBy('fecha_vencimiento')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($cuotas as $cuota) {
+            if ($queda <= 0.009) {
+                break;
+            }
+            $debe = round((float) $cuota->saldo > 0 ? (float) $cuota->saldo : max(0, (float) $cuota->monto - (float) $cuota->monto_pagado), 2);
+            $pago = round(min($queda, $debe), 2);
+            if ($pago <= 0) {
+                continue;
+            }
+            $this->pagos->pagarCuota($cuota, $comun + ['monto_pagado' => $pago, 'abono_capital' => 0], $user->id);
+            $pasos[] = ['tipo' => 'cuota', 'id' => (int) $cuota->id, 'monto' => $pago];
+            $queda = round($queda - $pago, 2);
+            $contrato->refresh();
+        }
+
+        if ($queda > 0.009) {
+            $capital = round((float) $contrato->fresh()->getRawOriginal('total_a_pagar'), 2);
+            $abono = round(min($queda, $capital), 2);
+            if ($abono > 0.009) {
+                $this->pagos->abonarCapitalContrato($contrato->fresh(), $comun + ['abono_capital' => $abono], $user->id);
+                $pasos[] = ['tipo' => 'capital', 'monto' => $abono];
+                $queda = round($queda - $abono, 2);
+            }
+        }
+        if ($queda > 0.01) {
+            throw ValidationException::withMessages([
+                'aplicaciones' => 'El monto supera lo pendiente del contrato '.$contrato->numero_contrato.'.',
+            ]);
+        }
+
+        return $pasos;
+    }
+
+    private function saldoCompletoContrato(Contrato $contrato): float
+    {
+        $cuotas = $contrato->cuotas()->whereIn('estatus', ['pendiente', 'parcial', 'vencido'])->get();
+
+        return app(CobranzaVinculos::class)->saldoCompleto($contrato, $cuotas);
     }
 
     private function borrarCajaTesoreria(CobranzaMovimiento $mov): void

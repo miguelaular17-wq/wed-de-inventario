@@ -79,6 +79,12 @@ class CobranzaReciboService
                     $porPagar = round((float) $c->saldo > 0 ? (float) $c->saldo : max(0, (float) $c->monto - (float) $c->monto_pagado), 2);
                 }
                 break;
+            case CobranzaMovimiento::VINCULO_PAGO_REPARTO:
+                $d = app(CobranzaVinculos::class)->describir(collect([$mov]))[$mov->id] ?? null;
+                $afecta = $d['titulo'] ?? $afecta;
+                $detalle = $d['detalle'] ?? null;
+                $concepto = $d ? mb_strtoupper($d['titulo'], 'UTF-8') : $concepto;
+                break;
             case CobranzaMovimiento::VINCULO_CONTRATO:
                 if ($ct = \App\Models\Contrato::query()->find($mov->vinculo_id)) {
                     $cliente = $ct->cliente ?: $cliente;
@@ -174,6 +180,9 @@ class CobranzaReciboService
     {
         $ambito = mb_strtolower(trim($ambito), 'UTF-8');
         if ($ambito === 'cobranza' || $vinculoTipo === CobranzaFactura::VINCULO) {
+            return false;
+        }
+        if ($vinculoTipo === CobranzaMovimiento::VINCULO_PAGO_REPARTO && $ambito === 'cobranza') {
             return false;
         }
 

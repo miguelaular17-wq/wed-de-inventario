@@ -57,7 +57,7 @@
     /* Modales */
     .cf-modal { display: none; position: fixed; inset: 0; background: rgba(15,23,42,.5); z-index: 1100; align-items: flex-start; justify-content: center; padding: 3vh 10px; overflow-y: auto; }
     .cf-modal.abierto { display: flex; }
-    .cf-modal-box { background: #fff; width: 100%; max-width: 720px; border-radius: 12px; box-shadow: 0 10px 25px -5px rgba(0,0,0,.15); padding: 18px 22px; position: relative; }
+    .cf-modal-box { background: #fff; width: 100%; max-width: 820px; border-radius: 12px; box-shadow: 0 10px 25px -5px rgba(0,0,0,.15); padding: 18px 22px; position: relative; }
     .cf-modal-box h3 { margin: 0 0 14px; font-size: 1.1rem; color: var(--blue); }
     .cf-modal .ts-wrapper { width: 100%; }
     .ts-dropdown { z-index: 1200 !important; }
@@ -287,7 +287,7 @@
                                             <div class="muted" style="font-size:.72rem;margin-top:2px;">{{ $estadoBanco }}</div>
                                         </td>
                                         <td class="col-pago">
-                                            <span class="cf-badge" style="background:{{ $bgA }};color:{{ $fgA }};">{{ $m->nombreAmbito() }}</span>
+                                            <span class="cf-badge" style="background:{{ ($pago['apartado'] ?? '') === 'Cobranza y Contratos' ? '#ecfeff' : $bgA }};color:{{ ($pago['apartado'] ?? '') === 'Cobranza y Contratos' ? '#0e7490' : $fgA }};">{{ ($pago['apartado'] ?? '') === 'Cobranza y Contratos' ? 'Cobranza y Contratos' : $m->nombreAmbito() }}</span>
                                             @if($m->esCruce())<span class="cf-badge" style="background:#eef2ff;color:#4338ca;">Cruce</span>@endif
                                             @if($pago)
                                                 <div style="font-weight:600;margin-top:3px;">{{ $pago['titulo'] }}</div>
@@ -480,23 +480,67 @@
             {{-- Cobranza: factura del cliente --}}
             <div class="cf-que" data-ambito="cobranza">
                 <div data-solo="ingreso">
+                    <div class="cf-pills" style="margin-bottom:10px;">
+                        <button type="button" class="cf-pill activo" id="cf-cob-una" style="font-size:.8rem;padding:5px 12px;">Una factura</button>
+                        <button type="button" class="cf-pill" id="cf-cob-varias" style="font-size:.8rem;padding:5px 12px;">Repartir el pago entre varias facturas</button>
+                        <button type="button" class="cf-pill" id="cf-cob-mixto" style="font-size:.8rem;padding:5px 12px;">Cobranza y Contratos</button>
+                    </div>
+                    <div class="cf-cob-simple">
                     <input type="text" id="cf-buscar-factura" class="cf-input" placeholder="Buscar cliente, código o número de factura…" autocomplete="off">
                     <div class="cf-lista" id="cf-facturas"><div class="cf-vacio">Escribe para buscar las facturas con deuda.</div></div>
+                    <div id="cf-cob-reparto" style="display:none;margin-top:10px;">
+                        <table class="modern-table" style="border:1px solid #e2e8f0;border-radius:8px;">
+                            <thead><tr><th>Factura</th><th>Cliente</th><th style="text-align:right;">Debe</th><th style="text-align:right;">Abonar USD</th><th></th></tr></thead>
+                            <tbody id="cf-cob-filas"></tbody>
+                        </table>
+                        <div id="cf-cob-estado" style="margin-top:8px;font-weight:700;font-size:.88rem;"></div>
+                        <div class="muted" style="font-size:.8rem;margin-top:4px;">Si pones menos de lo que debe, la factura queda con el resto pendiente.</div>
+                    </div>
+                    </div>
                 </div>
                 <div data-solo="egreso" class="cf-vacio" style="text-align:left;">Egreso de Cobranza: escribe abajo en qué se usó el dinero.</div>
             </div>
             {{-- Contratos: contrato y cuota --}}
             <div class="cf-que" data-ambito="contratos">
                 <div data-solo="ingreso">
+                    <div class="cf-pills" style="margin-bottom:10px;">
+                        <button type="button" class="cf-pill activo" id="cf-ct-uno" style="font-size:.8rem;padding:5px 12px;">Un contrato</button>
+                        <button type="button" class="cf-pill" id="cf-ct-varios" style="font-size:.8rem;padding:5px 12px;">Repartir el pago entre varios contratos</button>
+                        <button type="button" class="cf-pill" id="cf-ct-mixto" style="font-size:.8rem;padding:5px 12px;">Cobranza y Contratos</button>
+                    </div>
+                    <div class="cf-ct-simple">
                     <input type="text" id="cf-buscar-contrato" class="cf-input" placeholder="Nombre, apellido o número (ej. salas o CT-000054)…" autocomplete="off">
                     <div class="cf-lista" id="cf-contratos"></div>
                     <div id="cf-cuotas-wrap" style="display:none;">
                         <div class="cf-label" style="margin-top:10px;">Cuota que paga</div>
                         <div class="cf-lista" id="cf-cuotas"></div>
                     </div>
+                    <div id="cf-ct-reparto" style="display:none;margin-top:10px;">
+                        <table class="modern-table" style="border:1px solid #e2e8f0;border-radius:8px;">
+                            <thead><tr><th>Contrato</th><th>Cliente</th><th style="text-align:right;">Pendiente</th><th style="text-align:right;">Aplicar USD</th><th></th></tr></thead>
+                            <tbody id="cf-ct-filas"></tbody>
+                        </table>
+                        <div id="cf-ct-estado" style="margin-top:8px;font-weight:700;font-size:.88rem;"></div>
+                        <div class="muted" style="font-size:.8rem;margin-top:4px;">Puedes poner $50 a uno y $100 a otro. Si pones menos de la cuota, queda abonada en parcial. «Completo» liquida el contrato entero.</div>
+                    </div>
+                    </div>
                 </div>
                 <div data-solo="egreso" class="cf-vacio" style="text-align:left;">Egreso de Contratos (por ejemplo, un préstamo entregado): escribe abajo el concepto.</div>
             </div>
+            <div id="cf-mixto" data-solo="ingreso" style="display:none;margin-top:8px;">
+                <div class="muted" style="font-size:.82rem;margin-bottom:8px;">El mismo pago puede bajar facturas de Cobranza y contratos a la vez. Pon cuánto va a cada uno. Si aplicas menos de lo que debe, en el contrato se abona parcial a la cuota más vieja y en Cobranza la factura queda con el resto.</div>
+                <input type="text" id="cf-mix-buscar-factura" class="cf-input" placeholder="Buscar factura de Cobranza…" autocomplete="off">
+                <div class="cf-lista" id="cf-mix-facturas"><div class="cf-vacio">Escribe para buscar facturas con deuda.</div></div>
+                <input type="text" id="cf-mix-buscar-contrato" class="cf-input" placeholder="Buscar contrato…" autocomplete="off" style="margin-top:8px;">
+                <div class="cf-lista" id="cf-mix-contratos"></div>
+                <table class="modern-table" style="border:1px solid #e2e8f0;border-radius:8px;margin-top:10px;">
+                    <thead><tr><th>Tipo</th><th>Qué se abona</th><th>Cliente</th><th style="text-align:right;">Debe</th><th style="text-align:right;">Aplicar USD</th><th></th></tr></thead>
+                    <tbody id="cf-mix-filas"></tbody>
+                </table>
+                <div id="cf-mix-estado" style="margin-top:8px;font-weight:700;font-size:.88rem;"></div>
+                <div class="muted" style="font-size:.8rem;margin-top:4px;">Puedes bajar el monto aplicado. «Completo» liquida el contrato entero. Lo aplicado tiene que sumar el monto del pago.</div>
+            </div>
+            <div id="cf-aplicaciones"></div>
             {{-- Patrimonial: propiedad y qué se paga --}}
             <div class="cf-que" data-ambito="patrimonial">
                 <div class="cf-pills" style="margin-bottom:10px;">
@@ -839,6 +883,12 @@
     const $ = id => document.getElementById(id);
 
     const estado = { tipo: $('cf-tipo').value || 'ingreso', ambito: $('cf-ambito').value || 'cobranza' };
+    let cobVarias = false;
+    let ctVarios = false;
+    let mixto = false;
+    let pagoUnico = [];
+    const cobLineas = [];
+    const ctLineas = [];
 
     const tsSettings = {
         create: false,
@@ -1011,6 +1061,8 @@
         r.innerHTML = html ? '✓ Se registrará como: ' + html : '';
     }
     function limpiarSeleccion() {
+        pagoUnico = [];
+        if ($('cf-aplicaciones')) $('cf-aplicaciones').innerHTML = '';
         $('cf-vinculo').value = '';
         $('cf-factura-sede').value = '';
         $('cf-factura-doc').value = '';
@@ -1105,7 +1157,7 @@
                 el.innerHTML = `<div><strong>${esc(f.cliente)}</strong> <span class="muted">${esc(f.codigo)}</span>
                     <small>${esc(f.numero)} · ${esc(f.sede)}${f.emision ? ' · emitida ' + esc(f.emision) : ''} · factura ${fmt(f.monto)}</small></div>
                     <div class="cf-debe">debe ${fmt(f.saldo)}</div>`;
-                el.addEventListener('click', () => elegirFactura(f, el));
+                el.addEventListener('click', () => (cobVarias || mixto) ? agregarFacturaReparto(f) : elegirFactura(f, el));
                 caja.appendChild(el);
             });
         } catch (e) { caja.innerHTML = '<div class="cf-vacio">No se pudo buscar. Intenta de nuevo.</div>'; }
@@ -1129,14 +1181,14 @@
         if (!contratos.length) { caja.innerHTML = '<div class="cf-vacio">No hay contratos con capital o cuotas por cobrar.</div>'; return; }
         caja.innerHTML = lista.length ? '' : '<div class="cf-vacio">Ningún contrato coincide.</div>';
         lista.forEach(c => {
-            const debeCuotas = c.cuotas.reduce((s, q) => s + q.debe, 0);
+            const pendiente = Number(c.saldo_completo || c.capital || 0);
             const detalle = c.cuotas.length
-                ? `${c.cuotas.length} cuota(s) abierta(s) · capital pendiente ${fmt(c.capital)}`
+                ? `${c.cuotas.length} cuota(s) abierta(s) · capital pendiente ${fmt(c.capital)} · completo ${fmt(pendiente)}`
                 : `Sin cuotas abiertas · puedes abonar capital ${fmt(c.capital)}`;
             const el = document.createElement('div');
             el.className = 'cf-opcion';
-            el.innerHTML = `<div><strong>${esc(c.numero)}</strong> · ${esc(c.cliente)}<small>${detalle}</small></div><div class="cf-debe">${fmt(c.cuotas.length ? debeCuotas : c.capital)}</div>`;
-            el.addEventListener('click', () => elegirContrato(c, el));
+            el.innerHTML = `<div><strong>${esc(c.numero)}</strong> · ${esc(c.cliente)}<small>${detalle}</small></div><div class="cf-debe">${fmt(pendiente)}</div>`;
+            el.addEventListener('click', () => (ctVarios || mixto) ? agregarContratoReparto(c) : elegirContrato(c, el));
             caja.appendChild(el);
         });
     }
@@ -1160,6 +1212,15 @@
         caja.innerHTML = '';
         const label = document.querySelector('#cf-cuotas-wrap .cf-label');
         if (label) label.textContent = c.cuotas.length ? '¿Qué se paga?' : 'Abono a capital';
+
+        if ((c.saldo_completo || 0) > 0.009) {
+            const o = document.createElement('div');
+            o.className = 'cf-opcion';
+            o.innerHTML = `<div><strong>Pagar contrato completo</strong> <span class="cf-badge" style="background:#dbeafe;color:#1d4ed8;">completo</span>
+                <small>Liquida cuotas abiertas y capital: no hace falta ir cuota por cuota</small></div><div class="cf-debe">${fmt(c.saldo_completo)}</div>`;
+            o.addEventListener('click', () => elegirContratoCompleto(c, caja, o));
+            caja.appendChild(o);
+        }
 
         if (c.capital > 0.009 && c.valor_capital) {
             const o = document.createElement('div');
@@ -1196,7 +1257,278 @@
             elegirAbonoCapital(c, caja);
         }
     }
+    function elegirContratoCompleto(c, caja, o) {
+        caja.querySelectorAll('.cf-opcion').forEach(x => x.classList.remove('activo'));
+        o.classList.add('activo');
+        desactivarDestinoCuota();
+        $('cf-vinculo').value = 'pago_reparto:0';
+        $('cf-extra-pago').style.display = '';
+        pagoUnico = [{ tipo: 'contrato', contrato_id: c.id, modo: 'completo', monto_usd: Number(c.saldo_completo || 0) }];
+        syncAplicaciones();
+        resumen(`pago <strong>completo</strong> del contrato <strong>${esc(c.numero)}</strong> de <strong>${esc(c.cliente)}</strong> · pendiente ${fmt(c.saldo_completo)}`);
+        autollenar(`Pago completo contrato ${c.numero}`, c.cliente, c.saldo_completo);
+        ponerUsd(Number(c.saldo_completo || 0).toFixed(2));
+    }
     $('cf-buscar-contrato').addEventListener('input', pintarContratos);
+
+    // Un mismo ingreso se puede repartir: $50 a una factura/contrato y $100 a otra.
+    function syncAplicaciones() {
+        const caja = $('cf-aplicaciones');
+        const filas = mixto ? cobLineas.concat(ctLineas) : (cobVarias ? cobLineas : (ctVarios ? ctLineas : pagoUnico));
+        caja.innerHTML = filas.map((f, i) => {
+            const campos = f.tipo === 'factura'
+                ? `<input type="hidden" name="aplicaciones[${i}][tipo]" value="factura">
+                   <input type="hidden" name="aplicaciones[${i}][sede]" value="${esc(f.sede)}">
+                   <input type="hidden" name="aplicaciones[${i}][doc]" value="${esc(f.doc)}">`
+                : `<input type="hidden" name="aplicaciones[${i}][tipo]" value="contrato">
+                   <input type="hidden" name="aplicaciones[${i}][contrato_id]" value="${f.contrato_id}">
+                   <input type="hidden" name="aplicaciones[${i}][modo]" value="${esc(f.modo || 'abono')}">`;
+            return campos + `<input type="hidden" name="aplicaciones[${i}][monto_usd]" value="${Number(f.monto_usd || 0).toFixed(2)}">`;
+        }).join('');
+        if (filas.length) $('cf-vinculo').value = 'pago_reparto:0';
+    }
+    function sumaLineas(lineas) {
+        return Math.round(lineas.reduce((s, f) => s + (parseFloat(f.monto_usd) || 0), 0) * 100) / 100;
+    }
+    function estadoRepartoDeuda(idEstado, lineas, etiqueta) {
+        const total = parseFloat($('cf-usd').value) || 0;
+        const suma = sumaLineas(lineas);
+        const cuadra = total > 0 && Math.abs(suma - total) < 0.01;
+        const e = $(idEstado);
+        if (!e) return;
+        e.textContent = lineas.length
+            ? `Aplicado ${fmt(suma)} de ${fmt(total)}` + (cuadra ? ' ✓' : (suma > total ? ' · sobra ' + fmt(suma - total) : ' · falta ' + fmt(total - suma)))
+            : 'Elige ' + etiqueta + ' y pon cuánto va a cada uno.';
+        e.style.color = cuadra ? '#059669' : '#64748b';
+        if (lineas.length) {
+            resumen(`<strong>pago repartido</strong>: ${lineas.map(f => esc(f.etiqueta) + ' ' + fmt(f.monto_usd)).join(' · ')}`);
+        }
+    }
+    function pintarCobReparto() {
+        const tb = $('cf-cob-filas');
+        tb.innerHTML = cobLineas.map((f, i) => `<tr>
+            <td>${esc(f.numero)}</td><td>${esc(f.cliente)}</td>
+            <td style="text-align:right;">${fmt(f.saldo)}</td>
+            <td style="text-align:right;"><input type="number" step="0.01" min="0" class="cf-input" style="width:110px;text-align:right;" value="${f.monto_usd}" data-i="${i}"></td>
+            <td><button type="button" class="cf-acc cf-acc-borrar" data-quitar="${i}">×</button></td>
+        </tr>`).join('');
+        tb.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => {
+            cobLineas[Number(inp.dataset.i)].monto_usd = parseFloat(inp.value) || 0;
+            syncAplicaciones();
+            estadoRepartoDeuda('cf-cob-estado', cobLineas, 'facturas');
+        }));
+        tb.querySelectorAll('[data-quitar]').forEach(btn => btn.addEventListener('click', () => {
+            cobLineas.splice(Number(btn.dataset.quitar), 1);
+            pintarCobReparto();
+        }));
+        syncAplicaciones();
+        estadoRepartoDeuda('cf-cob-estado', cobLineas, 'facturas');
+        if (mixto) pintarMixto();
+    }
+    function sugerirMonto(saldo, lineas) {
+        const debe = Number(saldo || 0);
+        const total = parseFloat($('cf-usd').value) || 0;
+        if (!mixto || !(total > 0)) return debe;
+        const resto = Math.round((total - sumaLineas(lineas)) * 100) / 100;
+        return resto > 0.009 ? Math.min(debe, resto) : debe;
+    }
+    function agregarFacturaReparto(f) {
+        if (cobLineas.some(x => x.sede === f.sede && x.doc === f.doc)) return;
+        cobLineas.push({
+            tipo: 'factura', sede: f.sede, doc: f.doc, numero: f.numero, cliente: f.cliente,
+            saldo: f.saldo, monto_usd: sugerirMonto(f.saldo, cobLineas.concat(ctLineas)), etiqueta: f.numero,
+        });
+        if (!$('cf-contraparte').value) $('cf-contraparte').value = f.cliente;
+        if (!$('cf-concepto').value) $('cf-concepto').value = 'Abono facturas';
+        pintarCobReparto();
+        const lineas = mixto ? cobLineas.concat(ctLineas) : cobLineas;
+        if (!(parseFloat($('cf-usd').value) > 0)) ponerUsd(sumaLineas(lineas).toFixed(2));
+    }
+    function pintarCtReparto() {
+        const tb = $('cf-ct-filas');
+        tb.innerHTML = ctLineas.map((f, i) => `<tr>
+            <td>${esc(f.numero)}</td><td>${esc(f.cliente)}</td>
+            <td style="text-align:right;">${fmt(f.saldo)}</td>
+            <td style="text-align:right;">
+                <input type="number" step="0.01" min="0" class="cf-input" style="width:110px;text-align:right;" value="${f.monto_usd}" data-i="${i}">
+                <button type="button" class="cf-acc" data-completo="${i}" title="Pagar el contrato completo">Completo</button>
+            </td>
+            <td><button type="button" class="cf-acc cf-acc-borrar" data-quitar="${i}">×</button></td>
+        </tr>`).join('');
+        tb.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => {
+            const linea = ctLineas[Number(inp.dataset.i)];
+            linea.monto_usd = parseFloat(inp.value) || 0;
+            linea.modo = Math.abs(linea.monto_usd - linea.saldo) < 0.01 ? 'completo' : 'abono';
+            syncAplicaciones();
+            estadoRepartoDeuda('cf-ct-estado', ctLineas, 'contratos');
+        }));
+        tb.querySelectorAll('[data-completo]').forEach(btn => btn.addEventListener('click', () => {
+            const linea = ctLineas[Number(btn.dataset.completo)];
+            linea.monto_usd = linea.saldo;
+            linea.modo = 'completo';
+            pintarCtReparto();
+            if (!(parseFloat($('cf-usd').value) > 0)) ponerUsd(sumaLineas(ctLineas).toFixed(2));
+        }));
+        tb.querySelectorAll('[data-quitar]').forEach(btn => btn.addEventListener('click', () => {
+            ctLineas.splice(Number(btn.dataset.quitar), 1);
+            pintarCtReparto();
+        }));
+        syncAplicaciones();
+        estadoRepartoDeuda('cf-ct-estado', ctLineas, 'contratos');
+        $('cf-extra-pago').style.display = ctLineas.length ? '' : 'none';
+        if (mixto) pintarMixto();
+    }
+    function agregarContratoReparto(c) {
+        if (ctLineas.some(x => Number(x.contrato_id) === Number(c.id))) return;
+        const saldo = Number(c.saldo_completo || 0);
+        const monto = sugerirMonto(saldo, cobLineas.concat(ctLineas));
+        ctLineas.push({
+            tipo: 'contrato', contrato_id: c.id, numero: c.numero, cliente: c.cliente,
+            saldo, monto_usd: monto, modo: Math.abs(monto - saldo) < 0.01 ? 'completo' : 'abono', etiqueta: c.numero,
+        });
+        if (!$('cf-contraparte').value) $('cf-contraparte').value = c.cliente;
+        if (!$('cf-concepto').value) $('cf-concepto').value = 'Pago contratos';
+        pintarCtReparto();
+        const lineas = mixto ? cobLineas.concat(ctLineas) : ctLineas;
+        if (!(parseFloat($('cf-usd').value) > 0)) ponerUsd(sumaLineas(lineas).toFixed(2));
+    }
+    function pintarMixto() {
+        const lineas = cobLineas.concat(ctLineas);
+        const tb = $('cf-mix-filas');
+        tb.innerHTML = lineas.map((f, i) => `<tr>
+            <td>${f.tipo === 'factura' ? 'Cobranza' : 'Contrato'}</td>
+            <td>${esc(f.numero)}</td>
+            <td>${esc(f.cliente)}</td>
+            <td style="text-align:right;">${fmt(f.saldo)}</td>
+            <td style="text-align:right;">
+                <input type="number" step="0.01" min="0" class="cf-input" style="width:110px;text-align:right;" value="${f.monto_usd}" data-mix="${i}">
+                ${f.tipo === 'contrato' ? `<button type="button" class="cf-acc" data-mix-completo="${i}" title="Pagar el contrato completo">Completo</button>` : ''}
+            </td>
+            <td><button type="button" class="cf-acc cf-acc-borrar" data-mix-quitar="${i}">×</button></td>
+        </tr>`).join('');
+        tb.querySelectorAll('[data-mix]').forEach(inp => inp.addEventListener('input', () => {
+            const f = lineas[Number(inp.dataset.mix)];
+            f.monto_usd = parseFloat(inp.value) || 0;
+            if (f.tipo === 'contrato') f.modo = Math.abs(f.monto_usd - f.saldo) < 0.01 ? 'completo' : 'abono';
+            syncAplicaciones();
+            estadoRepartoDeuda('cf-mix-estado', cobLineas.concat(ctLineas), 'facturas o contratos');
+        }));
+        tb.querySelectorAll('[data-mix-completo]').forEach(btn => btn.addEventListener('click', () => {
+            const f = lineas[Number(btn.dataset.mixCompleto)];
+            if (!f || f.tipo !== 'contrato') return;
+            f.monto_usd = f.saldo;
+            f.modo = 'completo';
+            pintarMixto();
+            if (!(parseFloat($('cf-usd').value) > 0)) ponerUsd(sumaLineas(cobLineas.concat(ctLineas)).toFixed(2));
+        }));
+        tb.querySelectorAll('[data-mix-quitar]').forEach(btn => btn.addEventListener('click', () => {
+            const f = lineas[Number(btn.dataset.mixQuitar)];
+            if (f.tipo === 'factura') {
+                const i = cobLineas.indexOf(f);
+                if (i >= 0) cobLineas.splice(i, 1);
+            } else {
+                const i = ctLineas.indexOf(f);
+                if (i >= 0) ctLineas.splice(i, 1);
+            }
+            pintarMixto();
+        }));
+        syncAplicaciones();
+        estadoRepartoDeuda('cf-mix-estado', lineas, 'facturas o contratos');
+        if (ctLineas.length) $('cf-extra-pago').style.display = '';
+    }
+    async function buscarFacturasMixto() {
+        const q = $('cf-mix-buscar-factura').value.trim();
+        const caja = $('cf-mix-facturas');
+        if (q.length < 2) { caja.innerHTML = '<div class="cf-vacio">Escribe al menos 2 letras del cliente o el número de factura.</div>'; return; }
+        caja.innerHTML = '<div class="cf-vacio">Buscando…</div>';
+        try {
+            const r = await fetch(urlFacturas + '?q=' + encodeURIComponent(q), { headers: { Accept: 'application/json' } });
+            const d = await r.json();
+            if (!d.facturas.length) { caja.innerHTML = '<div class="cf-vacio">No hay facturas con deuda que coincidan.</div>'; return; }
+            caja.innerHTML = '';
+            d.facturas.forEach(f => {
+                const el = document.createElement('div');
+                el.className = 'cf-opcion';
+                el.innerHTML = `<div><strong>${esc(f.cliente)}</strong> <span class="muted">${esc(f.codigo)}</span>
+                    <small>${esc(f.numero)} · ${esc(f.sede)} · debe ${fmt(f.saldo)}</small></div>
+                    <div class="cf-debe">debe ${fmt(f.saldo)}</div>`;
+                el.addEventListener('click', () => agregarFacturaReparto(f));
+                caja.appendChild(el);
+            });
+        } catch (e) { caja.innerHTML = '<div class="cf-vacio">No se pudo buscar. Intenta de nuevo.</div>'; }
+    }
+    function pintarContratosMixto() {
+        const q = $('cf-mix-buscar-contrato').value.trim();
+        const caja = $('cf-mix-contratos');
+        const lista = contratos.filter(c => coincideContrato(c, q)).slice(0, 40);
+        if (!contratos.length) { caja.innerHTML = '<div class="cf-vacio">No hay contratos con capital o cuotas por cobrar.</div>'; return; }
+        caja.innerHTML = lista.length ? '' : '<div class="cf-vacio">Ningún contrato coincide.</div>';
+        lista.forEach(c => {
+            const pendiente = Number(c.saldo_completo || c.capital || 0);
+            const el = document.createElement('div');
+            el.className = 'cf-opcion';
+            el.innerHTML = `<div><strong>${esc(c.numero)}</strong> · ${esc(c.cliente)}<small>completo ${fmt(pendiente)}</small></div><div class="cf-debe">${fmt(pendiente)}</div>`;
+            el.addEventListener('click', () => agregarContratoReparto(c));
+            caja.appendChild(el);
+        });
+    }
+    function modoMixto(on) {
+        mixto = on;
+        cobVarias = false;
+        ctVarios = false;
+        pagoUnico = [];
+        limpiarSeleccion();
+        ['cf-cob-una', 'cf-ct-uno'].forEach(id => $(id)?.classList.toggle('activo', !on));
+        ['cf-cob-varias', 'cf-ct-varios'].forEach(id => $(id)?.classList.remove('activo'));
+        ['cf-cob-mixto', 'cf-ct-mixto'].forEach(id => $(id)?.classList.toggle('activo', on));
+        $('cf-mixto').style.display = on && estado.tipo === 'ingreso' ? '' : 'none';
+        document.querySelectorAll('.cf-cob-simple, .cf-ct-simple').forEach(b => { b.style.display = on ? 'none' : ''; });
+        if (!on) {
+            cobLineas.length = 0;
+            ctLineas.length = 0;
+            sincronizar();
+        } else {
+            pintarContratosMixto();
+            pintarMixto();
+        }
+        syncAplicaciones();
+    }
+    function modoCobranzaVarias(on) {
+        cobVarias = on;
+        pagoUnico = [];
+        limpiarSeleccion();
+        $('cf-cob-una').classList.toggle('activo', !on);
+        $('cf-cob-varias').classList.toggle('activo', on);
+        $('cf-cob-reparto').style.display = on ? '' : 'none';
+        if (!on) { cobLineas.length = 0; $('cf-cob-filas').innerHTML = ''; }
+        else pintarCobReparto();
+        syncAplicaciones();
+    }
+    function modoContratosVarios(on) {
+        ctVarios = on;
+        pagoUnico = [];
+        limpiarSeleccion();
+        $('cf-ct-uno').classList.toggle('activo', !on);
+        $('cf-ct-varios').classList.toggle('activo', on);
+        $('cf-ct-reparto').style.display = on ? '' : 'none';
+        $('cf-cuotas-wrap').style.display = 'none';
+        if (!on) { ctLineas.length = 0; $('cf-ct-filas').innerHTML = ''; }
+        else { pintarContratos(); pintarCtReparto(); }
+        syncAplicaciones();
+    }
+    $('cf-cob-una').addEventListener('click', () => { if (mixto) modoMixto(false); modoCobranzaVarias(false); });
+    $('cf-cob-varias').addEventListener('click', () => { if (mixto) modoMixto(false); modoCobranzaVarias(true); });
+    $('cf-cob-mixto').addEventListener('click', () => modoMixto(true));
+    $('cf-ct-uno').addEventListener('click', () => { if (mixto) modoMixto(false); modoContratosVarios(false); });
+    $('cf-ct-varios').addEventListener('click', () => { if (mixto) modoMixto(false); modoContratosVarios(true); });
+    $('cf-ct-mixto').addEventListener('click', () => modoMixto(true));
+    $('cf-mix-buscar-factura').addEventListener('input', () => { clearTimeout(temporizador); temporizador = setTimeout(buscarFacturasMixto, 300); });
+    $('cf-mix-buscar-contrato').addEventListener('input', pintarContratosMixto);
+    ['cf-usd', 'cf-bs', 'cf-tasa'].forEach(id => $(id).addEventListener('input', () => {
+        if (cobVarias) estadoRepartoDeuda('cf-cob-estado', cobLineas, 'facturas');
+        if (ctVarios) estadoRepartoDeuda('cf-ct-estado', ctLineas, 'contratos');
+        if (mixto) estadoRepartoDeuda('cf-mix-estado', cobLineas.concat(ctLineas), 'facturas o contratos');
+    }));
 
     // Patrimonial: propiedad → alquiler / reserva / otro ingreso o gasto
     function cfMostrarComision(monto, etiqueta) {
@@ -1437,11 +1769,32 @@
         }
         // Campos disabled no viajan en el POST.
         ['cf-usd', 'cf-tasa', 'cf-bs'].forEach(id => { $(id).disabled = false; });
-        if (!repartiendo || estado.ambito !== 'patrimonial') return;
-        const total = parseFloat($('cf-usd').value) || 0;
-        if (Math.abs(sumaReparto() - total) >= 0.01) {
-            e.preventDefault();
-            alert('El reparto entre propiedades tiene que sumar el monto USD del movimiento.');
+        if (repartiendo && estado.ambito === 'patrimonial') {
+            const total = parseFloat($('cf-usd').value) || 0;
+            if (Math.abs(sumaReparto() - total) >= 0.01) {
+                e.preventDefault();
+                alert('El reparto entre propiedades tiene que sumar el monto USD del movimiento.');
+            }
+            return;
+        }
+        if (mixto || (cobVarias && estado.ambito === 'cobranza') || (ctVarios && estado.ambito === 'contratos') || pagoUnico.length) {
+            syncAplicaciones();
+            const lineas = mixto ? cobLineas.concat(ctLineas) : (cobVarias ? cobLineas : (ctVarios ? ctLineas : pagoUnico));
+            const total = parseFloat($('cf-usd').value) || 0;
+            if (!lineas.length) {
+                e.preventDefault();
+                alert('Agrega al menos una factura o un contrato.');
+                return;
+            }
+            if (mixto && (!cobLineas.length || !ctLineas.length)) {
+                e.preventDefault();
+                alert('En Cobranza y Contratos agrega al menos una factura y un contrato.');
+                return;
+            }
+            if (Math.abs(sumaLineas(lineas) - total) >= 0.01) {
+                e.preventDefault();
+                alert('Lo aplicado a cada factura o contrato tiene que sumar el monto USD del pago.');
+            }
         }
     });
 
@@ -1457,6 +1810,12 @@
         document.querySelectorAll('#cf-pills .cf-pill').forEach(b => b.classList.toggle('activo', b.dataset.ambito === estado.ambito));
         document.querySelectorAll('#cf-form .cf-que').forEach(b => { b.style.display = b.dataset.ambito === estado.ambito ? '' : 'none'; });
         document.querySelectorAll('#cf-form [data-solo]').forEach(b => { b.style.display = b.dataset.solo === estado.tipo ? '' : 'none'; });
+        document.querySelectorAll('.cf-cob-simple, .cf-ct-simple').forEach(b => { b.style.display = mixto && ingreso ? 'none' : ''; });
+        if (mixto && ingreso) {
+            $('cf-mixto').style.display = '';
+        } else if ($('cf-mixto')) {
+            $('cf-mixto').style.display = 'none';
+        }
         $('cf-bloque-cruce').style.display = ingreso ? '' : 'none';
         if (!ingreso) $('cf-cruce').checked = false;
         $('cf-tipo-gasto').required = !ingreso;
@@ -1483,6 +1842,9 @@
     document.querySelectorAll('#cf-pills .cf-pill').forEach(b => b.addEventListener('click', () => {
         estado.ambito = b.dataset.ambito;
         if (repartiendo) modoReparto(false);
+        if (cobVarias) modoCobranzaVarias(false);
+        if (ctVarios) modoContratosVarios(false);
+        if (mixto) modoMixto(false);
         limpiarSeleccion();
         $('cf-propiedad').value = '';
         $('cf-prop-opciones').style.display = 'none';
@@ -1494,6 +1856,7 @@
         if (estado.tipo !== tipo) {
             estado.tipo = tipo;
             limpiarSeleccion();
+            if (mixto) modoMixto(false);
             if (repartiendo) modoReparto(true);
             else if ($('cf-propiedad').value) pintarPropiedad();
         }

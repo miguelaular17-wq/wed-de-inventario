@@ -715,6 +715,166 @@ class CobranzaFlujoCajaTest extends TestCase
         ])->assertSessionHasErrors('asiento_cuenta');
     }
 
+    public function test_un_pago_se_reparte_entre_varias_facturas(): void
+    {
+        $user = $this->makeUser();
+        $this->crearTablasCobranza();
+        $this->filaHistorial(['id_documento' => '555', 'numero_documento' => 'F-555', 'saldo' => 200, 'monto_neto' => 200]);
+        $this->filaHistorial(['id_documento' => '556', 'numero_documento' => 'F-556', 'saldo' => 300, 'monto_neto' => 300, 'nombre_cliente' => 'Otro Cliente']);
+
+        $this->actingAs($user)->get(route('cobranza.flujo.index'))
+            ->assertOk()
+            ->assertSee('Repartir el pago entre varias facturas');
+
+        $this->post(route('cobranza.flujo.store'), [
+            'tipo' => 'ingreso', 'fecha' => '2026-11-10', 'ambito' => 'cobranza', 'cuenta' => self::CUENTA_BANCO,
+            'monto_usd' => 150, 'tasa_cambio' => 40, 'concepto' => 'Pago repartido',
+            'vinculo' => 'pago_reparto:0',
+            'aplicaciones' => [
+                ['tipo' => 'factura', 'sede' => 'DORAL', 'doc' => '555', 'monto_usd' => 50],
+                ['tipo' => 'factura', 'sede' => 'DORAL', 'doc' => '556', 'monto_usd' => 100],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $mov = CobranzaMovimiento::query()->firstOrFail();
+        $this->assertSame(CobranzaMovimiento::VINCULO_PAGO_REPARTO, $mov->vinculo_tipo);
+        $this->assertSame('150.00', $mov->monto_usd);
+        $servicio = app(\App\Services\Cobranza\CobranzaFacturaService::class);
+        $f1 = \App\Models\CobranzaFactura::query()->where('id_documento', '555')->firstOrFail();
+        $f2 = \App\Models\CobranzaFactura::query()->where('id_documento', '556')->firstOrFail();
+        $this->assertSame(150.0, $servicio->saldo($f1));
+        $this->assertSame(200.0, $servicio->saldo($f2));
+
+        $this->get(route('cobranza.flujo.index', ['desde' => '2026-11-01', 'hasta' => '2026-11-30']))
+            ->assertSee('Pago repartido entre 2 facturas')
+            ->assertSee('F-555')
+            ->assertSee('$50.00')
+            ->assertSee('$100.00');
+
+        $this->delete(route('cobranza.flujo.destroy', $mov))->assertSessionHasNoErrors();
+        $this->assertSame(200.0, $servicio->saldo($f1->fresh()));
+        $this->assertSame(300.0, $servicio->saldo($f2->fresh()));
+    }
+
+    public function test_un_pago_reparte_entre_contratos_y_puede_liquidar_uno_completo(): void
+    {
+        $user = $this->makeUser();
+        foreach ([
+            '2026_07_21_200000_create_contratos_tables', '2026_07_22_151314_add_abono_capital_to_contrato_cuotas_table',
+            '2026_07_25_162758_add_liquidado_columns_to_contratos_table', '2026_08_07_205900_add_pago_fields_to_contrato_cuotas_and_seguimientos',
+        ] as $m) {
+            (require database_path("migrations/{$m}.php"))->up();
+        }
+        $a = \App\Models\Contrato::create([
+            'numero_contrato' => 'C-100', 'cliente' => 'Ana', 'capital' => 400, 'interes_porcentaje' => 0,
+            'cuota_fija' => 100, 'total_a_pagar' => 400, 'fecha_inicio' => '2026-10-01', 'activo' => true,
+        ]);
+        $b = \App\Models\Contrato::create([
+            'numero_contrato' => 'C-200', 'cliente' => 'Luis', 'capital' => 250, 'interes_porcentaje' => 0,
+            'cuota_fija' => 50, 'total_a_pagar' => 250, 'fecha_inicio' => '2026-10-01', 'activo' => true,
+        ]);
+        \App\Models\ContratoCuota::create([
+            'contrato_id' => $a->id, 'numero_cuota' => 1, 'fecha_vencimiento' => '2026-11-01', 'monto' => 100, 'saldo' => 100, 'estatus' => 'pendiente',
+        ]);
+        \App\Models\ContratoCuota::create([
+            'contrato_id' => $a->id, 'numero_cuota' => 2, 'fecha_vencimiento' => '2026-12-01', 'monto' => 100, 'saldo' => 100, 'estatus' => 'pendiente',
+        ]);
+        \App\Models\ContratoCuota::create([
+            'contrato_id' => $b->id, 'numero_cuota' => 1, 'fecha_vencimiento' => '2026-11-01', 'monto' => 50, 'saldo' => 50, 'estatus' => 'pendiente',
+        ]);
+
+        $this->actingAs($user)->get(route('cobranza.flujo.index'))
+            ->assertSee('Repartir el pago entre varios contratos')
+            ->assertSee('Pagar contrato completo');
+
+        // $1000 de caja: $50 a un contrato y el otro se liquida completo ($250). El resto no entra en este pago de prueba.
+        $this->post(route('cobranza.flujo.store'), [
+            'tipo' => 'ingreso', 'fecha' => '2026-11-10', 'ambito' => 'contratos', 'cuenta' => self::CUENTA_BANCO,
+            'monto_usd' => 300, 'tasa_cambio' => 40, 'concepto' => 'Pago contratos',
+            'vinculo' => 'pago_reparto:0',
+            'aplicaciones' => [
+                ['tipo' => 'contrato', 'contrato_id' => $a->id, 'modo' => 'abono', 'monto_usd' => 50],
+                ['tipo' => 'contrato', 'contrato_id' => $b->id, 'modo' => 'completo', 'monto_usd' => 250],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(350.0, (float) $a->fresh()->total_a_pagar);
+        $this->assertSame(50.0, (float) $a->cuotas()->where('numero_cuota', 1)->value('monto_pagado'));
+        $this->assertSame(0.0, (float) $b->fresh()->total_a_pagar);
+        $mov = CobranzaMovimiento::query()->firstOrFail();
+        $this->assertSame(CobranzaMovimiento::VINCULO_PAGO_REPARTO, $mov->vinculo_tipo);
+        $this->get(route('cobranza.flujo.index', ['desde' => '2026-11-01', 'hasta' => '2026-11-30']))
+            ->assertSee('Pago repartido entre 2 contratos')
+            ->assertSee('C-100')
+            ->assertSee('C-200');
+
+        $this->delete(route('cobranza.flujo.destroy', $mov))->assertSessionHasNoErrors();
+        $this->assertSame(400.0, (float) $a->fresh()->total_a_pagar);
+        $this->assertSame(250.0, (float) $b->fresh()->total_a_pagar);
+    }
+
+    public function test_un_pago_baja_cobranza_y_contratos_a_la_vez(): void
+    {
+        $user = $this->makeUser();
+        $this->crearTablasCobranza();
+        $this->filaHistorial(['id_documento' => '777', 'numero_documento' => 'F-777', 'saldo' => 200, 'monto_neto' => 200]);
+        foreach ([
+            '2026_07_21_200000_create_contratos_tables', '2026_07_22_151314_add_abono_capital_to_contrato_cuotas_table',
+            '2026_07_25_162758_add_liquidado_columns_to_contratos_table', '2026_08_07_205900_add_pago_fields_to_contrato_cuotas_and_seguimientos',
+        ] as $m) {
+            (require database_path("migrations/{$m}.php"))->up();
+        }
+        $contrato = \App\Models\Contrato::create([
+            'numero_contrato' => 'C-300', 'cliente' => 'Marta', 'capital' => 400, 'interes_porcentaje' => 0,
+            'cuota_fija' => 100, 'total_a_pagar' => 400, 'fecha_inicio' => '2026-10-01', 'activo' => true,
+        ]);
+        \App\Models\ContratoCuota::create([
+            'contrato_id' => $contrato->id, 'numero_cuota' => 1, 'fecha_vencimiento' => '2026-11-01', 'monto' => 100, 'saldo' => 100, 'estatus' => 'pendiente',
+        ]);
+
+        $this->actingAs($user)->get(route('cobranza.flujo.index'))
+            ->assertOk()
+            ->assertSee('Cobranza y Contratos');
+
+        $this->post(route('cobranza.flujo.store'), [
+            'tipo' => 'ingreso', 'fecha' => '2026-11-10', 'ambito' => 'cobranza', 'cuenta' => self::CUENTA_BANCO,
+            'monto_usd' => 90, 'tasa_cambio' => 40, 'concepto' => 'Pago mixto',
+            'vinculo' => 'pago_reparto:0',
+            'aplicaciones' => [
+                ['tipo' => 'factura', 'sede' => 'DORAL', 'doc' => '777', 'monto_usd' => 50],
+                ['tipo' => 'contrato', 'contrato_id' => $contrato->id, 'modo' => 'abono', 'monto_usd' => 40],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $mov = CobranzaMovimiento::query()->firstOrFail();
+        $this->assertSame(CobranzaMovimiento::VINCULO_PAGO_REPARTO, $mov->vinculo_tipo);
+        $this->assertSame('90.00', $mov->monto_usd);
+        $servicio = app(\App\Services\Cobranza\CobranzaFacturaService::class);
+        $factura = \App\Models\CobranzaFactura::query()->where('id_documento', '777')->firstOrFail();
+        $this->assertSame(150.0, $servicio->saldo($factura));
+        $cuota = $contrato->cuotas()->where('numero_cuota', 1)->firstOrFail();
+        $this->assertSame(360.0, (float) $contrato->fresh()->total_a_pagar);
+        $this->assertSame(40.0, (float) $cuota->monto_pagado);
+        $this->assertSame(60.0, (float) $cuota->saldo);
+        $this->assertSame('parcial', $cuota->estatus);
+
+        $this->get(route('cobranza.flujo.index', ['desde' => '2026-11-01', 'hasta' => '2026-11-30']))
+            ->assertSee('Pago repartido entre Cobranza y Contratos')
+            ->assertSee('F-777')
+            ->assertSee('C-300')
+            ->assertSee('$50.00')
+            ->assertSee('$40.00');
+        $this->get(route('cobranza.flujo.index', ['desde' => '2026-11-01', 'hasta' => '2026-11-30', 'ambito' => 'contratos']))
+            ->assertSee('Pago mixto');
+        $this->get(route('cobranza.flujo.index', ['desde' => '2026-11-01', 'hasta' => '2026-11-30', 'ambito' => 'cobranza']))
+            ->assertSee('Pago mixto');
+
+        $this->delete(route('cobranza.flujo.destroy', $mov))->assertSessionHasNoErrors();
+        $this->assertSame(200.0, $servicio->saldo($factura->fresh()));
+        $this->assertSame(400.0, (float) $contrato->fresh()->total_a_pagar);
+        $this->assertSame('pendiente', $contrato->cuotas()->where('numero_cuota', 1)->value('estatus'));
+    }
+
     public function test_sin_permiso_de_cobranza_no_entra(): void
     {
         $user = User::create([
@@ -779,6 +939,7 @@ class CobranzaFlujoCajaTest extends TestCase
         (require database_path('migrations/2026_11_12_170000_add_forma_pago_to_cobranza_movimientos.php'))->up();
         (require database_path('migrations/2026_11_12_180000_add_tipo_gasto_to_cobranza_movimientos.php'))->up();
         (require database_path('migrations/2026_11_12_190000_add_comprobantes_to_cobranza_movimientos.php'))->up();
+        (require database_path('migrations/2026_12_18_160000_create_cobranza_movimiento_aplicaciones_table.php'))->up();
     }
 
     private function crearTablasPatrimonial(): void

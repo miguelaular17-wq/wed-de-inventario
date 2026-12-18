@@ -261,6 +261,13 @@ class FlujoCajaCobranzaController extends Controller
             'reparto.*.propiedad_id' => ['nullable', 'integer'],
             'reparto.*.categoria' => ['nullable', 'string', 'max:60'],
             'reparto.*.monto_usd' => ['nullable', 'numeric', 'min:0'],
+            'aplicaciones' => ['nullable', 'array', 'max:40'],
+            'aplicaciones.*.tipo' => ['nullable', Rule::in(['factura', 'contrato'])],
+            'aplicaciones.*.sede' => ['nullable', 'string', 'max:60'],
+            'aplicaciones.*.doc' => ['nullable', 'string', 'max:60'],
+            'aplicaciones.*.contrato_id' => ['nullable', 'integer'],
+            'aplicaciones.*.modo' => ['nullable', Rule::in(['abono', 'completo'])],
+            'aplicaciones.*.monto_usd' => ['nullable', 'numeric', 'min:0'],
             'asiento' => ['nullable', 'boolean'],
             'asiento_cuenta' => ['nullable', 'string', 'max:255', 'required_if:asiento,1'],
             'asiento_descripcion' => ['nullable', 'string', 'max:255'],
@@ -286,7 +293,7 @@ class FlujoCajaCobranzaController extends Controller
             $data['vinculo_tipo'] = CobranzaFactura::VINCULO;
         } elseif ($nuevo && ! empty($data['vinculo']) && str_contains($data['vinculo'], ':')) {
             [$tipo, $id] = explode(':', $data['vinculo'], 2);
-            if (in_array($tipo, [CobranzaMovimiento::VINCULO_CUOTA, CobranzaMovimiento::VINCULO_CONTRATO, CobranzaMovimiento::VINCULO_ALQUILER, CobranzaMovimiento::VINCULO_RESERVA, 'pat_propiedad', 'pat_reserva_nueva', CobranzaMovimiento::VINCULO_PAT_REPARTO], true)) {
+            if (in_array($tipo, [CobranzaMovimiento::VINCULO_CUOTA, CobranzaMovimiento::VINCULO_CONTRATO, CobranzaMovimiento::VINCULO_ALQUILER, CobranzaMovimiento::VINCULO_RESERVA, 'pat_propiedad', 'pat_reserva_nueva', CobranzaMovimiento::VINCULO_PAT_REPARTO, CobranzaMovimiento::VINCULO_PAGO_REPARTO], true)) {
                 $data['vinculo_tipo'] = $tipo;
                 $data['vinculo_id'] = (int) $id;
             }
@@ -466,6 +473,24 @@ class FlujoCajaCobranzaController extends Controller
         };
     }
 
+    /** Un pago mixto baja Cobranza y Contratos: aparece al filtrar cualquiera de los dos. */
+    private function filtrarAmbito($query, string $ambito)
+    {
+        return $query->where(function ($w) use ($ambito) {
+            $w->where('ambito', $ambito);
+            if (! in_array($ambito, ['cobranza', 'contratos'], true) || ! Schema::hasTable('cobranza_movimiento_aplicaciones')) {
+                return;
+            }
+            $tipo = $ambito === 'cobranza' ? 'factura' : 'contrato';
+            $w->orWhere(function ($mix) use ($tipo) {
+                $mix->where('vinculo_tipo', CobranzaMovimiento::VINCULO_PAGO_REPARTO)
+                    ->whereIn('id', function ($sub) use ($tipo) {
+                        $sub->select('movimiento_id')->from('cobranza_movimiento_aplicaciones')->where('tipo', $tipo);
+                    });
+            });
+        });
+    }
+
     /** @return array{desde: string, hasta: string, tipo: string, ambito: string, cuenta: string, solo_cruces: bool} */
     private function filtros(Request $request): array
     {
@@ -487,7 +512,7 @@ class FlujoCajaCobranzaController extends Controller
             ->with(['usuario', 'flujoCaja'])
             ->whereBetween('fecha', [$filtros['desde'], $filtros['hasta']])
             ->when($filtros['tipo'], fn ($q, $t) => $q->where('tipo', $t))
-            ->when($filtros['ambito'], fn ($q, $a) => $q->where('ambito', $a))
+            ->when($filtros['ambito'], fn ($q, $a) => $this->filtrarAmbito($q, $a))
             ->when($filtros['solo_cruces'], fn ($q) => $q->whereNotNull('cruce_id'))
             ->when($filtros['cuenta'] !== '', function ($q) use ($filtros) {
                 [$banco, $titular] = array_pad(explode('|', $filtros['cuenta'], 2), 2, '');

@@ -41,6 +41,14 @@ class CobranzaVinculos
         $repartos = $idsReparto->isEmpty() || ! Schema::hasColumn('pat_transacciones', 'cobranza_movimiento_id')
             ? collect()
             : PatTransaccion::query()->with('propiedad')->whereIn('cobranza_movimiento_id', $idsReparto)->orderBy('id')->get()->groupBy('cobranza_movimiento_id');
+        $idsPago = $movimientos->where('vinculo_tipo', CobranzaMovimiento::VINCULO_PAGO_REPARTO)->pluck('id');
+        $pagosReparto = $idsPago->isEmpty() || ! Schema::hasTable('cobranza_movimiento_aplicaciones')
+            ? collect()
+            : \App\Models\CobranzaMovimientoAplicacion::query()->whereIn('movimiento_id', $idsPago)->orderBy('id')->get()->groupBy('movimiento_id');
+        $facturasReparto = $pagosReparto->flatten()->where('tipo', 'factura')->pluck('destino_id')->unique();
+        $contratosReparto = $pagosReparto->flatten()->where('tipo', 'contrato')->pluck('destino_id')->unique();
+        $facturasR = $facturasReparto->isEmpty() ? collect() : CobranzaFactura::query()->whereIn('id', $facturasReparto)->get()->keyBy('id');
+        $contratosR = $contratosReparto->isEmpty() ? collect() : Contrato::query()->whereIn('id', $contratosReparto)->get()->keyBy('id');
 
         $out = [];
         foreach ($movimientos as $m) {
@@ -84,6 +92,7 @@ class CobranzaVinculos
                     'titulo' => ($m->esIngreso() ? 'Ingreso' : 'Gasto').' repartido entre '.$partes->count().' propiedad'.($partes->count() === 1 ? '' : 'es'),
                     'detalle' => $partes->map(fn ($p) => ($p->propiedad?->nombre ?? 'Propiedad').' $'.number_format((float) $p->monto, 2).' ('.$p->categoria.')')->implode(' · '),
                 ] : null,
+                CobranzaMovimiento::VINCULO_PAGO_REPARTO => ($partes = $pagosReparto->get($m->id)) ? $this->describirPagoReparto($partes, $facturasR, $contratosR) : null,
                 default => null,
             };
             if ($d) {
@@ -133,6 +142,7 @@ class CobranzaVinculos
             'capital' => round((float) $c->getRawOriginal('total_a_pagar'), 2),
             'interes' => round((float) $c->getRawOriginal('interes_porcentaje'), 6),
             'valor_capital' => CobranzaMovimiento::VINCULO_CONTRATO.':'.$c->id,
+            'saldo_completo' => $this->saldoCompleto($c, $cuotas->get($c->id) ?? collect()),
             'cuotas' => ($cuotas->get($c->id) ?? collect())->map(fn (ContratoCuota $q) => [
                 'valor' => CobranzaMovimiento::VINCULO_CUOTA.':'.$q->id,
                 'numero' => $q->numero_cuota,
@@ -192,6 +202,62 @@ class CobranzaVinculos
                     'comision' => round((float) ($r->getComision() ?? 0), 2),
                 ])->values()->all(),
             ])->values()->all();
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, \App\Models\CobranzaMovimientoAplicacion>  $partes
+     * @param  \Illuminate\Support\Collection<int, CobranzaFactura>  $facturas
+     * @param  \Illuminate\Support\Collection<int, Contrato>  $contratos
+     * @return array{apartado: string, titulo: string, detalle: string}
+     */
+    private function describirPagoReparto($partes, $facturas, $contratos): array
+    {
+        $esFactura = $partes->contains(fn ($p) => $p->tipo === 'factura');
+        $esContrato = $partes->contains(fn ($p) => $p->tipo === 'contrato');
+        $mixto = $esFactura && $esContrato;
+        $n = $partes->count();
+        $lineas = $partes->map(function ($p) use ($facturas, $contratos) {
+            $monto = '$'.number_format((float) $p->monto_usd, 2);
+            if ($p->tipo === 'factura') {
+                $f = $facturas->get($p->destino_id);
+
+                return ($f ? trim(($f->tipo_cxc ?: 'FAC').' '.($f->numero_documento ?: $f->id_documento)).' · '.$f->nombre_cliente : 'Factura').' '.$monto;
+            }
+            $c = $contratos->get($p->destino_id);
+            $etiq = $p->modo === 'completo' ? 'completo' : 'abono';
+
+            return ($c ? 'Contrato '.$c->numero_contrato.' · '.$c->cliente : 'Contrato').' '.$monto.' ('.$etiq.')';
+        });
+
+        $titulo = $n === 1
+            ? ($partes->first()->modo === 'completo' ? 'Pago completo de contrato' : 'Pago aplicado')
+            : ($mixto
+                ? 'Pago repartido entre Cobranza y Contratos'
+                : ($esFactura ? 'Pago repartido entre '.$n.' facturas' : 'Pago repartido entre '.$n.' contratos'));
+
+        return [
+            'apartado' => $mixto ? 'Cobranza y Contratos' : ($esFactura ? 'Cobranza' : 'Contratos'),
+            'titulo' => $titulo,
+            'detalle' => $lineas->implode(' · '),
+        ];
+    }
+
+    /** Lo que falta para dejar el contrato en cero: capital, más intereses de cuotas abiertas si hay interés. */
+    public function saldoCompleto(Contrato $c, $cuotasAbiertas): float
+    {
+        $capital = round((float) $c->getRawOriginal('total_a_pagar'), 2);
+        if ((float) $c->getRawOriginal('interes_porcentaje') == 0.0) {
+            return $capital;
+        }
+        $cuotas = collect($cuotasAbiertas)->sum(function ($q) {
+            if ($q instanceof ContratoCuota) {
+                return (float) $q->saldo > 0 ? (float) $q->saldo : max(0, (float) $q->monto - (float) $q->monto_pagado);
+            }
+
+            return (float) ($q['debe'] ?? 0);
+        });
+
+        return round($capital + $cuotas, 2);
     }
 
     /**

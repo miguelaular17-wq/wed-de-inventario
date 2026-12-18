@@ -59,12 +59,30 @@ class CobranzaFacturaService
 
     public function abonado(CobranzaFactura $factura, ?int $sinMovimiento = null): float
     {
-        return round((float) CobranzaMovimiento::query()
+        $directo = (float) CobranzaMovimiento::query()
             ->where('vinculo_tipo', CobranzaFactura::VINCULO)
             ->where('vinculo_id', $factura->id)
             ->where('tipo', CobranzaMovimiento::TIPO_INGRESO)
             ->when($sinMovimiento, fn ($q) => $q->where('id', '!=', $sinMovimiento))
-            ->sum('monto_usd'), 2);
+            ->sum('monto_usd');
+
+        return round($directo + $this->abonadoEnReparto($factura->id, $sinMovimiento), 2);
+    }
+
+    /** Abonos que llegaron dentro de un ingreso repartido entre varias facturas. */
+    private function abonadoEnReparto(int $facturaId, ?int $sinMovimiento = null): float
+    {
+        if (! Schema::hasTable('cobranza_movimiento_aplicaciones')) {
+            return 0.0;
+        }
+
+        return (float) DB::table('cobranza_movimiento_aplicaciones as a')
+            ->join('cobranza_movimientos as m', 'm.id', '=', 'a.movimiento_id')
+            ->where('a.tipo', 'factura')
+            ->where('a.destino_id', $facturaId)
+            ->where('m.tipo', CobranzaMovimiento::TIPO_INGRESO)
+            ->when($sinMovimiento, fn ($q) => $q->where('m.id', '!=', $sinMovimiento))
+            ->sum('a.monto_usd');
     }
 
     public function saldo(CobranzaFactura $factura, ?int $sinMovimiento = null): float
@@ -111,6 +129,20 @@ class CobranzaFacturaService
             ->groupBy('vinculo_id')
             ->selectRaw('vinculo_id, SUM(monto_usd) AS total')
             ->pluck('total', 'vinculo_id');
+
+        if (Schema::hasTable('cobranza_movimiento_aplicaciones')) {
+            $repartidos = DB::table('cobranza_movimiento_aplicaciones as a')
+                ->join('cobranza_movimientos as m', 'm.id', '=', 'a.movimiento_id')
+                ->where('a.tipo', 'factura')
+                ->where('m.tipo', CobranzaMovimiento::TIPO_INGRESO)
+                ->groupBy('a.destino_id')
+                ->selectRaw('a.destino_id, SUM(a.monto_usd) AS total')
+                ->pluck('total', 'destino_id');
+            foreach ($repartidos as $id => $total) {
+                $abonos[$id] = round((float) ($abonos[$id] ?? 0) + (float) $total, 2);
+            }
+        }
+
         if ($abonos->isEmpty()) {
             return [];
         }

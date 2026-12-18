@@ -93,6 +93,9 @@ class CobranzaMovimiento extends Model
     /** Gasto o ingreso dividido entre varias propiedades: una transacción de Patrimonial por propiedad. */
     public const VINCULO_PAT_REPARTO = 'pat_reparto';
 
+    /** Un ingreso repartido entre varias facturas o contratos, o el pago completo de un contrato. */
+    public const VINCULO_PAGO_REPARTO = 'pago_reparto';
+
     protected $table = 'cobranza_movimientos';
 
     protected $fillable = [
@@ -142,6 +145,11 @@ class CobranzaMovimiento extends Model
     public function usuario(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function aplicaciones(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(CobranzaMovimientoAplicacion::class, 'movimiento_id');
     }
 
     /** La otra mitad del cruce (el egreso de un ingreso, o al revés). */
