@@ -106,7 +106,7 @@ class FacturaAjusteTest extends TestCase
                 $lineas[1]->id => ['item_numero' => '2', 'fecha' => now()->subDays(2)->toDateString(), 'codigo_producto' => '000055',
                     'nombre_producto' => 'GEL FIJADOR', 'cantidad' => '1', 'precio_neto' => '40.0000000000', 'vendedor' => 'DANIBET', 'anulado' => '0'],
             ],
-        ])->assertRedirect()->assertSessionHas('success', fn ($m) => str_contains($m, '4 campo(s)'));
+        ])->assertRedirect()->assertSessionHas('success', fn ($m) => str_contains($m, '5 campo(s)'));
 
         $doc = DB::table('ventas_documentos')->find($this->docId);
         $this->assertEquals(95.5, (float) $doc->total_neto_usd);
@@ -114,12 +114,15 @@ class FacturaAjusteTest extends TestCase
         $this->assertTrue((bool) $doc->ajuste_manual);
         $l1 = DB::table('ventas_detalle')->find($lineas[0]->id);
         $this->assertEquals(3, (float) $l1->cantidad);
+        $this->assertSame('CARLOS', $l1->vendedor);
         $this->assertTrue((bool) $l1->ajuste_manual);
-        // El renglón sin cambios no se marca.
-        $this->assertFalse((bool) DB::table('ventas_detalle')->find($lineas[1]->id)->ajuste_manual);
+        // El segundo renglón seguía al vendedor anterior de la factura: pasa con ella.
+        $l2 = DB::table('ventas_detalle')->find($lineas[1]->id);
+        $this->assertSame('CARLOS', $l2->vendedor);
+        $this->assertTrue((bool) $l2->ajuste_manual);
 
         $hist = DB::table('factura_ajustes')->orderBy('id')->get();
-        $this->assertCount(2, $hist);
+        $this->assertCount(3, $hist);
         $this->assertSame(['total_neto_usd', 'vendedor'], array_keys(json_decode($hist[0]->cambios, true)));
         $this->assertSame((int) $this->admin->id, (int) $hist[0]->user_id);
 
@@ -147,6 +150,29 @@ class FacturaAjusteTest extends TestCase
         $this->assertFalse((bool) DB::table('ventas_documentos')->find($this->docId)->ajuste_manual);
         $this->assertSame(0, DB::table('ventas_detalle')->where('ajuste_manual', true)->count());
         $this->assertSame(0, DB::table('factura_ajustes')->where('clave_cambiada', true)->count());
+    }
+
+    public function test_cambiar_el_vendedor_de_la_factura_mueve_sus_productos(): void
+    {
+        $this->actingAs($this->admin);
+        $lineas = DB::table('ventas_detalle')->orderBy('item_numero')->get();
+        DB::table('ventas_detalle')->where('id', $lineas[1]->id)->update(['vendedor' => 'OTRO']);
+
+        $this->put(route('admin.facturas.update', $this->docId), [
+            'encabezado' => [
+                'sede' => 'DORAL', 'tipo_documento' => 'FAC', 'numero_documento' => '00012345',
+                'fecha' => now()->subDays(2)->toDateString(), 'estado' => 'registrado',
+                'total_neto_bs' => '3650', 'total_neto_usd' => '100', 'cliente' => 'MARIA PEREZ', 'vendedor' => 'MARIA MURGUEY',
+            ],
+            'renglones' => [
+                $lineas[0]->id => ['vendedor' => 'DANIBET'],
+                $lineas[1]->id => ['vendedor' => 'OTRO'],
+            ],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame('MARIA MURGUEY', DB::table('ventas_documentos')->find($this->docId)->vendedor);
+        $this->assertSame('MARIA MURGUEY', DB::table('ventas_detalle')->find($lineas[0]->id)->vendedor);
+        $this->assertSame('OTRO', DB::table('ventas_detalle')->find($lineas[1]->id)->vendedor);
     }
 
     public function test_valida_los_campos(): void

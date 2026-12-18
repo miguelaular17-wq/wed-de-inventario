@@ -81,7 +81,7 @@
         <input type="hidden" name="volver" value="{{ $volverUrl }}">
 
         <h3 style="margin:18px 0 0; font-size:1rem;">Encabezado</h3>
-        <p class="muted" style="font-size:.78rem; margin:2px 0 0;">Si cambias la sede, el tipo o el número, sus renglones se mueven con la factura.</p>
+        <p class="muted" style="font-size:.78rem; margin:2px 0 0;">Si cambias la sede, el tipo o el número, sus renglones se mueven con la factura. Si cambias el vendedor, los productos que tenían ese mismo vendedor pasan a la persona nueva.</p>
         <div class="fe-grid">
             @foreach($camposDoc as $campo => $meta)
                 <div class="fe-campo">

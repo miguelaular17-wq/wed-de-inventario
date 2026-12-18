@@ -145,6 +145,24 @@ class FacturaAjusteService
                 $cambiosLineas[(int) $id] = $c;
             }
         }
+        // El vendedor de la factura y el de sus productos tienen que ser la misma persona.
+        // Si el encabezado cambia, los renglones que seguían al vendedor anterior se van con él.
+        if (isset($cambiosDoc['vendedor'])) {
+            [$vendedorAnterior, $vendedorNuevo] = $cambiosDoc['vendedor'];
+            foreach ($lineas as $id => $linea) {
+                $pedido = array_key_exists('vendedor', (array) ($renglones[$id] ?? $renglones[(string) $id] ?? []))
+                    ? trim((string) ($renglones[$id]['vendedor'] ?? $renglones[(string) $id]['vendedor'] ?? ''))
+                    : trim((string) ($linea->vendedor ?? ''));
+                $actual = trim((string) ($linea->vendedor ?? ''));
+                if ($pedido !== '' && strcasecmp($pedido, trim((string) $vendedorAnterior)) !== 0 && strcasecmp($pedido, trim((string) $vendedorNuevo)) !== 0) {
+                    continue;
+                }
+                if (strcasecmp($actual, trim((string) $vendedorAnterior)) !== 0 || strcasecmp($actual, trim((string) $vendedorNuevo)) === 0) {
+                    continue;
+                }
+                $cambiosLineas[(int) $id]['vendedor'] = [$linea->vendedor, $vendedorNuevo];
+            }
+        }
         if ($cambiosDoc === [] && $cambiosLineas === []) {
             return 0;
         }
