@@ -54,6 +54,18 @@
     width: 5.5rem; padding: 4px 6px; border: 1px solid #93c5fd; border-radius: 6px;
     font-weight: 700; color: #0f172a; font-size: .85rem;
 }
+.com-recalc-opciones { display: grid; gap: 8px; margin: 0 0 12px; }
+.com-recalc-opciones label {
+    display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px;
+    border: 1px solid #e2e8f0; border-radius: 10px; cursor: pointer; font-weight: 700; color: #0f172a;
+}
+.com-recalc-opciones label:has(input:checked) { border-color: #1d4ed8; background: #eff6ff; }
+.com-recalc-opciones small { display: block; font-weight: 500; color: #64748b; margin-top: 2px; }
+.com-recalc-persona { position: relative; margin: 0 0 12px; }
+.com-recalc-persona input[type="text"] {
+    width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-weight: 600;
+}
+.com-recalc-acciones { display: flex; gap: 8px; justify-content: flex-end; }
 </style>
 @endpush
 
@@ -76,13 +88,7 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
             @if(! in_array($periodo->estado, ['ABIERTO', 'CERRADO'], true))
-                <form method="POST" action="{{ route('nomina.comisiones.recalcular', $periodo) }}"
-                      onsubmit="return confirm(@json($periodo->comisionesPagadas()
-                          ? '¿Recalcular todas las comisiones de esta quincena YA PAGADA? Se actualizan montos (incluye bonos de productos meta) sin reabrir el período.'
-                          : '¿Recalcular todas las comisiones de esta quincena con ventas y bonos de productos meta actuales?'))">
-                    @csrf
-                    <button type="submit" class="btn primary">Recalcular comisiones</button>
-                </form>
+                <button type="button" class="btn primary" data-abrir-modal="modal-recalcular">Recalcular comisiones</button>
             @endif
             @if($periodo->estado !== 'ABIERTO')
                 <a class="btn {{ $periodo->estado === 'CERRADO' ? 'primary' : 'secondary' }}" href="{{ route('nomina.comisiones.diferenciales.create', $periodo) }}">Ajuste / recálculo</a>
@@ -563,6 +569,49 @@
     @include('nomina.comisiones._modal_txt')
 </div>
 @endif
+
+@if(! in_array($periodo->estado, ['ABIERTO', 'CERRADO'], true))
+@php
+    $recalcPersona = old('alcance') === 'persona';
+@endphp
+<div class="com-modal" id="modal-recalcular" @if(! ($errors->any() && old('alcance'))) hidden @endif>
+    <div class="com-modal-card" style="width:min(480px,100%);">
+        <div class="com-modal-head">
+            <div>
+                <h3 style="margin:0;">Recalcular comisiones</h3>
+                <p class="muted" style="margin:4px 0 0;">¿Recalcular a todos o a una persona en específico?</p>
+            </div>
+            <button class="btn secondary" type="button" data-cerrar-modal>Cerrar</button>
+        </div>
+        @if($periodo->comisionesPagadas())
+            <p class="muted" style="margin:0 0 12px;">Esta quincena ya está pagada. Se actualizan montos sin reabrir el período.</p>
+        @endif
+        <form method="POST" action="{{ route('nomina.comisiones.recalcular', $periodo) }}" id="form-recalcular"
+              data-buscar-empleados="{{ route('nomina.comisiones.empleados', $periodo) }}">
+            @csrf
+            <div class="com-recalc-opciones">
+                <label>
+                    <input type="radio" name="alcance" value="todos" @checked(! $recalcPersona)>
+                    <span>Todos<small>Vuelve a leer las ventas y bonos de toda la quincena.</small></span>
+                </label>
+                <label>
+                    <input type="radio" name="alcance" value="persona" @checked($recalcPersona)>
+                    <span>Una persona<small>Solo actualiza la comisión de quien elijas.</small></span>
+                </label>
+            </div>
+            <div class="com-recalc-persona" id="recalcular-persona" @if(! $recalcPersona) hidden @endif>
+                <input type="hidden" name="empleado_id" value="{{ $recalcPersona ? old('empleado_id') : '' }}">
+                <input type="text" name="empleado_nombre" value="{{ $recalcPersona ? old('empleado_nombre') : '' }}" placeholder="Nombre o cédula" autocomplete="off">
+                <div class="com-alta-lista" hidden></div>
+            </div>
+            <div class="com-recalc-acciones">
+                <button class="btn secondary" type="button" data-cerrar-modal>Cancelar</button>
+                <button class="btn primary" type="submit">Recalcular</button>
+            </div>
+        </form>
+    </div>
+</div>
+@endif
 @endsection
 
 @push('scripts')
@@ -716,6 +765,84 @@ document.addEventListener('DOMContentLoaded', function () {
     if (abrir === 'sedes' && document.getElementById('modal-sedes')) {
         document.getElementById('modal-sedes').hidden = false;
     }
+
+    (function initRecalcular() {
+        const form = document.getElementById('form-recalcular');
+        if (!form) return;
+        const caja = document.getElementById('recalcular-persona');
+        const campo = form.querySelector('input[name="empleado_nombre"]');
+        const idCampo = form.querySelector('input[name="empleado_id"]');
+        const lista = form.querySelector('.com-alta-lista');
+        const url = form.getAttribute('data-buscar-empleados');
+        let timer = null;
+
+        function alcancePersona() {
+            const elegido = form.querySelector('input[name="alcance"]:checked');
+            return elegido && elegido.value === 'persona';
+        }
+        function sincronizar() {
+            const persona = alcancePersona();
+            caja.hidden = !persona;
+            if (!persona) {
+                idCampo.value = '';
+                campo.value = '';
+                lista.hidden = true;
+                lista.innerHTML = '';
+            }
+        }
+        form.querySelectorAll('input[name="alcance"]').forEach(function (radio) {
+            radio.addEventListener('change', sincronizar);
+        });
+        sincronizar();
+
+        campo.addEventListener('input', function () {
+            idCampo.value = '';
+            campo.setCustomValidity('');
+            clearTimeout(timer);
+            const texto = campo.value.trim();
+            if (texto.length < 2) {
+                lista.hidden = true;
+                lista.innerHTML = '';
+                return;
+            }
+            timer = setTimeout(function () {
+                fetch(url + '?q=' + encodeURIComponent(texto), { headers: { 'Accept': 'application/json' } })
+                    .then(function (r) { return r.json(); })
+                    .then(function (filas) {
+                        lista.innerHTML = '';
+                        if (!filas.length) {
+                            lista.hidden = true;
+                            return;
+                        }
+                        filas.forEach(function (fila) {
+                            const boton = document.createElement('button');
+                            boton.type = 'button';
+                            const extra = fila.comision ? '' : ' · sin comisión';
+                            boton.textContent = fila.nombre + (fila.cedula ? ' · ' + fila.cedula : '') + (fila.sede ? ' · ' + fila.sede : '') + extra;
+                            boton.addEventListener('click', function () {
+                                if (!fila.comision) return;
+                                idCampo.value = fila.id;
+                                campo.value = fila.nombre;
+                                lista.hidden = true;
+                            });
+                            lista.appendChild(boton);
+                        });
+                        lista.hidden = false;
+                    })
+                    .catch(function () { lista.hidden = true; });
+            }, 250);
+        });
+
+        form.addEventListener('submit', function (event) {
+            if (!alcancePersona()) return;
+            if (!idCampo.value) {
+                event.preventDefault();
+                campo.focus();
+                campo.setCustomValidity('Elige una persona de la lista.');
+                campo.reportValidity();
+            }
+        });
+    })();
 
     document.querySelectorAll('form.com-alta').forEach(function (form) {
         const campo = form.querySelector('input[name="empleado_nombre"]');

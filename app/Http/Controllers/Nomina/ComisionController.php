@@ -1339,19 +1339,37 @@ class ComisionController extends Controller
             ->groupBy('nomina_empleado_id');
     }
 
-    public function recalcular(NominaPeriodo $periodo): RedirectResponse
+    public function recalcular(Request $request, NominaPeriodo $periodo): RedirectResponse
     {
+        $alcance = (string) $request->input('alcance', 'todos');
+        if (! in_array($alcance, ['todos', 'persona'], true)) {
+            $alcance = 'todos';
+        }
+
         try {
-            $this->periods->recalcularComisiones($periodo, auth()->id());
+            if ($alcance === 'persona') {
+                $data = $request->validate([
+                    'empleado_id' => ['required', 'integer', 'exists:nomina_empleados,id'],
+                ], [
+                    'empleado_id.required' => 'Elige la persona a recalcular.',
+                ]);
+                $empleado = NominaEmpleado::query()->findOrFail((int) $data['empleado_id']);
+                $this->periods->recalcularComisionesEmpleados($periodo, [$empleado->id], auth()->id());
+                $mensaje = 'Comisión de '.$empleado->nombre().' recalculada con las ventas y bonos actuales.';
+            } else {
+                $this->periods->recalcularComisiones($periodo, auth()->id());
+                $mensaje = 'Comisiones recalculadas con ventas, bonos de productos meta y la tasa BCV del día.';
+            }
         } catch (ValidationException $e) {
             return redirect()
                 ->route('nomina.comisiones.show', $periodo)
-                ->withErrors($e->errors());
+                ->withErrors($e->errors())
+                ->withInput();
         }
 
         return redirect()
             ->route('nomina.comisiones.show', $periodo)
-            ->with('status', 'Comisiones recalculadas con ventas, bonos de productos meta y la tasa BCV del día.');
+            ->with('status', $mensaje);
     }
 
     public function toggleExentoRetencion(Request $request, NominaPeriodo $periodo, NominaEmpleado $empleado): RedirectResponse

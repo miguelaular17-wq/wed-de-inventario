@@ -887,11 +887,102 @@ class PeriodoFlowTest extends TestCase
 
         $this->get(route('nomina.comisiones.show', $periodo))
             ->assertOk()
-            ->assertSee('Recalcular comisiones');
+            ->assertSee('Recalcular comisiones')
+            ->assertSee('¿Recalcular a todos o a una persona en específico?');
 
         $this->post(route('nomina.comisiones.recalcular', $periodo))
             ->assertRedirect(route('nomina.comisiones.show', $periodo))
             ->assertSessionHas('status');
+
+        Carbon::setTestNow();
+    }
+
+    public function test_recalcular_puede_ser_de_una_sola_persona(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-08-20'));
+        $this->actingAs($this->rrhh);
+
+        $this->empleado->update([
+            'modo_comision' => NominaEmpleado::COMISION_VENTAS_PROPIAS,
+            'codigo_vendedor' => 'VEND-UNO',
+        ]);
+        $otroCliente = Cliente::create([
+            'cedula' => '27000002',
+            'nombre' => 'Otra Persona',
+        ]);
+        $otro = NominaEmpleado::create([
+            'cliente_id' => $otroCliente->id,
+            'salario_base' => 800,
+            'tipo_salario' => 'QUINCENAL',
+            'estado' => 'ACTIVO',
+            'fecha_ingreso' => '2025-01-01',
+            'modo_comision' => NominaEmpleado::COMISION_VENTAS_PROPIAS,
+            'codigo_vendedor' => 'VEND-DOS',
+        ]);
+
+        foreach ([['VEND-UNO', '10001', 1000], ['VEND-DOS', '10002', 1000]] as [$vendedor, $numero, $precio]) {
+            DB::table('ventas_detalle')->insert([
+                'sede' => 'CENTRO',
+                'tipo_documento' => 'FAC',
+                'numero_documento' => $numero,
+                'fecha' => '2026-08-18',
+                'cantidad' => 1,
+                'precio_venta' => $precio,
+                'costo_unitario' => 0,
+                'ganancia' => $precio,
+                'vendedor' => $vendedor,
+                'anulado' => false,
+            ]);
+        }
+
+        $this->post(route('nomina.periodos.store'), ['fecha' => '2026-08-20'])->assertRedirect();
+        $periodo = NominaPeriodo::query()->firstOrFail();
+        $this->post(route('nomina.periodos.calcular', $periodo))->assertRedirect();
+
+        $baseUno = (float) NominaLiquidacionComision::query()
+            ->where('periodo_id', $periodo->id)
+            ->where('empleado_id', $this->empleado->id)
+            ->value('base_total');
+        $baseDos = (float) NominaLiquidacionComision::query()
+            ->where('periodo_id', $periodo->id)
+            ->where('empleado_id', $otro->id)
+            ->value('base_total');
+
+        foreach ([['VEND-UNO', '20001', 4000], ['VEND-DOS', '20002', 4000]] as [$vendedor, $numero, $precio]) {
+            DB::table('ventas_detalle')->insert([
+                'sede' => 'CENTRO',
+                'tipo_documento' => 'FAC',
+                'numero_documento' => $numero,
+                'fecha' => '2026-08-18',
+                'cantidad' => 1,
+                'precio_venta' => $precio,
+                'costo_unitario' => 0,
+                'ganancia' => $precio,
+                'vendedor' => $vendedor,
+                'anulado' => false,
+            ]);
+        }
+
+        $this->post(route('nomina.comisiones.recalcular', $periodo), [
+            'alcance' => 'persona',
+        ])->assertSessionHasErrors('empleado_id');
+
+        $this->post(route('nomina.comisiones.recalcular', $periodo), [
+            'alcance' => 'persona',
+            'empleado_id' => $this->empleado->id,
+            'empleado_nombre' => 'Empleado Quincena',
+        ])
+            ->assertRedirect(route('nomina.comisiones.show', $periodo))
+            ->assertSessionHas('status');
+
+        $this->assertGreaterThan($baseUno, (float) NominaLiquidacionComision::query()
+            ->where('periodo_id', $periodo->id)
+            ->where('empleado_id', $this->empleado->id)
+            ->value('base_total'));
+        $this->assertSame($baseDos, (float) NominaLiquidacionComision::query()
+            ->where('periodo_id', $periodo->id)
+            ->where('empleado_id', $otro->id)
+            ->value('base_total'));
 
         Carbon::setTestNow();
     }
