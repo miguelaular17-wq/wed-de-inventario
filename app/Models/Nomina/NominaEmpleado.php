@@ -271,7 +271,7 @@ class NominaEmpleado extends Model
         return [
             self::COMISION_VENTAS_PROPIAS => 'Ventas propias',
             self::COMISION_VENTAS_PROPIAS_SIN_HS => 'Propias sin HS',
-            self::COMISION_VENTAS_4PCT => 'Ventas 4%',
+            self::COMISION_VENTAS_4PCT => '4% sobre venta',
             self::COMISION_SUPERVISOR_SEDE => 'Supervisor tienda',
             self::COMISION_ENCARGADO => 'Encargado',
             self::COMISION_SUPERVISOR_EQUIPO => 'Sup. equipo',
@@ -294,7 +294,7 @@ class NominaEmpleado extends Model
         return [
             self::COMISION_VENTAS_PROPIAS => 'Venta neta (telefonía 0,20% / resto 1%)',
             self::COMISION_VENTAS_PROPIAS_SIN_HS => 'Venta neta (telefonía 0,10% / resto 1%; sin Honor ni Samsung)',
-            self::COMISION_VENTAS_4PCT => 'Venta neta propia (4%)',
+            self::COMISION_VENTAS_4PCT => '4% sobre la venta neta propia',
             self::COMISION_SUPERVISOR_SEDE => 'Venta neta de la tienda (0,05%)',
             self::COMISION_ENCARGADO => 'Venta neta de la tienda (% propio en Configuración)',
             self::COMISION_SUPERVISOR_EQUIPO => 'Ventas de subordinados (0,10%)',

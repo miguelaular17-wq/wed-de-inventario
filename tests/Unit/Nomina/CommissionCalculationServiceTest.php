@@ -431,7 +431,7 @@ class CommissionCalculationServiceTest extends TestCase
 
         $this->assertSame(1000.0, $resultado['base']);
         $this->assertSame(40.0, $resultado['total']);
-        $this->assertSame('Ventas 4%', NominaEmpleado::modosComision()[NominaEmpleado::COMISION_VENTAS_4PCT]);
+        $this->assertSame('4% sobre venta', NominaEmpleado::modosComision()[NominaEmpleado::COMISION_VENTAS_4PCT]);
         $this->assertStringContainsString('4%', NominaEmpleado::modosComisionDetalle()[NominaEmpleado::COMISION_VENTAS_4PCT]);
     }
 

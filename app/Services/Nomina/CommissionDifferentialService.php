@@ -43,7 +43,7 @@ class CommissionDifferentialService
         'comision_marketing_pct' => ['Supervisor de equipo / Marketing (%)', 0.10],
         'comision_digital_pct' => ['Digital (%)', 0.30],
         'comision_nunes_pct' => ['Nunes (%)', 0.60],
-        'comision_ventas_4_pct' => ['Ventas 4% (%)', 4.0],
+        'comision_ventas_4_pct' => ['4% sobre venta (%)', 4.0],
         'comision_pcp_pct' => ['PCP (%)', 0.015],
         'comision_sambil_pct' => ['Sambil (%)', 0.20],
         'comision_sambil_sin_hs_pct' => ['Sambil sin Honor/Samsung (%)', 0.20],

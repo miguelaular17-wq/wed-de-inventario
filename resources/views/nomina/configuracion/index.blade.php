@@ -58,7 +58,7 @@
                     <input type="number" step="0.0001" min="0" max="100" name="comision_nunes_pct" value="{{ number_format($comisionNunesPct, 4, '.', '') }}" required>
                 </div>
                 <div class="field">
-                    <label>Ventas 4% — venta neta propia (%)</label>
+                    <label>4% sobre venta — venta neta propia (%)</label>
                     <input type="number" step="0.0001" min="0" max="100" name="comision_ventas_4_pct" value="{{ number_format($comisionVentas4Pct, 4, '.', '') }}" required>
                 </div>
                 <div class="field">
