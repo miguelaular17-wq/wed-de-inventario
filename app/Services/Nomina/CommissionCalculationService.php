@@ -87,6 +87,13 @@ class CommissionCalculationService
             return match ($empleado->modo_comision) {
                 NominaEmpleado::COMISION_VENTAS_PROPIAS => $this->ventasVendedor($periodo, $empleado),
                 NominaEmpleado::COMISION_VENTAS_PROPIAS_SIN_HS => $this->ventasVendedor($periodo, $empleado, false, true),
+                NominaEmpleado::COMISION_VENTAS_4PCT => $this->ventasVendedorPctFijo(
+                    $periodo,
+                    $empleado,
+                    'comision_ventas_4_pct',
+                    4.0,
+                    'VENTAS_4PCT'
+                ),
                 NominaEmpleado::COMISION_MOVISTAR => $this->ventasMovistar($periodo, $empleado),
                 NominaEmpleado::COMISION_SUPERVISOR_SEDE => $this->supervisorSede($periodo, $empleado),
                 NominaEmpleado::COMISION_ENCARGADO => $this->comisionEncargado($periodo, $empleado),
@@ -183,6 +190,47 @@ class CommissionCalculationService
     private function ventasMovistar(NominaPeriodo $periodo, NominaEmpleado $empleado): array
     {
         return $this->ventasVendedor($periodo, $empleado, true);
+    }
+
+    /** Venta neta propia del vendedor × un % fijo (sin separar telefonía/otros). */
+    private function ventasVendedorPctFijo(
+        NominaPeriodo $periodo,
+        NominaEmpleado $empleado,
+        string $configKey,
+        float $defaultPct,
+        string $modoRegistro
+    ): array {
+        $claves = $this->sales->claves($empleado);
+        if ($claves === []) {
+            return $this->resultado($empleado, 0, 0, 0, 0);
+        }
+
+        $lineas = $this->lineasVentas($periodo, $claves)->get();
+        $base = 0.0;
+        foreach ($lineas as $linea) {
+            $base += $this->baseVentaNeta($linea);
+        }
+        $base = round($base, 2);
+
+        if ($this->flag('ventas_documentos') && $this->flag('ventas_documentos_vendedor')) {
+            $netoDocumentos = $this->ventaNetaVendedor($periodo, $claves);
+            if ($netoDocumentos > 0) {
+                $base = round($netoDocumentos, 2);
+            }
+        }
+
+        $porcentaje = NominaConfig::getDecimal($configKey, $defaultPct);
+        $total = round($base * $porcentaje / 100, 2);
+
+        if ($base > 0 || $lineas->isNotEmpty()) {
+            $this->registrarAgregado($periodo, $empleado, $modoRegistro, $empleado->sede, $base, $porcentaje, $total, [
+                'lineas_venta' => $lineas->count(),
+                'formula' => 'venta_neta_propia * '.$configKey,
+                'fuente' => $this->flag('ventas_documentos') ? 'ventas_documentos' : 'ventas_detalle',
+            ]);
+        }
+
+        return $this->resultado($empleado, $total, $base, 0, $lineas->count());
     }
 
     private function comisionNunes(NominaPeriodo $periodo, NominaEmpleado $empleado): array

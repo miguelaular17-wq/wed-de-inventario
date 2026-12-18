@@ -418,6 +418,23 @@ class CommissionCalculationServiceTest extends TestCase
         $this->assertSame(6.0, $resultado['total']);
     }
 
+    public function test_ventas_4pct_cobra_cuatro_por_ciento_sobre_venta_neta_propia(): void
+    {
+        NominaConfig::put('comision_ventas_4_pct', 4.0);
+        $empleado = $this->empleado(NominaEmpleado::COMISION_VENTAS_4PCT, 'VEND-4PCT');
+        $periodo = $this->periodo();
+        $this->venta('VEND-4PCT', 250, ['sede' => 'BOLIVAR']);
+        $this->venta('VEND-4PCT', 750, ['sede' => 'BOLIVAR']);
+        $this->venta('OTRO-X', 999, ['sede' => 'BOLIVAR']);
+
+        $resultado = app(CommissionCalculationService::class)->calcular($periodo, $empleado);
+
+        $this->assertSame(1000.0, $resultado['base']);
+        $this->assertSame(40.0, $resultado['total']);
+        $this->assertSame('Ventas 4%', NominaEmpleado::modosComision()[NominaEmpleado::COMISION_VENTAS_4PCT]);
+        $this->assertStringContainsString('4%', NominaEmpleado::modosComisionDetalle()[NominaEmpleado::COMISION_VENTAS_4PCT]);
+    }
+
     public function test_movistar_excluye_facturas_de_servicio_tecnico(): void
     {
         $empleado = $this->empleado(NominaEmpleado::COMISION_MOVISTAR, 'MOV-001');
