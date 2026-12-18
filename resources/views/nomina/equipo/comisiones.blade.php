@@ -14,7 +14,7 @@
     $totalRetencion = (float) $liquidaciones->sum(fn ($l) => $l->esServicioTecnico()
         ? $l->retencionOtrosProductos()
         : (float) $l->retencion);
-    $totalPagar = (float) $liquidaciones->sum('total_pagar');
+    $totalPagar = (float) $liquidaciones->sum(fn ($l) => $l->totalPagarNeto());
 @endphp
 <div class="panel nomina-page">
     <div class="panel-header-flex">
@@ -70,8 +70,8 @@
                         $retencion = $esSt ? $liq->retencionOtrosProductos() : (float) $liq->retencion;
                         $descuentos = $esSt ? 0.0 : ((float) $liq->descuentos + (float) $liq->prestamos);
                         $pagar = $esSt
-                            ? round($comision + $abonos - $retencion, 2)
-                            : (float) $liq->total_pagar;
+                            ? \App\Models\Nomina\NominaLiquidacionComision::pisoPago($comision + $abonos - $retencion)
+                            : $liq->totalPagarNeto();
                     @endphp
                     <tr>
                         <td>{{ $liq->empleado->cedula() ?: '—' }}</td>

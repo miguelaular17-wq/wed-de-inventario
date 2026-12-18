@@ -105,7 +105,7 @@
 
     @php
         $totalSalarios = (float) $periodo->registros->sum('salario_base');
-        $totalComisiones = (float) $periodo->liquidacionesComision->sum('total_pagar');
+        $totalComisiones = (float) $periodo->liquidacionesComision->sum(fn ($liq) => $liq->totalPagarNeto());
         $totalOtros = (float) $periodo->registros->sum('total_otros_ingresos');
         $totalDeducciones = (float) $periodo->registros->sum('total_deducciones');
         $totalPagar = (float) $periodo->registros->sum('total_pagar');
@@ -188,7 +188,7 @@
                             @endif
                         </td>
                         <td>
-                            <strong>${{ number_format($desglose['liquidacion']['total_pagar'] ?? $registro->total_comisiones, 2) }}</strong>
+                            <strong>${{ number_format(\App\Models\Nomina\NominaLiquidacionComision::pisoPago((float) ($desglose['liquidacion']['total_pagar'] ?? $registro->total_comisiones)), 2) }}</strong>
                             @if(!empty($desglose['comision']['modo']))
                                 <div class="muted" style="font-size:.72rem;">{{ $desglose['comision']['modo'] }} · base ${{ number_format($desglose['comision']['base'] ?? 0, 2) }}</div>
                                 @if(($desglose['comision']['gastos'] ?? 0) > 0)

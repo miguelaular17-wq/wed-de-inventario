@@ -202,7 +202,7 @@
                                 </td>
                                 <td class="muted" style="font-size:.8rem;">{{ str_replace('_', ' ', $liq->modo) }}</td>
                                 <td>${{ number_format((float) $liq->comision_total, 2) }}</td>
-                                <td><strong>${{ number_format((float) $liq->total_pagar, 2) }}</strong></td>
+                                <td><strong>${{ number_format($liq->totalPagarNeto(), 2) }}</strong></td>
                                 <td>
                                     <select name="pagado[{{ $id }}]" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;">
                                         <option value="si" @selected(! $noPagado)>Ya se le pagó ${{ number_format(max(0, (float) $liq->total_pagar), 2) }}</option>

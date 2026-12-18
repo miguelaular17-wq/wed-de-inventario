@@ -290,7 +290,7 @@
                             <td>${{ number_format($liq->abonos, 2) }}</td>
                             <td>${{ number_format($liq->retencion, 2) }}</td>
                             <td>${{ number_format((float) $liq->descuentos + (float) $liq->prestamos, 2) }}</td>
-                            <td><strong>${{ number_format($liq->total_pagar, 2) }}</strong></td>
+                            <td><strong>${{ number_format($liq->totalPagarNeto(), 2) }}</strong></td>
                         </tr>
                     @empty
                         <tr><td colspan="7" class="muted">Todavía no hay liquidaciones. Se generan al calcular la quincena.</td></tr>

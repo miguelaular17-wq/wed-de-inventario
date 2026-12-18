@@ -102,7 +102,7 @@
         $totalAbonos = (float) $liquidaciones->sum('abonos');
         $totalRetencion = (float) $liquidaciones->sum('retencion');
         $totalDescuentos = (float) $liquidaciones->sum('descuentos') + (float) $liquidaciones->sum('prestamos');
-        $totalPagar = (float) $liquidaciones->sum('total_pagar');
+        $totalPagar = (float) $liquidaciones->sum(fn ($liq) => $liq->totalPagarNeto());
         $buscarAttrs = fn ($liq) => mb_strtolower(trim(implode(' ', array_filter([
             $liq->empleado->nombre(),
             $liq->empleado->cedula(),
@@ -161,8 +161,8 @@
                         $retencionMostrada = $esSt ? $liq->retencionOtrosProductos() : (float) $liq->retencion;
                         $descuentosMostrados = $esSt ? 0.0 : ((float) $liq->descuentos + (float) $liq->prestamos);
                         $pagarMostrado = $esSt
-                            ? round($comisionMostrada + $abonosMostrados - $retencionMostrada, 2)
-                            : (float) $liq->total_pagar;
+                            ? \App\Models\Nomina\NominaLiquidacionComision::pisoPago($comisionMostrada + $abonosMostrados - $retencionMostrada)
+                            : $liq->totalPagarNeto();
                         $puedeEditarComision = ! in_array($periodo->estado, ['PAGADO', 'CERRADO'], true);
                         $puedeMarcarExento = $puedeEditarComision && $periodo->estado !== 'ABIERTO';
                         $puedeBonoRapido = $puedeEditarComision;
@@ -325,7 +325,7 @@
                     @php
                         $comisionSt = $liq->comisionSt();
                         $descuentosSt = (float) $liq->descuentos + (float) $liq->prestamos;
-                        $pagarSt = round($comisionSt - $descuentosSt, 2);
+                        $pagarSt = \App\Models\Nomina\NominaLiquidacionComision::pisoPago($comisionSt - $descuentosSt);
                     @endphp
                     <tr data-grupo-clave="{{ $sedeArea->grupoDeEmpleado($liq->empleado)['clave'] }}"
                         data-empleado-buscar="{{ $buscarAttrs($liq) }}"

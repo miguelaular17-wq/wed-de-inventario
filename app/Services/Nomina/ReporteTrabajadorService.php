@@ -69,7 +69,7 @@ class ReporteTrabajadorService
         }
 
         $tasa = $this->bcv->tasaParaPeriodo($periodo);
-        $totalPagar = round((float) $liq->total_pagar, 2);
+        $totalPagar = $liq->totalPagarNeto();
 
         return [
             'empleado' => [

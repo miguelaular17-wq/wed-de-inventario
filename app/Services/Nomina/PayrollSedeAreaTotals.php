@@ -103,7 +103,7 @@ class PayrollSedeAreaTotals
             $grupo = $this->grupoDeEmpleado($liq->empleado);
             $asignaciones = round((float) $liq->comision_total + (float) $liq->abonos, 2);
             $deducciones = round((float) $liq->retencion + (float) $liq->descuentos + (float) $liq->prestamos, 2);
-            $pagarUsd = round((float) $liq->total_pagar, 2);
+            $pagarUsd = $liq->totalPagarNeto();
             $this->acumular($grupos, $grupo, $asignaciones, $deducciones, $pagarUsd, $tasaBcv);
         }
 

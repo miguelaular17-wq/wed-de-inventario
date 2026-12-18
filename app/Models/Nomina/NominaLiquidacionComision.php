@@ -57,6 +57,17 @@ class NominaLiquidacionComision extends Model
         return round((float) $this->base_telefonia + (float) $this->base_otros, 2);
     }
 
+    /** El pago de comisión no baja de 0 aunque descuentos/préstamos superen el neto. */
+    public static function pisoPago(float $monto): float
+    {
+        return round(max(0, $monto), 2);
+    }
+
+    public function totalPagarNeto(): float
+    {
+        return self::pisoPago((float) $this->total_pagar);
+    }
+
     public function esServicioTecnico(): bool
     {
         return $this->modo === NominaEmpleado::COMISION_SERVICIO_TECNICO;

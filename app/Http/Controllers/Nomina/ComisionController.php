@@ -59,7 +59,7 @@ class ComisionController extends Controller
         $visibles = fn ($q) => $q->visibles();
         $periodos = NominaPeriodo::query()
             ->withCount(['liquidacionesComision as liquidaciones_comision_count' => $visibles])
-            ->withSum(['liquidacionesComision as liquidaciones_comision_sum_total_pagar' => $visibles], 'total_pagar')
+            ->withSum(['liquidacionesComision as liquidaciones_comision_sum_total_pagar' => $visibles], DB::raw('CASE WHEN total_pagar < 0 THEN 0 ELSE total_pagar END'))
             ->withSum(['liquidacionesComision as liquidaciones_comision_sum_comision_total' => $visibles], 'comision_total')
             ->orderByDesc('fecha_inicio')
             ->get();
@@ -441,7 +441,7 @@ class ComisionController extends Controller
                 'bono_manual' => round($bonoManual, 2),
                 'bono_meta' => round($bonoMeta, 2),
                 'retencion' => $liq ? round((float) $liq->retencion, 2) : null,
-                'total_pagar' => $liq ? round((float) $liq->total_pagar, 2) : null,
+                'total_pagar' => $liq ? $liq->totalPagarNeto() : null,
                 'comision_total' => $liq ? round((float) $liq->comision_total, 2) : null,
                 'delta_abonos' => $liq && $liqAntes
                     ? round((float) $liq->abonos - (float) $liqAntes->abonos, 2)
@@ -450,7 +450,7 @@ class ComisionController extends Controller
                     ? round((float) $liq->retencion - (float) $liqAntes->retencion, 2)
                     : 0.0,
                 'delta_pagar' => $liq && $liqAntes
-                    ? round((float) $liq->total_pagar - (float) $liqAntes->total_pagar, 2)
+                    ? round($liq->totalPagarNeto() - $liqAntes->totalPagarNeto(), 2)
                     : 0.0,
             ];
 
@@ -668,7 +668,7 @@ class ComisionController extends Controller
             'monto' => $monto,
             'lineas' => $lineas,
             'retencion' => $liq ? round((float) $liq->retencion, 2) : null,
-            'total_pagar' => $liq ? round((float) $liq->total_pagar, 2) : null,
+            'total_pagar' => $liq ? $liq->totalPagarNeto() : null,
             'delta_descuentos' => $liq && $liqAntes
                 ? round($monto - ((float) $liqAntes->descuentos + (float) $liqAntes->prestamos), 2)
                 : 0.0,
@@ -676,7 +676,7 @@ class ComisionController extends Controller
                 ? round((float) $liq->retencion - (float) $liqAntes->retencion, 2)
                 : 0.0,
             'delta_pagar' => $liq && $liqAntes
-                ? round((float) $liq->total_pagar - (float) $liqAntes->total_pagar, 2)
+                ? round($liq->totalPagarNeto() - $liqAntes->totalPagarNeto(), 2)
                 : 0.0,
         ]);
     }
@@ -741,7 +741,7 @@ class ComisionController extends Controller
         }
 
         $retencion = round($retenible * $retencionPct / 100, 2);
-        $totalPagar = round($bruto - $retencion - $descuentos - $prestamos, 2);
+        $totalPagar = NominaLiquidacionComision::pisoPago($bruto - $retencion - $descuentos - $prestamos);
 
         $lineas = app(\App\Services\Nomina\NominaDescuentoComentarios::class)
             ->lineasComisionDesdePeriodo($periodo, $empleado);
@@ -866,7 +866,7 @@ class ComisionController extends Controller
         $retencion = round($retenible * $retencionPct / 100, 2);
         $descuentos = round((float) $liq->descuentos, 2);
         $prestamos = round((float) $liq->prestamos, 2);
-        $totalPagar = round($bruto - $retencion - $descuentos - $prestamos, 2);
+        $totalPagar = NominaLiquidacionComision::pisoPago($bruto - $retencion - $descuentos - $prestamos);
 
         $liq->forceFill([
             'abonos' => $abonos,
@@ -1491,14 +1491,14 @@ class ComisionController extends Controller
                 'abonos' => round((float) $liq->abonos, 2),
                 'retencion' => round((float) $liq->retencion, 2),
                 'descuentos' => $descuentos,
-                'pagar_usd' => round((float) $liq->total_pagar, 2),
-                'pagar_bs' => round((float) $liq->total_pagar * $tasaBcv, 2),
+                'pagar_usd' => $liq->totalPagarNeto(),
+                'pagar_bs' => round($liq->totalPagarNeto() * $tasaBcv, 2),
             ];
             $base['total_comisiones'] = round($base['comision'] + $base['abonos'], 2);
 
             if ($liq->esServicioTecnico()) {
                 $comisionSt = $liq->comisionSt();
-                $pagarSt = round($comisionSt - $descuentos, 2);
+                $pagarSt = NominaLiquidacionComision::pisoPago($comisionSt - $descuentos);
 
                 $fila = [
                     'cedula' => $meta['cedula'],

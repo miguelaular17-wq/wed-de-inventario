@@ -179,7 +179,7 @@ class PayrollPeriodService
                     'retencion' => (float) $liquidacion->retencion,
                     'descuentos' => (float) $liquidacion->descuentos,
                     'prestamos' => (float) $liquidacion->prestamos,
-                    'total_pagar' => (float) $liquidacion->total_pagar,
+                    'total_pagar' => $liquidacion->totalPagarNeto(),
                     'fecha_pago' => $liquidacion->fecha_pago?->toDateString(),
                 ] : [
                     'comision_total' => 0.0,
@@ -216,7 +216,7 @@ class PayrollPeriodService
                     'periodo_id' => $periodo->id,
                     'empleado_id' => $empleado->id,
                     'salario_base' => $salario,
-                    'total_comisiones' => $liquidacion?->total_pagar ?? 0,
+                    'total_comisiones' => $liquidacion?->totalPagarNeto() ?? 0,
                     'total_bonificaciones' => $bonificacionesNomina,
                     'total_otros_ingresos' => $otrosIngresos,
                     'total_deducciones' => $totalDeducciones,
@@ -403,12 +403,12 @@ class PayrollPeriodService
                     'retencion' => (float) $liquidacion->retencion,
                     'descuentos' => (float) $liquidacion->descuentos,
                     'prestamos' => (float) $liquidacion->prestamos,
-                    'total_pagar' => (float) $liquidacion->total_pagar,
+                    'total_pagar' => $liquidacion->totalPagarNeto(),
                     'fecha_pago' => $liquidacion->fecha_pago?->toDateString(),
                 ];
                 $desglose['prestamos_comision'] = $prestamosComision;
                 $registro->update([
-                    'total_comisiones' => (float) $liquidacion->total_pagar,
+                    'total_comisiones' => $liquidacion->totalPagarNeto(),
                     'observaciones' => json_encode($desglose, JSON_UNESCAPED_UNICODE),
                 ]);
             }
@@ -998,7 +998,7 @@ class PayrollPeriodService
             'retencion' => (float) $liquidacion->retencion,
             'descuentos' => (float) $liquidacion->descuentos,
             'prestamos' => (float) $liquidacion->prestamos,
-            'total_pagar' => (float) $liquidacion->total_pagar,
+            'total_pagar' => $liquidacion->totalPagarNeto(),
             'fecha_pago' => $liquidacion->fecha_pago?->toDateString(),
         ];
     }

@@ -148,7 +148,7 @@ class CommissionSettlementService
         }
         $retencion = round($retenible * $retencionPct / 100, 2);
         $prestamos = round($prestamos, 2);
-        $totalPagar = round($bruto - $retencion - $descuentos - $prestamos, 2);
+        $totalPagar = NominaLiquidacionComision::pisoPago($bruto - $retencion - $descuentos - $prestamos);
         $fechaPago = $periodo->fecha_pago_comision
             ?? $periodo->fecha_fin?->copy()->addDays(3);
 
