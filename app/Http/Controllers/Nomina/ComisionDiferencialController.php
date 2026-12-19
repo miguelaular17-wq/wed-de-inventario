@@ -13,6 +13,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -58,6 +59,7 @@ class ComisionDiferencialController extends Controller
             'seleccion' => [],
             'fuente' => CommissionDifferentialService::FUENTE_VENTAS,
             'default_pagado' => $periodoPagado ? 'si' : 'no',
+            'bonos' => [],
         ]);
     }
 
@@ -79,6 +81,10 @@ class ComisionDiferencialController extends Controller
             'empleados' => ['nullable', 'array'],
             'empleados.*' => ['integer'],
             'pagado' => ['nullable', 'array'],
+            'bono' => ['nullable', 'array'],
+            'bono.*' => ['nullable', 'numeric', 'min:0'],
+            'bono_motivo' => ['nullable', 'array'],
+            'bono_motivo.*' => ['nullable', 'string', 'max:500'],
             'accion' => ['nullable', 'in:previsualizar,guardar,solo_recalcular'],
         ] + $reglasPct, [
             'motivo.required' => 'Escribe el motivo del diferencial.',
@@ -92,6 +98,7 @@ class ComisionDiferencialController extends Controller
         foreach ($data['empleados'] ?? [] as $empleadoId) {
             $seleccion[(int) $empleadoId] = $request->input('pagado.'.$empleadoId) === 'no';
         }
+        $bonos = $this->bonosDelFormulario($request, $seleccion);
         $periodoPagado = $periodo->comisionesPagadas() || $periodo->estado === NominaPeriodo::CERRADO;
         $valoresBase = [
             'motivo' => $data['motivo'],
@@ -101,12 +108,14 @@ class ComisionDiferencialController extends Controller
             'seleccion' => $seleccion,
             'fuente' => $fuente,
             'default_pagado' => $periodoPagado ? 'si' : 'no',
+            'bonos' => $bonos,
         ];
 
         if (($data['accion'] ?? 'guardar') === 'previsualizar') {
+            $montos = $this->diferenciales->montosBono($bonos);
             $previa = $fuente === CommissionDifferentialService::FUENTE_VENTAS
-                ? $this->diferenciales->previsualizarDesdeVentas($periodo, $seleccion)
-                : $this->diferenciales->calcularSeleccion($periodo, $config, $seleccion);
+                ? $this->diferenciales->previsualizarDesdeVentas($periodo, $seleccion, $montos)
+                : $this->diferenciales->calcularSeleccion($periodo, $config, $seleccion, $montos);
 
             return $this->formulario($periodo, $valoresBase, $previa);
         }
@@ -121,7 +130,7 @@ class ComisionDiferencialController extends Controller
                     'empleados' => 'Para solo recalcular, marca personas en “No se le pagó”. Si ya se les pagó, guarda un diferencial con la diferencia.',
                 ])->withInput();
             }
-            $this->diferenciales->soloRecalcularNoPagados($periodo, $ids, auth()->id());
+            $this->diferenciales->soloRecalcularNoPagados($periodo, $ids, auth()->id(), $bonos);
 
             return redirect()
                 ->route('nomina.comisiones.show', $periodo)
@@ -136,7 +145,8 @@ class ComisionDiferencialController extends Controller
             $config,
             $seleccion,
             auth()->id(),
-            $fuente
+            $fuente,
+            $bonos
         );
 
         $msg = $fuente === CommissionDifferentialService::FUENTE_VENTAS
@@ -284,6 +294,39 @@ class ComisionDiferencialController extends Controller
             'valores' => $valores,
             'vistaPrevia' => $vistaPrevia,
         ]);
+    }
+
+    /**
+     * @param  array<int, bool>  $seleccion
+     * @return array<int, array{monto:float,motivo:string}>
+     */
+    private function bonosDelFormulario(Request $request, array $seleccion): array
+    {
+        $bonos = [];
+        foreach ($request->input('bono', []) as $empleadoId => $monto) {
+            $empleadoId = (int) $empleadoId;
+            $monto = round((float) $monto, 2);
+            $motivo = trim((string) $request->input('bono_motivo.'.$empleadoId, ''));
+            if ($monto < 0.01 && $motivo === '') {
+                continue;
+            }
+            if ($monto >= 0.01 && ! array_key_exists($empleadoId, $seleccion)) {
+                throw ValidationException::withMessages([
+                    'bono' => 'Marca a la persona para aplicarle el bono.',
+                ]);
+            }
+            if ($monto >= 0.01 && $motivo === '') {
+                throw ValidationException::withMessages([
+                    'bono' => 'Indica el motivo del bono.',
+                ]);
+            }
+            if ($monto < 0.01) {
+                continue;
+            }
+            $bonos[$empleadoId] = ['monto' => $monto, 'motivo' => $motivo];
+        }
+
+        return $bonos;
     }
 
     private function exigirCalculado(NominaPeriodo $periodo): ?RedirectResponse

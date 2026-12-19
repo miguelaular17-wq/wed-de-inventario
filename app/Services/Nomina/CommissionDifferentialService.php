@@ -31,6 +31,8 @@ class CommissionDifferentialService
     public function __construct(
         private PayrollPeriodService $periods,
         private CommissionCalculationService $commissions,
+        private AjusteService $ajustes,
+        private CommissionSettlementService $settlements,
     ) {
     }
     /** @var array<string, array{0:string,1:float}> clave => [etiqueta, valor por defecto] */
@@ -160,8 +162,13 @@ class CommissionDifferentialService
      * @param  array<string, float>  $config
      * @return array<string, mixed>
      */
-    public function calcularLinea(NominaLiquidacionComision $liq, array $config, bool $noPagado): array
-    {
+    public function calcularLinea(
+        NominaLiquidacionComision $liq,
+        array $config,
+        bool $noPagado,
+        float $bonoExtra = 0.0,
+        ?float $pagadoOriginal = null
+    ): array {
         $modo = (string) $liq->modo;
         $comisionTelefonia = (float) $liq->comision_telefonia;
         $comisionOtros = (float) $liq->comision_otros;
@@ -195,7 +202,7 @@ class CommissionDifferentialService
             $comision = round($comisionTelefonia + $comisionOtros + $comisionSt, 2);
         }
 
-        $abonos = (float) $liq->abonos;
+        $abonos = round((float) $liq->abonos + max(0, $bonoExtra), 2);
         $bruto = round($comision + $abonos, 2);
         if ($liq->empleado?->exentoRetencionComision()) {
             $retencionPct = 0.0;
@@ -210,7 +217,7 @@ class CommissionDifferentialService
         $retencion = round($retenible * $retencionPct / 100, 2);
         $descuentos = round((float) $liq->descuentos + (float) $liq->prestamos, 2);
         $totalAjustado = round($bruto - $retencion - $descuentos, 2);
-        $totalOriginal = (float) $liq->total_pagar;
+        $totalOriginal = $pagadoOriginal ?? (float) $liq->total_pagar;
         $pagado = $noPagado ? 0.0 : max(0.0, $totalOriginal);
 
         return [
@@ -245,13 +252,32 @@ class CommissionDifferentialService
      * @param  array<int, bool>  $seleccion  empleado_id => no_pagado
      * @return Collection<int, array<string, mixed>>
      */
-    public function calcularSeleccion(NominaPeriodo $periodo, array $config, array $seleccion): Collection
-    {
+    /**
+     * @param  array<int, float>  $bonosExtra
+     * @param  array<int, float>  $pagadoOriginal
+     */
+    public function calcularSeleccion(
+        NominaPeriodo $periodo,
+        array $config,
+        array $seleccion,
+        array $bonosExtra = [],
+        array $pagadoOriginal = []
+    ): Collection {
         return $this->liquidaciones($periodo)
             ->filter(fn ($liq) => array_key_exists((int) $liq->empleado_id, $seleccion))
-            ->map(fn ($liq) => $this->calcularLinea($liq, $config, $seleccion[(int) $liq->empleado_id]) + [
-                'empleado' => $liq->empleado,
-            ])
+            ->map(function ($liq) use ($config, $seleccion, $bonosExtra, $pagadoOriginal) {
+                $id = (int) $liq->empleado_id;
+
+                return $this->calcularLinea(
+                    $liq,
+                    $config,
+                    $seleccion[$id],
+                    (float) ($bonosExtra[$id] ?? 0),
+                    array_key_exists($id, $pagadoOriginal) ? (float) $pagadoOriginal[$id] : null
+                ) + [
+                    'empleado' => $liq->empleado,
+                ];
+            })
             ->values();
     }
 
@@ -262,15 +288,18 @@ class CommissionDifferentialService
      * @param  array<int, bool>  $seleccion  empleado_id => no_pagado
      * @return Collection<int, array<string, mixed>>
      */
-    public function previsualizarDesdeVentas(NominaPeriodo $periodo, array $seleccion): Collection
+    /**
+     * @param  array<int, float>  $bonosExtra
+     */
+    public function previsualizarDesdeVentas(NominaPeriodo $periodo, array $seleccion, array $bonosExtra = []): Collection
     {
         return $this->liquidaciones($periodo)
             ->filter(fn ($liq) => array_key_exists((int) $liq->empleado_id, $seleccion))
-            ->map(function (NominaLiquidacionComision $liq) use ($periodo, $seleccion) {
+            ->map(function (NominaLiquidacionComision $liq) use ($periodo, $seleccion, $bonosExtra) {
                 $noPagado = $seleccion[(int) $liq->empleado_id];
-                $calculo = $this->commissions->calcular($periodo, $liq->empleado);
+                $calculo = $this->commissions->calcular($periodo, $liq->empleado, false);
                 $comision = round((float) ($calculo['total'] ?? 0), 2);
-                $abonos = (float) $liq->abonos;
+                $abonos = round((float) $liq->abonos + max(0, (float) ($bonosExtra[(int) $liq->empleado_id] ?? 0)), 2);
                 $descuentos = round((float) $liq->descuentos + (float) $liq->prestamos, 2);
                 $bruto = round($comision + $abonos, 2);
                 if ($liq->empleado?->exentoRetencionComision()) {
@@ -330,20 +359,30 @@ class CommissionDifferentialService
         array $config,
         array $seleccion,
         ?int $userId,
-        string $fuente = self::FUENTE_PORCENTAJES
+        string $fuente = self::FUENTE_PORCENTAJES,
+        array $bonos = []
     ): NominaComisionDiferencial {
         if ($fuente === self::FUENTE_VENTAS) {
-            return $this->crearDesdeVentas($periodo, $motivo, $fechaPago, $tasaBcv, $seleccion, $userId);
+            return $this->crearDesdeVentas($periodo, $motivo, $fechaPago, $tasaBcv, $seleccion, $userId, $bonos);
         }
 
-        $lineas = $this->calcularSeleccion($periodo, $config, $seleccion);
-        if ($lineas->isEmpty()) {
-            throw ValidationException::withMessages([
-                'seleccion' => 'Selecciona al menos una persona con comisión en esta quincena.',
-            ]);
-        }
+        return DB::transaction(function () use ($periodo, $motivo, $fechaPago, $tasaBcv, $config, $seleccion, $userId, $bonos) {
+            $pagadoOriginal = $this->liquidaciones($periodo)
+                ->filter(fn ($liq) => array_key_exists((int) $liq->empleado_id, $seleccion))
+                ->mapWithKeys(fn ($liq) => [(int) $liq->empleado_id => (float) $liq->total_pagar])
+                ->all();
 
-        return $this->persistir($periodo, $motivo, $fechaPago, $tasaBcv, $config, $lineas, $userId);
+            $this->guardarBonos($periodo, $seleccion, $bonos, $userId, true);
+
+            $lineas = $this->calcularSeleccion($periodo, $config, $seleccion, [], $pagadoOriginal);
+            if ($lineas->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'seleccion' => 'Selecciona al menos una persona con comisión en esta quincena.',
+                ]);
+            }
+
+            return $this->persistir($periodo, $motivo, $fechaPago, $tasaBcv, $config, $lineas, $userId);
+        });
     }
 
     /**
@@ -358,7 +397,8 @@ class CommissionDifferentialService
         string $fechaPago,
         float $tasaBcv,
         array $seleccion,
-        ?int $userId
+        ?int $userId,
+        array $bonos = []
     ): NominaComisionDiferencial {
         if ($seleccion === []) {
             throw ValidationException::withMessages([
@@ -366,7 +406,9 @@ class CommissionDifferentialService
             ]);
         }
 
-        return DB::transaction(function () use ($periodo, $motivo, $fechaPago, $tasaBcv, $seleccion, $userId) {
+        return DB::transaction(function () use ($periodo, $motivo, $fechaPago, $tasaBcv, $seleccion, $userId, $bonos) {
+            $this->guardarBonos($periodo, $seleccion, $bonos, $userId, false);
+
             $antes = $this->liquidaciones($periodo)
                 ->filter(fn ($liq) => array_key_exists((int) $liq->empleado_id, $seleccion))
                 ->keyBy(fn ($liq) => (int) $liq->empleado_id);
@@ -447,9 +489,89 @@ class CommissionDifferentialService
      *
      * @param  list<int>  $empleadoIds
      */
-    public function soloRecalcularNoPagados(NominaPeriodo $periodo, array $empleadoIds, ?int $userId): NominaPeriodo
+    public function soloRecalcularNoPagados(NominaPeriodo $periodo, array $empleadoIds, ?int $userId, array $bonos = []): NominaPeriodo
     {
-        return $this->periods->recalcularComisionesEmpleados($periodo, $empleadoIds, $userId);
+        $seleccion = [];
+        foreach ($empleadoIds as $id) {
+            $seleccion[(int) $id] = true;
+        }
+
+        return DB::transaction(function () use ($periodo, $empleadoIds, $userId, $bonos, $seleccion) {
+            $this->guardarBonos($periodo, $seleccion, $bonos, $userId, false);
+
+            return $this->periods->recalcularComisionesEmpleados($periodo, $empleadoIds, $userId);
+        });
+    }
+
+    /**
+     * @param  array<int, bool>  $seleccion
+     * @param  array<int, array{monto:float,motivo:string}>  $bonos
+     */
+    public function guardarBonos(NominaPeriodo $periodo, array $seleccion, array $bonos, ?int $userId, bool $refrescarLiquidacion): void
+    {
+        if ($bonos === []) {
+            return;
+        }
+        if ($periodo->estado === NominaPeriodo::CERRADO) {
+            throw ValidationException::withMessages([
+                'bono' => 'La quincena está cerrada. Ya no se puede aplicar un bono.',
+            ]);
+        }
+
+        foreach ($bonos as $empleadoId => $bono) {
+            $empleadoId = (int) $empleadoId;
+            $monto = round((float) ($bono['monto'] ?? 0), 2);
+            if ($monto < 0.01) {
+                continue;
+            }
+            if (! array_key_exists($empleadoId, $seleccion)) {
+                throw ValidationException::withMessages([
+                    'bono' => 'Marca a la persona para aplicarle el bono.',
+                ]);
+            }
+            $motivo = trim((string) ($bono['motivo'] ?? ''));
+            if ($motivo === '') {
+                throw ValidationException::withMessages([
+                    'bono' => 'Indica el motivo del bono.',
+                ]);
+            }
+
+            $empleado = NominaEmpleado::query()->find($empleadoId);
+            if (! $empleado || ! $empleado->generaComision()) {
+                throw ValidationException::withMessages([
+                    'bono' => 'Esa persona no genera comisión.',
+                ]);
+            }
+
+            $this->ajustes->create($empleado, [
+                'fecha' => $periodo->fecha_fin->toDateString(),
+                'tipo' => \App\Models\Nomina\NominaEmpleadoAjuste::TIPO_BONIFICACION,
+                'destino' => \App\Models\Nomina\NominaEmpleadoAjuste::DESTINO_COMISION,
+                'monto' => $monto,
+                'motivo' => $motivo,
+            ], $userId);
+
+            if ($refrescarLiquidacion) {
+                $this->settlements->refrescarAbonosLiquidacion($periodo, $empleado);
+            }
+        }
+    }
+
+    /**
+     * @param  array<int, array{monto?:mixed,motivo?:mixed}>  $bonos
+     * @return array<int, float>
+     */
+    public function montosBono(array $bonos): array
+    {
+        $montos = [];
+        foreach ($bonos as $id => $bono) {
+            $monto = round((float) ($bono['monto'] ?? 0), 2);
+            if ($monto >= 0.01) {
+                $montos[(int) $id] = $monto;
+            }
+        }
+
+        return $montos;
     }
 
     /**

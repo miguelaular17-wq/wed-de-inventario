@@ -286,4 +286,60 @@ class CommissionSettlementService
 
         return [$inicio, $fin];
     }
+
+    /**
+     * Vuelve a sumar bonos de la liquidación sin releer ventas.
+     * Sirve cuando se agrega un bono y la comisión de la quincena ya está calculada.
+     */
+    public function refrescarAbonosLiquidacion(NominaPeriodo $periodo, NominaEmpleado $empleado): ?NominaLiquidacionComision
+    {
+        $liq = NominaLiquidacionComision::query()
+            ->where('periodo_id', $periodo->id)
+            ->where('empleado_id', $empleado->id)
+            ->first();
+        if (! $liq) {
+            return null;
+        }
+
+        $this->ajustes->aplicarComision($periodo, $empleado, NominaEmpleadoAjuste::TIPO_BONIFICACION);
+        $abonosAjuste = $this->ajustes->totalAplicado(
+            $periodo,
+            $empleado,
+            NominaEmpleadoAjuste::DESTINO_COMISION,
+            NominaEmpleadoAjuste::TIPO_BONIFICACION
+        );
+        $bonoMeta = $this->metasQuincena->bonoComisionResponsable(
+            (int) $empleado->id,
+            $periodo->fecha_inicio,
+            $periodo->fecha_fin
+        );
+        $abonos = round($abonosAjuste + $this->aplicarAbonos($periodo, $empleado) + (float) ($bonoMeta['total'] ?? 0), 2);
+        $comisionTotal = round((float) $liq->comision_total, 2);
+        $bruto = round($comisionTotal + $abonos, 2);
+        $modo = (string) ($liq->modo ?: $empleado->modo_comision);
+        $retencionPct = (float) ($liq->retencion_pct ?? NominaConfig::getDecimal('retencion_comision_pct', 10));
+
+        if ($empleado->exentoRetencionComision()) {
+            $retencionPct = 0.0;
+            $retenible = 0.0;
+        } elseif ($modo === NominaEmpleado::COMISION_SERVICIO_TECNICO) {
+            $retenible = round((float) $liq->comision_telefonia + (float) $liq->comision_otros + $abonos, 2);
+        } else {
+            $retenible = $bruto;
+        }
+
+        $retencion = round($retenible * $retencionPct / 100, 2);
+        $totalPagar = NominaLiquidacionComision::pisoPago(
+            $bruto - $retencion - (float) $liq->descuentos - (float) $liq->prestamos
+        );
+
+        $liq->forceFill([
+            'abonos' => $abonos,
+            'retencion_pct' => $retencionPct,
+            'retencion' => $retencion,
+            'total_pagar' => $totalPagar,
+        ])->save();
+
+        return $liq->fresh();
+    }
 }

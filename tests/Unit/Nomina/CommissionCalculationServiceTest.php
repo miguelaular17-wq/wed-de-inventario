@@ -71,6 +71,22 @@ class CommissionCalculationServiceTest extends TestCase
         $this->assertSame(1500.0, $resultado['base']);
     }
 
+    public function test_calcular_sin_persistir_no_guarda_las_lineas(): void
+    {
+        $empleado = $this->empleado(NominaEmpleado::COMISION_VENTAS_PROPIAS, 'VEND-PREVIA');
+        $periodo = $this->periodo();
+        $this->venta('VEND-PREVIA', 1000);
+
+        $resultado = app(CommissionCalculationService::class)->calcular($periodo, $empleado, false);
+
+        $this->assertSame(10.0, $resultado['total']);
+        $this->assertDatabaseCount('nomina_comision_registros', 0);
+
+        $guardado = app(CommissionCalculationService::class)->calcular($periodo, $empleado);
+        $this->assertSame(10.0, $guardado['total']);
+        $this->assertDatabaseCount('nomina_comision_registros', 1);
+    }
+
     public function test_ventas_propias_sin_hs_excluye_telefonos_honor_y_samsung(): void
     {
         $empleado = $this->empleado(NominaEmpleado::COMISION_VENTAS_PROPIAS_SIN_HS, 'VEND-HS');

@@ -167,6 +167,7 @@
                 @else
                     Por defecto se asume <strong>No se le pagó</strong>. Si alguien ya cobró por fuera, márcalo como pagado para pagar solo la diferencia.
                 @endif
+                El bono se suma a esa persona y, si ya cobró, entra en la diferencia. La retención también aplica al bono.
             </p>
             @include('nomina.partials.empleado-tabla-buscador', ['target' => 'tabla-diferencial-empleados'])
             <div class="table-wrap" style="margin-top:8px;">
@@ -178,6 +179,8 @@
                             <th>Modo</th>
                             <th>Comisión quincena</th>
                             <th>A pagar quincena</th>
+                            <th>Bono $</th>
+                            <th>Motivo del bono</th>
                             <th>¿Se le pagó?</th>
                         </tr>
                     </thead>
@@ -187,6 +190,7 @@
                                 $id = (int) $liq->empleado_id;
                                 $marcado = array_key_exists($id, $seleccion);
                                 $noPagado = $marcado ? $seleccion[$id] : ($defaultPagado === 'no');
+                                $bonoFila = $valores['bonos'][$id] ?? [];
                                 $buscar = mb_strtolower(trim(implode(' ', array_filter([
                                     $liq->empleado->nombre(),
                                     $liq->empleado->cedula(),
@@ -204,6 +208,12 @@
                                 <td>${{ number_format((float) $liq->comision_total, 2) }}</td>
                                 <td><strong>${{ number_format($liq->totalPagarNeto(), 2) }}</strong></td>
                                 <td>
+                                    <input type="number" name="bono[{{ $id }}]" step="0.01" min="0" value="{{ $bonoFila['monto'] ?? '' }}" placeholder="0.00" style="width:5.5rem;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;">
+                                </td>
+                                <td>
+                                    <input type="text" name="bono_motivo[{{ $id }}]" value="{{ $bonoFila['motivo'] ?? '' }}" maxlength="500" placeholder="Motivo" style="width:9rem;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;">
+                                </td>
+                                <td>
                                     <select name="pagado[{{ $id }}]" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;">
                                         <option value="si" @selected(! $noPagado)>Ya se le pagó ${{ number_format(max(0, (float) $liq->total_pagar), 2) }}</option>
                                         <option value="no" @selected($noPagado)>No se le pagó</option>
@@ -211,7 +221,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="muted">No hay comisiones calculadas en esta quincena.</td></tr>
+                            <tr><td colspan="8" class="muted">No hay comisiones calculadas en esta quincena.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

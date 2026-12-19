@@ -30,6 +30,8 @@ class CommissionCalculationService
     /** @var list<array<string, mixed>> */
     private array $registrosPendientes = [];
 
+    private bool $persistirRegistros = true;
+
     public function __construct(
         private EmployeeSalesService $sales,
         private CommissionCategoryService $categorias,
@@ -64,26 +66,28 @@ class CommissionCalculationService
      *     ventas_st?:float,base_st?:float,comision_st?:float,lineas_st?:int,pct_st?:float
      * }
      */
-    public function calcular(NominaPeriodo $periodo, NominaEmpleado $empleado): array
+    public function calcular(NominaPeriodo $periodo, NominaEmpleado $empleado, bool $persistirRegistros = true): array
     {
+        $persistia = $this->persistirRegistros;
+        $this->persistirRegistros = $persistirRegistros;
         $vacio = $this->resultado($empleado, 0, 0, 0, 0);
 
-        if (! $this->flag('ventas_detalle')) {
-            return $vacio;
-        }
-
-        if ($this->sedeExcluida($empleado)
-            && ! in_array($empleado->modo_comision, [
-                NominaEmpleado::COMISION_NUNES,
-                NominaEmpleado::COMISION_COLABORADOR,
-                NominaEmpleado::COMISION_SAMBIL_SIN_HS,
-                NominaEmpleado::COMISION_TECNOHOUSE_SIN_HS,
-            ], true)
-        ) {
-            return $vacio;
-        }
-
         try {
+            if (! $this->flag('ventas_detalle')) {
+                return $vacio;
+            }
+
+            if ($this->sedeExcluida($empleado)
+                && ! in_array($empleado->modo_comision, [
+                    NominaEmpleado::COMISION_NUNES,
+                    NominaEmpleado::COMISION_COLABORADOR,
+                    NominaEmpleado::COMISION_SAMBIL_SIN_HS,
+                    NominaEmpleado::COMISION_TECNOHOUSE_SIN_HS,
+                ], true)
+            ) {
+                return $vacio;
+            }
+
             return match ($empleado->modo_comision) {
                 NominaEmpleado::COMISION_VENTAS_PROPIAS => $this->ventasVendedor($periodo, $empleado),
                 NominaEmpleado::COMISION_VENTAS_PROPIAS_SIN_HS => $this->ventasVendedor($periodo, $empleado, false, true),
@@ -110,6 +114,7 @@ class CommissionCalculationService
             };
         } finally {
             $this->flushRegistros();
+            $this->persistirRegistros = $persistia;
         }
     }
 
@@ -997,7 +1002,7 @@ class CommissionCalculationService
         float $porcentaje,
         float $comision
     ): void {
-        if (! $this->flag('nomina_comision_registros')) {
+        if (! $this->persistirRegistros || ! $this->flag('nomina_comision_registros')) {
             return;
         }
 
@@ -1050,7 +1055,7 @@ class CommissionCalculationService
         float $total,
         array $detalle
     ): void {
-        if (! $this->flag('nomina_comision_registros')) {
+        if (! $this->persistirRegistros || ! $this->flag('nomina_comision_registros')) {
             return;
         }
 
@@ -1134,7 +1139,9 @@ class CommissionCalculationService
 
     private function flushRegistros(): void
     {
-        if ($this->registrosPendientes === []) {
+        if (! $this->persistirRegistros || $this->registrosPendientes === []) {
+            $this->registrosPendientes = [];
+
             return;
         }
 
