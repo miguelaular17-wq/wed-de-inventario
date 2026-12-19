@@ -170,7 +170,13 @@
                 <td>{{ $m->referencia ?: '—' }}</td>
                 <td class="num {{ $f['ingreso'] !== null ? 'pos' : 'muted' }}">{{ $fmt($mon, $f['ingreso']) }}</td>
                 <td class="num {{ $f['egreso'] !== null ? 'neg' : 'muted' }}">{{ $fmt($mon, $f['egreso']) }}</td>
-                <td class="num"><strong>{{ $fmt($mon, $f['saldo_linea']) }}</strong></td>
+                <td class="num">
+                    @if(!empty($f['solo_consulta']))
+                        <span class="muted">Solo consulta</span>
+                    @else
+                        <strong>{{ $fmt($mon, $f['saldo_linea']) }}</strong>
+                    @endif
+                </td>
             </tr>
         @empty
             <tr>

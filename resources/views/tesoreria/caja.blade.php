@@ -243,7 +243,7 @@
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1; min-width:0;">
             <label style="display:inline-flex; align-items:center; gap:5px; font-weight:600; color:#475569; font-size:.82rem; white-space:nowrap;">
                 Desde
-                <input type="date" id="tc-filtro-desde" name="desde" value="{{ $filtros['desde'] }}" @if(!empty($fechaCorteMin)) min="{{ $fechaCorteMin }}" @endif style="padding:6px 8px; font-size:.84rem;">
+                <input type="date" id="tc-filtro-desde" name="desde" value="{{ $filtros['desde'] }}" style="padding:6px 8px; font-size:.84rem;">
             </label>
             <label style="display:inline-flex; align-items:center; gap:5px; font-weight:600; color:#475569; font-size:.82rem; white-space:nowrap;">
                 Hasta
@@ -272,6 +272,12 @@
             </a>
         </div>
     </form>
+    @if(!empty($consultaAnterior) && !empty($fechaCorte))
+        <p class="muted" style="margin:-6px 0 16px; font-size:.82rem;">
+            Estás viendo movimientos anteriores al corte del {{ \Carbon\Carbon::parse($fechaCorte)->format('d/m/Y') }}.
+            Esa consulta no cambia el saldo. Lo anterior al corte ya está incluido en el saldo inicial.
+        </p>
+    @endif
 
     {{-- EGRESOS --}}
     <div style="display:flex; justify-content:space-between; align-items:center; margin:24px 0 10px;">
@@ -331,6 +337,8 @@
                                 @else
                                     <span class="muted" style="font-size:.72rem;">Desde Cobranza</span>
                                 @endif
+                            @elseif(!empty($fechaCorte) && $m->fecha && $m->fecha->toDateString() < $fechaCorte)
+                                <span class="muted" style="font-size:.72rem;">Solo consulta</span>
                             @else
                                 <form method="POST" action="{{ route('tesoreria.caja.destroy', $m) }}" onsubmit="return confirm('¿Eliminar este egreso? Se ajustará el saldo.');">
                                     @csrf
@@ -431,6 +439,8 @@
                                 @else
                                     <span class="muted" style="font-size:.72rem;">Desde Cobranza</span>
                                 @endif
+                            @elseif(!empty($fechaCorte) && $m->fecha && $m->fecha->toDateString() < $fechaCorte)
+                                <span class="muted" style="font-size:.72rem;">Solo consulta</span>
                             @else
                                 <form method="POST" action="{{ route('tesoreria.caja.destroy', $m) }}" onsubmit="return confirm('¿Eliminar este ingreso? Se ajustará el saldo.');">
                                     @csrf

@@ -61,12 +61,7 @@ class TesoreriaCajaController extends Controller
 
         $cajas = TesoreriaCaja::query()->orderBy('orden')->orderBy('id')->get();
         $fechaCorte = $cajas->pluck('fecha_corte')->filter()->min()?->toDateString() ?: '2026-12-09';
-        if ($desde < $fechaCorte) {
-            $desde = $fechaCorte;
-            if ($hasta < $desde) {
-                $hasta = $desde;
-            }
-        }
+        // El filtro puede mirar antes del corte. El saldo sigue anclado a fecha_corte.
 
         $base = TesoreriaCajaMovimiento::query()
             ->with(['caja', 'usuario:id,name'])
@@ -142,7 +137,8 @@ class TesoreriaCajaController extends Controller
                 'hasta' => $hasta,
                 'q' => $q,
             ],
-            'fechaCorteMin' => $fechaCorte,
+            'fechaCorte' => $fechaCorte,
+            'consultaAnterior' => $desde < $fechaCorte,
         ]);
     }
 
@@ -164,20 +160,16 @@ class TesoreriaCajaController extends Controller
             [$desde, $hasta] = [$hasta, $desde];
         }
 
-        // El saldo_inicial ya resume todo lo anterior al corte. Si el reporte
-        // empieza antes, esos movimientos se sumarían otra vez y el PDF queda inflado.
+        // El saldo_inicial ya resume todo lo anterior al corte. Los movimientos
+        // previos se pueden listar para consulta, pero no entran al saldo del PDF.
         $fechaCorte = $caja->fecha_corte?->toDateString();
-        $desdeSolicitado = $desde;
         $avisoCorte = null;
+        $desdeSaldo = $desde;
         if ($fechaCorte && $desde < $fechaCorte) {
-            $desde = $fechaCorte;
-            $avisoCorte = 'El reporte empieza en el corte del '
+            $desdeSaldo = $fechaCorte;
+            $avisoCorte = 'Los movimientos anteriores al corte del '
                 .\Carbon\Carbon::parse($fechaCorte)->format('d/m/Y')
-                .' (pediste desde '.\Carbon\Carbon::parse($desdeSolicitado)->format('d/m/Y').'). '
-                .'El saldo inicial del corte ya incluye lo anterior; no se vuelve a sumar.';
-        }
-        if ($hasta < $desde) {
-            $hasta = $desde;
+                .' son solo consulta. El saldo inicial del corte ya los incluye y no se vuelven a sumar.';
         }
 
         $soloValidados = function ($query): void {
@@ -190,10 +182,10 @@ class TesoreriaCajaController extends Controller
             }
         };
 
-        // Saldo inicial al comienzo del período [desde, hasta] (siempre >= corte).
+        // Saldo inicial al comienzo del tramo que sí mueve el saldo (siempre >= corte).
         $prevQuery = TesoreriaCajaMovimiento::query()
             ->where('caja_id', $caja->id)
-            ->whereDate('fecha', '<', $desde);
+            ->whereDate('fecha', '<', $desdeSaldo);
         $soloValidados($prevQuery);
         if ($fechaCorte) {
             $prevQuery->whereDate('fecha', '>=', $fechaCorte);
@@ -247,6 +239,18 @@ class TesoreriaCajaController extends Controller
         foreach ($movimientos as $m) {
             $clave = $esBs ? 'BS' : $m->monedaDivisa();
             $monto = round((float) $m->monto, 2);
+            $soloConsulta = $fechaCorte && $m->fecha && $m->fecha->toDateString() < $fechaCorte;
+            if ($soloConsulta) {
+                $filas[] = [
+                    'mov' => $m,
+                    'moneda' => $clave,
+                    'ingreso' => $m->esIngreso() ? $monto : null,
+                    'egreso' => $m->esIngreso() ? null : $monto,
+                    'saldo_linea' => null,
+                    'solo_consulta' => true,
+                ];
+                continue;
+            }
             if ($m->esIngreso()) {
                 $saldo[$clave] = round($saldo[$clave] + $monto, 2);
                 $totales[$clave]['ingresos'] = round($totales[$clave]['ingresos'] + $monto, 2);
@@ -261,6 +265,7 @@ class TesoreriaCajaController extends Controller
                 'ingreso' => $m->esIngreso() ? $monto : null,
                 'egreso' => $m->esIngreso() ? null : $monto,
                 'saldo_linea' => $saldo[$clave],
+                'solo_consulta' => false,
             ];
         }
 
@@ -347,6 +352,11 @@ class TesoreriaCajaController extends Controller
                 'monto' => $cajaPreview->esBolivares()
                     ? 'Indica el Monto BS del movimiento.'
                     : 'Indica el monto en divisas.',
+            ]);
+        }
+        if ($this->anteriorAlCorte($cajaPreview, $data['fecha'])) {
+            throw ValidationException::withMessages([
+                'fecha' => 'Antes del corte del '.$cajaPreview->fecha_corte->format('d/m/Y').' solo se puede consultar. El saldo no se modifica.',
             ]);
         }
 
@@ -486,6 +496,11 @@ class TesoreriaCajaController extends Controller
         if ($movimiento->esDeCobranza()) {
             return redirect()->route('tesoreria.caja.index')
                 ->withErrors(['movimiento' => 'Ese movimiento viene de Cobranza (efectivo). Corrígelo o elimínalo desde Cobranza.']);
+        }
+        $cajaMov = $movimiento->caja;
+        if ($cajaMov && $this->anteriorAlCorte($cajaMov, $movimiento->fecha)) {
+            return redirect()->route('tesoreria.caja.index')
+                ->withErrors(['movimiento' => 'Ese movimiento es anterior al corte. Se puede consultar, pero no se borra ni cambia el saldo.']);
         }
 
         DB::transaction(function () use ($movimiento) {
@@ -756,6 +771,19 @@ class TesoreriaCajaController extends Controller
                 $def + ['saldo' => 0]
             );
         }
+    }
+
+    private function anteriorAlCorte(TesoreriaCaja $caja, mixed $fecha): bool
+    {
+        $corte = $caja->fecha_corte?->toDateString();
+        if (! $corte || $fecha === null || $fecha === '') {
+            return false;
+        }
+        $dia = $fecha instanceof \DateTimeInterface
+            ? $fecha->format('Y-m-d')
+            : substr((string) $fecha, 0, 10);
+
+        return $dia < $corte;
     }
 
     private function fecha(mixed $valor): ?string

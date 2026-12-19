@@ -330,6 +330,84 @@ class TesoreriaCajaTest extends TestCase
         $this->assertStringNotContainsString('13/12/2026, 12/12/2026', (string) $ingresos[0]->concepto);
     }
 
+    public function test_consulta_antes_del_corte_muestra_movimientos_y_no_cambia_el_saldo(): void
+    {
+        (require database_path('migrations/2026_11_25_100000_add_validado_at_to_tesoreria_caja_movimientos.php'))->up();
+        (require database_path('migrations/2026_12_09_112500_add_saldo_inicial_to_tesoreria_cajas.php'))->up();
+
+        $user = User::create([
+            'name' => 'Tesorería Corte',
+            'email' => 'tesoreria-corte-'.uniqid().'@test.local',
+            'password' => 'password123',
+            'role' => User::ROLE_TESORERIA,
+        ]);
+
+        $this->actingAs($user)->get(route('tesoreria.caja.index'))->assertOk();
+        $bs = TesoreriaCaja::query()->where('codigo', TesoreriaCaja::CODIGO_BS)->firstOrFail();
+        $bs->update([
+            'fecha_corte' => '2026-12-09',
+            'saldo_inicial' => 1000,
+            'saldo' => 1000,
+        ]);
+
+        $viejo = TesoreriaCajaMovimiento::query()->create([
+            'caja_id' => $bs->id,
+            'tipo' => TesoreriaCajaMovimiento::EGRESO,
+            'origen' => TesoreriaCajaMovimiento::ORIGEN_MANUAL,
+            'fecha' => '2026-12-05',
+            'monto' => 80,
+            'concepto' => 'Gasto anterior al corte',
+            'user_id' => $user->id,
+        ]);
+        TesoreriaCajaMovimiento::query()->create([
+            'caja_id' => $bs->id,
+            'tipo' => TesoreriaCajaMovimiento::EGRESO,
+            'origen' => TesoreriaCajaMovimiento::ORIGEN_MANUAL,
+            'fecha' => '2026-12-10',
+            'monto' => 25,
+            'concepto' => 'Gasto posterior al corte',
+            'user_id' => $user->id,
+        ]);
+        $bs->recalcularSaldo();
+        $this->assertEquals(975.0, (float) $bs->fresh()->saldo);
+
+        $this->actingAs($user)->get(route('tesoreria.caja.index', [
+            'desde' => '2026-12-01',
+            'hasta' => '2026-12-08',
+        ]))
+            ->assertOk()
+            ->assertSee('Gasto anterior al corte')
+            ->assertSee('Solo consulta')
+            ->assertSee('Esa consulta no cambia el saldo')
+            ->assertDontSee('min="2026-12-09"', false);
+
+        $this->assertEquals(975.0, (float) $bs->fresh()->saldo);
+
+        $this->actingAs($user)->delete(route('tesoreria.caja.destroy', $viejo))
+            ->assertRedirect()
+            ->assertSessionHasErrors('movimiento');
+        $this->assertNotNull($viejo->fresh());
+        $this->assertEquals(975.0, (float) $bs->fresh()->saldo);
+
+        $this->actingAs($user)->post(route('tesoreria.caja.store'), [
+            'caja_id' => $bs->id,
+            'tipo' => 'egreso',
+            'tipo_gasto' => '036 - MANT. Y REP.',
+            'fecha' => '2026-12-05',
+            'monto_bs' => 10,
+            'concepto' => 'No debe registrarse antes del corte',
+        ])->assertSessionHasErrors('fecha');
+        $this->assertEquals(975.0, (float) $bs->fresh()->saldo);
+
+        $pdf = $this->actingAs($user)->get(route('tesoreria.caja.reporte_pdf', [
+            'moneda' => 'bs',
+            'desde' => '2026-12-01',
+            'hasta' => '2026-12-10',
+        ]))->assertOk();
+        $this->assertStringContainsString('.pdf', (string) $pdf->headers->get('content-disposition'));
+        $this->assertEquals(975.0, (float) $bs->fresh()->saldo);
+    }
+
     private function migrarCuadreMinimo(): void
     {
         (require database_path('migrations/2026_11_05_090000_create_cuadres_caja_tables.php'))->up();
