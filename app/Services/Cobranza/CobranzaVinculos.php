@@ -144,6 +144,7 @@ class CobranzaVinculos
             'valor_capital' => CobranzaMovimiento::VINCULO_CONTRATO.':'.$c->id,
             'saldo_completo' => $this->saldoCompleto($c, $cuotas->get($c->id) ?? collect()),
             'cuotas' => ($cuotas->get($c->id) ?? collect())->map(fn (ContratoCuota $q) => [
+                'id' => (int) $q->id,
                 'valor' => CobranzaMovimiento::VINCULO_CUOTA.':'.$q->id,
                 'numero' => $q->numero_cuota,
                 'vence' => optional($q->fecha_vencimiento)->format('d/m/Y'),
@@ -151,7 +152,7 @@ class CobranzaVinculos
                 'pagado' => round((float) $q->monto_pagado, 2),
                 'debe' => round((float) $q->saldo > 0 ? (float) $q->saldo : max(0, (float) $q->monto - (float) $q->monto_pagado), 2),
                 'estatus' => $q->estatus,
-            ])->values()->all(),
+            ])->filter(fn (array $q) => $q['debe'] > 0.009)->values()->all(),
         ])->filter(fn (array $c) => $c['capital'] > 0.009 || $c['cuotas'] !== [])->values()->all();
     }
 
@@ -224,7 +225,12 @@ class CobranzaVinculos
                 return ($f ? trim(($f->tipo_cxc ?: 'FAC').' '.($f->numero_documento ?: $f->id_documento)).' · '.$f->nombre_cliente : 'Factura').' '.$monto;
             }
             $c = $contratos->get($p->destino_id);
-            $etiq = $p->modo === 'completo' ? 'completo' : 'abono';
+            $etiq = match ($p->modo) {
+                'completo' => 'completo',
+                'cuotas' => 'cuotas',
+                'capital' => 'capital',
+                default => 'abono',
+            };
 
             return ($c ? 'Contrato '.$c->numero_contrato.' · '.$c->cliente : 'Contrato').' '.$monto.' ('.$etiq.')';
         });

@@ -512,8 +512,14 @@
                     <input type="text" id="cf-buscar-contrato" class="cf-input" placeholder="Nombre, apellido o número (ej. salas o CT-000054)…" autocomplete="off">
                     <div class="cf-lista" id="cf-contratos"></div>
                     <div id="cf-cuotas-wrap" style="display:none;">
-                        <div class="cf-label" style="margin-top:10px;">Cuota que paga</div>
+                        <div class="cf-label" style="margin-top:10px;">Cuotas que paga</div>
+                        <div class="muted" id="cf-cuotas-ayuda" style="font-size:.8rem;margin-bottom:6px;">Marca una o varias cuotas. Si el pago es mayor, el resto se abona al capital. También puedes abonar al capital.</div>
                         <div class="cf-lista" id="cf-cuotas"></div>
+                        <div id="cf-capital-extra" style="display:none;margin-top:10px;">
+                            <label>Abono a capital</label>
+                            <input type="number" id="cf-capital-monto" class="cf-input" step="0.01" min="0" placeholder="0.00" style="max-width:180px;">
+                            <div class="muted" id="cf-capital-ayuda" style="font-size:.8rem;margin-top:4px;"></div>
+                        </div>
                     </div>
                     <div id="cf-ct-reparto" style="display:none;margin-top:10px;">
                         <table class="modern-table" style="border:1px solid #e2e8f0;border-radius:8px;">
@@ -521,7 +527,7 @@
                             <tbody id="cf-ct-filas"></tbody>
                         </table>
                         <div id="cf-ct-estado" style="margin-top:8px;font-weight:700;font-size:.88rem;"></div>
-                        <div class="muted" style="font-size:.8rem;margin-top:4px;">Puedes poner $50 a uno y $100 a otro. Si pones menos de la cuota, queda abonada en parcial. «Completo» liquida el contrato entero.</div>
+                        <div class="muted" style="font-size:.8rem;margin-top:4px;">En cada contrato marca las cuotas que paga. Si aplicas más de lo que suman esas cuotas, el resto se abona al capital de ese contrato. Si pones menos, la última cuota queda parcial. «Completo» liquida el contrato entero.</div>
                     </div>
                     </div>
                 </div>
@@ -1068,6 +1074,9 @@
         $('cf-factura-doc').value = '';
         document.querySelectorAll('#cf-form .cf-opcion.activo').forEach(o => o.classList.remove('activo'));
         $('cf-extra-pago').style.display = 'none';
+        if ($('cf-capital-extra')) $('cf-capital-extra').style.display = 'none';
+        if ($('cf-capital-monto')) $('cf-capital-monto').value = '';
+        contratoElegido = null;
         $('cf-prop-categoria-wrap').style.display = 'none';
         $('cf-prop-categoria').disabled = true;
         mostrarReservaNueva(false);
@@ -1193,6 +1202,8 @@
         });
     }
     function elegirAbonoCapital(c, caja) {
+        if ($('cf-capital-monto')) $('cf-capital-monto').value = '';
+        if ($('cf-capital-extra')) $('cf-capital-extra').style.display = 'none';
         caja.querySelectorAll('.cf-opcion').forEach(x => x.classList.remove('activo'));
         const o = caja.querySelector('[data-valor="' + CSS.escape(c.valor_capital) + '"]');
         if (o) o.classList.add('activo');
@@ -1203,15 +1214,38 @@
         autollenar(`Abono capital contrato ${c.numero}`, c.cliente, c.capital);
         syncDestinoPago();
     }
+    let contratoElegido = null;
+    function capitalMaximo(capital, interes, cuotasDebe) {
+        const cap = Number(capital || 0);
+        if (Number(interes || 0) === 0) return Math.max(0, Math.round((cap - Number(cuotasDebe || 0)) * 100) / 100);
+        return cap;
+    }
+    function abonoCapitalEscrito() {
+        return Math.max(0, Math.round((parseFloat($('cf-capital-monto')?.value) || 0) * 100) / 100);
+    }
+    function mostrarCapitalExtra(c, cuotasDebe) {
+        const box = $('cf-capital-extra');
+        if (!box) return;
+        const max = capitalMaximo(c.capital, c.interes, cuotasDebe);
+        if (!(Number(c.capital || 0) > 0.009) || max <= 0.009) {
+            box.style.display = 'none';
+            return;
+        }
+        box.style.display = '';
+        $('cf-capital-monto').max = max.toFixed(2);
+        $('cf-capital-ayuda').textContent = `Capital pendiente ${fmt(c.capital)}. Puedes abonar hasta ${fmt(max)} además de las cuotas.`;
+    }
     function elegirContrato(c, el) {
         limpiarSeleccion();
+        contratoElegido = c;
         document.querySelectorAll('#cf-contratos .cf-opcion').forEach(o => o.classList.remove('activo'));
         el.classList.add('activo');
         $('cf-cuotas-wrap').style.display = '';
+        mostrarCapitalExtra(c, 0);
         const caja = $('cf-cuotas');
         caja.innerHTML = '';
         const label = document.querySelector('#cf-cuotas-wrap .cf-label');
-        if (label) label.textContent = c.cuotas.length ? '¿Qué se paga?' : 'Abono a capital';
+        if (label) label.textContent = c.cuotas.length ? 'Marca las cuotas que paga' : 'Abono a capital';
 
         if ((c.saldo_completo || 0) > 0.009) {
             const o = document.createElement('div');
@@ -1232,22 +1266,27 @@
             caja.appendChild(o);
         }
 
+        if (c.cuotas.length > 1) {
+            const todas = document.createElement('div');
+            todas.className = 'cf-opcion';
+            todas.innerHTML = `<div><strong>Marcar todas las cuotas abiertas</strong><small>${c.cuotas.length} cuotas</small></div>`;
+            todas.addEventListener('click', () => {
+                caja.querySelectorAll('[data-cuota-id]').forEach(x => x.classList.add('activo'));
+                aplicarCuotasMarcadas(c, caja);
+            });
+            caja.appendChild(todas);
+        }
+
         c.cuotas.forEach(q => {
             const o = document.createElement('div');
             o.className = 'cf-opcion';
             o.dataset.valor = q.valor;
+            o.dataset.cuotaId = String(idCuota(q));
             o.innerHTML = `<div><strong>Cuota #${q.numero}</strong> · vence ${esc(q.vence || '—')} <span class="cf-badge" style="background:${q.estatus === 'vencido' ? '#fee2e2;color:#b91c1c' : '#f1f5f9;color:#475569'};">${esc(q.estatus)}</span>
-                <small>cuota ${fmt(q.monto)} · pagado ${fmt(q.pagado)}</small></div><div class="cf-debe">debe ${fmt(q.debe)}</div>`;
+                <small>cuota ${fmt(q.monto)} · pagado ${fmt(q.pagado)} · toca para marcar</small></div><div class="cf-debe">debe ${fmt(q.debe)}</div>`;
             o.addEventListener('click', () => {
-                caja.querySelectorAll('.cf-opcion').forEach(x => x.classList.remove('activo'));
-                o.classList.add('activo');
-                $('cf-vinculo').value = q.valor;
-                $('cf-extra-pago').style.display = '';
-                $('cf-destino').disabled = false;
-                activarDestinoCuota(c);
-                resumen(`pago de la <strong>cuota #${q.numero}</strong> del contrato <strong>${esc(c.numero)}</strong> de <strong>${esc(c.cliente)}</strong> · debe ${fmt(q.debe)}`);
-                autollenar(`Cuota #${q.numero} contrato ${c.numero}`, c.cliente, q.debe);
-                syncDestinoPago();
+                o.classList.toggle('activo');
+                aplicarCuotasMarcadas(c, caja);
             });
             caja.appendChild(o);
         });
@@ -1257,7 +1296,133 @@
             elegirAbonoCapital(c, caja);
         }
     }
+    function idCuota(q) {
+        if (q && q.id) return Number(q.id);
+        const partes = String(q?.valor || '').split(':');
+        return Number(partes[1] || 0);
+    }
+    function cuotasMarcadasDe(caja) {
+        return [...caja.querySelectorAll('[data-cuota-id].activo')].map(el => Number(el.dataset.cuotaId)).filter(Boolean);
+    }
+    function aplicarCuotasMarcadas(c, caja) {
+        caja.querySelectorAll('.cf-opcion').forEach(x => {
+            if (!x.dataset.cuotaId) x.classList.remove('activo');
+        });
+        const ids = cuotasMarcadasDe(caja);
+        const elegidas = c.cuotas.filter(q => ids.includes(idCuota(q)));
+        const totalCuotas = Math.round(elegidas.reduce((s, q) => s + Number(q.debe || 0), 0) * 100) / 100;
+        mostrarCapitalExtra(c, totalCuotas);
+        const maxCap = capitalMaximo(c.capital, c.interes, totalCuotas);
+        let abono = Math.min(abonoCapitalEscrito(), maxCap);
+        if ($('cf-capital-monto') && abonoCapitalEscrito() - abono > 0.009) $('cf-capital-monto').value = abono > 0 ? abono.toFixed(2) : '';
+        $('cf-extra-pago').style.display = '';
+        if (!elegidas.length) {
+            if (abono > 0.009) {
+                pagoUnico = [];
+                $('cf-vinculo').value = c.valor_capital;
+                desactivarDestinoCuota();
+                resumen(`abono a <strong>capital</strong> del contrato <strong>${esc(c.numero)}</strong> de <strong>${esc(c.cliente)}</strong> · ${fmt(abono)}`);
+                autollenar(`Abono capital contrato ${c.numero}`, c.cliente, abono);
+                ponerUsd(abono.toFixed(2));
+                syncDestinoPago();
+                syncAplicaciones();
+                return;
+            }
+            pagoUnico = [];
+            $('cf-vinculo').value = '';
+            desactivarDestinoCuota();
+            resumen('');
+            syncAplicaciones();
+            return;
+        }
+        const usdActual = parseFloat($('cf-usd').value) || 0;
+        if (usdActual > totalCuotas + abono + 0.009 && usdActual <= totalCuotas + maxCap + 0.01) {
+            abono = Math.round((usdActual - totalCuotas) * 100) / 100;
+            if ($('cf-capital-monto')) $('cf-capital-monto').value = abono.toFixed(2);
+        }
+        const total = Math.round((totalCuotas + abono) * 100) / 100;
+        if (elegidas.length === 1 && abono <= 0.009) {
+            const q = elegidas[0];
+            pagoUnico = [];
+            $('cf-vinculo').value = q.valor;
+            $('cf-destino').disabled = false;
+            activarDestinoCuota(c);
+            resumen(`pago de la <strong>cuota #${q.numero}</strong> del contrato <strong>${esc(c.numero)}</strong> de <strong>${esc(c.cliente)}</strong> · debe ${fmt(q.debe)}. Si pagas más, el resto va a capital.`);
+            autollenar(`Cuota #${q.numero} contrato ${c.numero}`, c.cliente, q.debe);
+            syncDestinoPago();
+            syncAplicaciones();
+            return;
+        }
+        desactivarDestinoCuota();
+        pagoUnico = [{
+            tipo: 'contrato', contrato_id: c.id, modo: 'cuotas',
+            cuota_ids: elegidas.map(idCuota), abono_capital: abono, monto_usd: total,
+            saldo_cuotas: totalCuotas, capital: Number(c.capital || 0), interes: Number(c.interes || 0),
+        }];
+        syncAplicaciones();
+        const nums = elegidas.map(q => '#' + q.numero).join(', ');
+        const extra = abono > 0.009 ? ` y el resto ${fmt(abono)} a capital` : '';
+        resumen(`pago de las cuotas <strong>${esc(nums)}</strong>${extra} del contrato <strong>${esc(c.numero)}</strong> de <strong>${esc(c.cliente)}</strong> · ${fmt(total)}`);
+        autollenar(`Cuotas ${nums} contrato ${c.numero}` + (abono > 0.009 ? ' + capital' : ''), c.cliente, total);
+        if (Math.abs((parseFloat($('cf-usd').value) || 0) - total) > 0.009) ponerUsd(total.toFixed(2));
+    }
+    function restoACapitalDesdeMonto() {
+        const usd = parseFloat($('cf-usd').value) || 0;
+        if (!ctVarios && !mixto && contratoElegido && ($('cf-vinculo').value || '').startsWith('contrato_cuota:')) {
+            const marcada = document.querySelector('#cf-cuotas [data-cuota-id].activo');
+            const debe = marcada ? Number((contratoElegido.cuotas || []).find(q => idCuota(q) === Number(marcada.dataset.cuotaId))?.debe || 0) : 0;
+            if (usd > debe + 0.009) {
+                if ($('cf-capital-monto')) $('cf-capital-monto').value = (Math.round((usd - debe) * 100) / 100).toFixed(2);
+                aplicarCuotasMarcadas(contratoElegido, $('cf-cuotas'));
+            }
+            return;
+        }
+        if (!ctVarios && !mixto && pagoUnico.length === 1 && pagoUnico[0].modo === 'cuotas') {
+            const linea = pagoUnico[0];
+            const cuotas = Number(linea.saldo_cuotas || 0);
+            const max = capitalMaximo(linea.capital, linea.interes, cuotas);
+            const tope = Math.round((cuotas + max) * 100) / 100;
+            const aplicable = Math.min(usd > 0 ? usd : cuotas, tope);
+            const resto = Math.max(0, Math.round((aplicable - cuotas) * 100) / 100);
+            linea.abono_capital = resto;
+            linea.monto_usd = aplicable;
+            if ($('cf-capital-monto')) $('cf-capital-monto').value = resto > 0.009 ? resto.toFixed(2) : '';
+            syncAplicaciones();
+            const nums = (linea.cuota_ids || []).length;
+            if (usd > tope + 0.01) {
+                resumen(`las cuotas marcadas suman <strong>${fmt(cuotas)}</strong> y el capital admite hasta <strong>${fmt(max)}</strong>. Este pago puede ser hasta <strong>${fmt(tope)}</strong>; sobran ${fmt(usd - tope)}.`);
+            } else {
+                resumen(`pago de ${nums} cuota(s)` + (resto > 0.009 ? ` y el resto <strong>${fmt(resto)}</strong> a capital` : '') + ` · ${fmt(aplicable)}`);
+            }
+            return;
+        }
+        const lineas = ctVarios || mixto ? ctLineas : [];
+        if (!lineas.length) return;
+        const cubierto = sumaLineas(mixto ? cobLineas.concat(ctLineas) : ctLineas);
+        let resto = Math.round((usd - cubierto) * 100) / 100;
+        if (resto <= 0.009) return;
+        for (let i = 0; i < lineas.length && resto > 0.009; i++) {
+            const linea = lineas[i];
+            if (linea.modo !== 'cuotas' && linea.modo !== 'capital') continue;
+            const cuotas = linea.modo === 'cuotas' ? saldoCuotasLinea(linea) : 0;
+            const max = capitalMaxLinea(linea);
+            const cabe = Math.min(resto, Math.max(0, max - Number(linea.abono_capital || 0)));
+            if (cabe <= 0.009) continue;
+            linea.abono_capital = Math.round((Number(linea.abono_capital || 0) + cabe) * 100) / 100;
+            linea.modo = cuotas > 0.009 ? 'cuotas' : 'capital';
+            linea.saldo = Math.round((cuotas + linea.abono_capital) * 100) / 100;
+            linea.monto_usd = linea.saldo;
+            resto = Math.round((resto - cabe) * 100) / 100;
+        }
+        if (mixto) pintarMixto(); else pintarCtReparto();
+    }
+    $('cf-capital-monto')?.addEventListener('input', () => {
+        if (!contratoElegido || !$('cf-cuotas')) return;
+        aplicarCuotasMarcadas(contratoElegido, $('cf-cuotas'));
+    });
     function elegirContratoCompleto(c, caja, o) {
+        if ($('cf-capital-monto')) $('cf-capital-monto').value = '';
+        if ($('cf-capital-extra')) $('cf-capital-extra').style.display = 'none';
         caja.querySelectorAll('.cf-opcion').forEach(x => x.classList.remove('activo'));
         o.classList.add('activo');
         desactivarDestinoCuota();
@@ -1282,7 +1447,9 @@
                    <input type="hidden" name="aplicaciones[${i}][doc]" value="${esc(f.doc)}">`
                 : `<input type="hidden" name="aplicaciones[${i}][tipo]" value="contrato">
                    <input type="hidden" name="aplicaciones[${i}][contrato_id]" value="${f.contrato_id}">
-                   <input type="hidden" name="aplicaciones[${i}][modo]" value="${esc(f.modo || 'abono')}">`;
+                   <input type="hidden" name="aplicaciones[${i}][modo]" value="${esc(f.modo || 'abono')}">`
+                   + ((f.cuota_ids || []).map((id, j) => `<input type="hidden" name="aplicaciones[${i}][cuota_ids][${j}]" value="${Number(id)}">`).join(''))
+                   + (Number(f.abono_capital || 0) > 0.009 ? `<input type="hidden" name="aplicaciones[${i}][abono_capital]" value="${Number(f.abono_capital).toFixed(2)}">` : '');
             return campos + `<input type="hidden" name="aplicaciones[${i}][monto_usd]" value="${Number(f.monto_usd || 0).toFixed(2)}">`;
         }).join('');
         if (filas.length) $('cf-vinculo').value = 'pago_reparto:0';
@@ -1344,10 +1511,49 @@
         const lineas = mixto ? cobLineas.concat(ctLineas) : cobLineas;
         if (!(parseFloat($('cf-usd').value) > 0)) ponerUsd(sumaLineas(lineas).toFixed(2));
     }
+    function saldoCuotasLinea(linea) {
+        const ids = linea.cuota_ids || [];
+        return Math.round((linea.cuotas || []).filter(q => ids.includes(idCuota(q))).reduce((s, q) => s + Number(q.debe || 0), 0) * 100) / 100;
+    }
+    function capitalMaxLinea(f) {
+        return capitalMaximo(f.capital, f.interes, (f.cuota_ids || []).length ? saldoCuotasLinea(f) : 0);
+    }
+    function htmlCuotasLinea(f, i) {
+        const cuotas = (f.cuotas || []).length ? `<div style="margin-top:6px;">${f.cuotas.map(q => {
+            const on = (f.cuota_ids || []).includes(idCuota(q));
+            return `<label style="display:inline-flex;align-items:center;gap:4px;margin:2px 8px 2px 0;font-size:.78rem;cursor:pointer;">
+                <input type="checkbox" data-ct="${i}" data-cuota="${idCuota(q)}" ${on ? 'checked' : ''} ${f.modo === 'completo' ? 'disabled' : ''}>
+                #${q.numero} ${fmt(q.debe)}
+            </label>`;
+        }).join('')}</div>` : '';
+        if (!(Number(f.capital || 0) > 0.009) || f.modo === 'completo') return cuotas;
+        const max = capitalMaxLinea(f);
+        return cuotas + `<label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.78rem;">
+            Abono a capital
+            <input type="number" step="0.01" min="0" max="${max.toFixed(2)}" class="cf-input" style="width:100px;text-align:right;" value="${Number(f.abono_capital || 0) > 0 ? Number(f.abono_capital).toFixed(2) : ''}" data-capital="${i}" placeholder="0.00" ${max <= 0.009 ? 'disabled' : ''}>
+            <span class="muted">máx ${fmt(max)}</span>
+        </label>`;
+    }
+    function aplicarCapitalLinea(linea, valor) {
+        const max = capitalMaxLinea(linea);
+        linea.abono_capital = Math.min(max, Math.max(0, Math.round((parseFloat(valor) || 0) * 100) / 100));
+        const cuotas = saldoCuotasLinea(linea);
+        if ((linea.cuota_ids || []).length) {
+            linea.modo = 'cuotas';
+            linea.saldo = Math.round((cuotas + linea.abono_capital) * 100) / 100;
+        } else if (linea.abono_capital > 0.009) {
+            linea.modo = 'capital';
+            linea.saldo = linea.abono_capital;
+        } else {
+            linea.modo = 'abono';
+            linea.saldo = Number(linea.saldo_completo || linea.saldo);
+        }
+        linea.monto_usd = linea.saldo;
+    }
     function pintarCtReparto() {
         const tb = $('cf-ct-filas');
         tb.innerHTML = ctLineas.map((f, i) => `<tr>
-            <td>${esc(f.numero)}</td><td>${esc(f.cliente)}</td>
+            <td>${esc(f.numero)}${htmlCuotasLinea(f, i)}</td><td>${esc(f.cliente)}</td>
             <td style="text-align:right;">${fmt(f.saldo)}</td>
             <td style="text-align:right;">
                 <input type="number" step="0.01" min="0" class="cf-input" style="width:110px;text-align:right;" value="${f.monto_usd}" data-i="${i}">
@@ -1355,49 +1561,99 @@
             </td>
             <td><button type="button" class="cf-acc cf-acc-borrar" data-quitar="${i}">×</button></td>
         </tr>`).join('');
-        tb.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => {
+        tb.querySelectorAll('input[data-i]').forEach(inp => inp.addEventListener('input', () => {
             const linea = ctLineas[Number(inp.dataset.i)];
             linea.monto_usd = parseFloat(inp.value) || 0;
-            linea.modo = Math.abs(linea.monto_usd - linea.saldo) < 0.01 ? 'completo' : 'abono';
+            if (linea.modo === 'capital') {
+                linea.abono_capital = linea.monto_usd;
+                linea.saldo = linea.monto_usd;
+            } else if (linea.modo === 'cuotas') {
+                const cuotas = saldoCuotasLinea(linea);
+                const resto = Math.max(0, Math.round((linea.monto_usd - cuotas) * 100) / 100);
+                linea.abono_capital = Math.min(capitalMaxLinea(linea), resto);
+                const cap = document.querySelector(`#cf-ct-filas input[data-capital="${inp.dataset.i}"]`);
+                if (cap) cap.value = linea.abono_capital > 0.009 ? linea.abono_capital.toFixed(2) : '';
+            } else if (linea.modo !== 'cuotas') {
+                linea.modo = Math.abs(linea.monto_usd - linea.saldo) < 0.01 ? 'completo' : 'abono';
+            }
+            if (!mixto) ponerUsd(sumaLineas(ctLineas).toFixed(2));
             syncAplicaciones();
             estadoRepartoDeuda('cf-ct-estado', ctLineas, 'contratos');
         }));
+        tb.querySelectorAll('input[data-cuota]').forEach(chk => chk.addEventListener('change', () => {
+            const linea = ctLineas[Number(chk.dataset.ct)];
+            const id = Number(chk.dataset.cuota);
+            const ids = new Set(linea.cuota_ids || []);
+            if (chk.checked) ids.add(id); else ids.delete(id);
+            linea.cuota_ids = [...ids];
+            aplicarCapitalLinea(linea, linea.abono_capital || 0);
+            ponerUsd(sumaLineas(mixto ? cobLineas.concat(ctLineas) : ctLineas).toFixed(2));
+            pintarCtReparto();
+        }));
+        tb.querySelectorAll('input[data-capital]').forEach(inp => inp.addEventListener('change', () => {
+            const linea = ctLineas[Number(inp.dataset.capital)];
+            aplicarCapitalLinea(linea, inp.value);
+            ponerUsd(sumaLineas(mixto ? cobLineas.concat(ctLineas) : ctLineas).toFixed(2));
+            pintarCtReparto();
+        }));
         tb.querySelectorAll('[data-completo]').forEach(btn => btn.addEventListener('click', () => {
             const linea = ctLineas[Number(btn.dataset.completo)];
-            linea.monto_usd = linea.saldo;
+            linea.abono_capital = 0;
+            linea.monto_usd = linea.saldo_completo;
+            linea.saldo = linea.saldo_completo;
             linea.modo = 'completo';
+            ponerUsd(sumaLineas(ctLineas).toFixed(2));
             pintarCtReparto();
-            if (!(parseFloat($('cf-usd').value) > 0)) ponerUsd(sumaLineas(ctLineas).toFixed(2));
         }));
         tb.querySelectorAll('[data-quitar]').forEach(btn => btn.addEventListener('click', () => {
             ctLineas.splice(Number(btn.dataset.quitar), 1);
+            if (ctLineas.length) ponerUsd(sumaLineas(ctLineas).toFixed(2));
             pintarCtReparto();
         }));
         syncAplicaciones();
         estadoRepartoDeuda('cf-ct-estado', ctLineas, 'contratos');
+        const conceptoActual = $('cf-concepto').value.trim();
+        if (ctVarios && !mixto && ctLineas.length && (!conceptoActual || conceptoActual === 'Pago contratos' || /^Cuotas contratos?\b/.test(conceptoActual))) {
+            $('cf-concepto').value = ctLineas.length === 1
+                ? `Cuotas contrato ${ctLineas[0].numero}`
+                : `Cuotas contratos ${ctLineas.map(f => f.numero).join(', ')}`;
+        }
         $('cf-extra-pago').style.display = ctLineas.length ? '' : 'none';
         if (mixto) pintarMixto();
     }
     function agregarContratoReparto(c) {
         if (ctLineas.some(x => Number(x.contrato_id) === Number(c.id))) return;
-        const saldo = Number(c.saldo_completo || 0);
+        const cuotaIds = (c.cuotas || []).map(idCuota).filter(Boolean);
+        const saldoCuotas = Math.round((c.cuotas || []).reduce((s, q) => s + Number(q.debe || 0), 0) * 100) / 100;
+        const saldoCompleto = Number(c.saldo_completo || 0);
+        const usaCuotas = cuotaIds.length > 0;
+        const saldo = usaCuotas ? saldoCuotas : saldoCompleto;
         const monto = sugerirMonto(saldo, cobLineas.concat(ctLineas));
         ctLineas.push({
             tipo: 'contrato', contrato_id: c.id, numero: c.numero, cliente: c.cliente,
-            saldo, monto_usd: monto, modo: Math.abs(monto - saldo) < 0.01 ? 'completo' : 'abono', etiqueta: c.numero,
+            cuotas: c.cuotas || [], cuota_ids: usaCuotas ? cuotaIds : [],
+            capital: Number(c.capital || 0), interes: Number(c.interes || 0), abono_capital: 0,
+            saldo, saldo_completo: saldoCompleto, monto_usd: monto,
+            modo: usaCuotas ? 'cuotas' : (Math.abs(monto - saldoCompleto) < 0.01 ? 'completo' : 'abono'),
+            etiqueta: c.numero,
         });
         if (!$('cf-contraparte').value) $('cf-contraparte').value = c.cliente;
         if (!$('cf-concepto').value) $('cf-concepto').value = 'Pago contratos';
         pintarCtReparto();
         const lineas = mixto ? cobLineas.concat(ctLineas) : ctLineas;
-        if (!(parseFloat($('cf-usd').value) > 0)) ponerUsd(sumaLineas(lineas).toFixed(2));
+        if (mixto) {
+            if (!(parseFloat($('cf-usd').value) > 0)) ponerUsd(sumaLineas(lineas).toFixed(2));
+        } else {
+            ponerUsd(sumaLineas(lineas).toFixed(2));
+            estadoRepartoDeuda('cf-ct-estado', ctLineas, 'contratos');
+        }
     }
     function pintarMixto() {
         const lineas = cobLineas.concat(ctLineas);
         const tb = $('cf-mix-filas');
         tb.innerHTML = lineas.map((f, i) => `<tr>
             <td>${f.tipo === 'factura' ? 'Cobranza' : 'Contrato'}</td>
-            <td>${esc(f.numero)}</td>
+            <td>${esc(f.numero)}${f.tipo === 'contrato' ? htmlCuotasLinea(f, ctLineas.indexOf(f)) : ''}</td>
             <td>${esc(f.cliente)}</td>
             <td style="text-align:right;">${fmt(f.saldo)}</td>
             <td style="text-align:right;">
@@ -1409,14 +1665,39 @@
         tb.querySelectorAll('[data-mix]').forEach(inp => inp.addEventListener('input', () => {
             const f = lineas[Number(inp.dataset.mix)];
             f.monto_usd = parseFloat(inp.value) || 0;
-            if (f.tipo === 'contrato') f.modo = Math.abs(f.monto_usd - f.saldo) < 0.01 ? 'completo' : 'abono';
+            if (f.tipo === 'contrato' && f.modo === 'capital') {
+                f.abono_capital = f.monto_usd;
+                f.saldo = f.monto_usd;
+            } else if (f.tipo === 'contrato' && f.modo === 'cuotas') {
+                const cuotas = saldoCuotasLinea(f);
+                f.abono_capital = Math.min(capitalMaxLinea(f), Math.max(0, Math.round((f.monto_usd - cuotas) * 100) / 100));
+            } else if (f.tipo === 'contrato' && f.modo !== 'cuotas') f.modo = Math.abs(f.monto_usd - f.saldo) < 0.01 ? 'completo' : 'abono';
             syncAplicaciones();
             estadoRepartoDeuda('cf-mix-estado', cobLineas.concat(ctLineas), 'facturas o contratos');
+        }));
+        tb.querySelectorAll('input[data-cuota]').forEach(chk => chk.addEventListener('change', () => {
+            const linea = ctLineas[Number(chk.dataset.ct)];
+            if (!linea) return;
+            const id = Number(chk.dataset.cuota);
+            const ids = new Set(linea.cuota_ids || []);
+            if (chk.checked) ids.add(id); else ids.delete(id);
+            linea.cuota_ids = [...ids];
+            aplicarCapitalLinea(linea, linea.abono_capital || 0);
+            ponerUsd(sumaLineas(cobLineas.concat(ctLineas)).toFixed(2));
+            pintarMixto();
+        }));
+        tb.querySelectorAll('input[data-capital]').forEach(inp => inp.addEventListener('change', () => {
+            const linea = ctLineas[Number(inp.dataset.capital)];
+            if (!linea) return;
+            aplicarCapitalLinea(linea, inp.value);
+            ponerUsd(sumaLineas(cobLineas.concat(ctLineas)).toFixed(2));
+            pintarMixto();
         }));
         tb.querySelectorAll('[data-mix-completo]').forEach(btn => btn.addEventListener('click', () => {
             const f = lineas[Number(btn.dataset.mixCompleto)];
             if (!f || f.tipo !== 'contrato') return;
-            f.monto_usd = f.saldo;
+            f.monto_usd = f.saldo_completo || f.saldo;
+            f.saldo = f.saldo_completo || f.saldo;
             f.modo = 'completo';
             pintarMixto();
             if (!(parseFloat($('cf-usd').value) > 0)) ponerUsd(sumaLineas(cobLineas.concat(ctLineas)).toFixed(2));
@@ -1513,7 +1794,15 @@
         $('cf-ct-reparto').style.display = on ? '' : 'none';
         $('cf-cuotas-wrap').style.display = 'none';
         if (!on) { ctLineas.length = 0; $('cf-ct-filas').innerHTML = ''; }
-        else { pintarContratos(); pintarCtReparto(); }
+        else {
+            if (!ctLineas.length) {
+                $('cf-usd').value = '';
+                $('cf-bs').value = '';
+                $('cf-concepto').value = '';
+            }
+            pintarContratos();
+            pintarCtReparto();
+        }
         syncAplicaciones();
     }
     $('cf-cob-una').addEventListener('click', () => { if (mixto) modoMixto(false); modoCobranzaVarias(false); });
@@ -1528,6 +1817,7 @@
         if (cobVarias) estadoRepartoDeuda('cf-cob-estado', cobLineas, 'facturas');
         if (ctVarios) estadoRepartoDeuda('cf-ct-estado', ctLineas, 'contratos');
         if (mixto) estadoRepartoDeuda('cf-mix-estado', cobLineas.concat(ctLineas), 'facturas o contratos');
+        if (id === 'cf-usd') restoACapitalDesdeMonto();
     }));
 
     // Patrimonial: propiedad → alquiler / reserva / otro ingreso o gasto
@@ -1778,6 +2068,7 @@
             return;
         }
         if (mixto || (cobVarias && estado.ambito === 'cobranza') || (ctVarios && estado.ambito === 'contratos') || pagoUnico.length) {
+            restoACapitalDesdeMonto();
             syncAplicaciones();
             const lineas = mixto ? cobLineas.concat(ctLineas) : (cobVarias ? cobLineas : (ctVarios ? ctLineas : pagoUnico));
             const total = parseFloat($('cf-usd').value) || 0;
@@ -1793,7 +2084,10 @@
             }
             if (Math.abs(sumaLineas(lineas) - total) >= 0.01) {
                 e.preventDefault();
-                alert('Lo aplicado a cada factura o contrato tiene que sumar el monto USD del pago.');
+                const aplicado = sumaLineas(lineas);
+                alert(aplicado + 0.009 < total
+                    ? 'El pago es ' + fmt(total) + ' y a este contrato solo se pueden aplicar ' + fmt(aplicado) + '. Baja el monto o marca más cuotas.'
+                    : 'Lo aplicado a cada factura o contrato tiene que sumar el monto USD del pago.');
             }
         }
     });

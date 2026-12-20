@@ -813,6 +813,150 @@ class CobranzaFlujoCajaTest extends TestCase
         $this->assertSame(250.0, (float) $b->fresh()->total_a_pagar);
     }
 
+    public function test_un_pago_cubre_varias_cuotas_de_uno_o_varios_contratos(): void
+    {
+        $user = $this->makeUser();
+        foreach ([
+            '2026_07_21_200000_create_contratos_tables', '2026_07_22_151314_add_abono_capital_to_contrato_cuotas_table',
+            '2026_07_25_162758_add_liquidado_columns_to_contratos_table', '2026_08_07_205900_add_pago_fields_to_contrato_cuotas_and_seguimientos',
+        ] as $m) {
+            (require database_path("migrations/{$m}.php"))->up();
+        }
+        $a = \App\Models\Contrato::create([
+            'numero_contrato' => 'C-410', 'cliente' => 'Ana', 'capital' => 400, 'interes_porcentaje' => 0,
+            'cuota_fija' => 100, 'total_a_pagar' => 400, 'fecha_inicio' => '2026-10-01', 'activo' => true,
+        ]);
+        $b = \App\Models\Contrato::create([
+            'numero_contrato' => 'C-420', 'cliente' => 'Luis', 'capital' => 250, 'interes_porcentaje' => 0,
+            'cuota_fija' => 50, 'total_a_pagar' => 250, 'fecha_inicio' => '2026-10-01', 'activo' => true,
+        ]);
+        $a1 = \App\Models\ContratoCuota::create([
+            'contrato_id' => $a->id, 'numero_cuota' => 1, 'fecha_vencimiento' => '2026-11-01', 'monto' => 100, 'saldo' => 100, 'estatus' => 'pendiente',
+        ]);
+        $a2 = \App\Models\ContratoCuota::create([
+            'contrato_id' => $a->id, 'numero_cuota' => 2, 'fecha_vencimiento' => '2026-12-01', 'monto' => 100, 'saldo' => 100, 'estatus' => 'pendiente',
+        ]);
+        $a3 = \App\Models\ContratoCuota::create([
+            'contrato_id' => $a->id, 'numero_cuota' => 3, 'fecha_vencimiento' => '2027-01-01', 'monto' => 100, 'saldo' => 100, 'estatus' => 'pendiente',
+        ]);
+        $b1 = \App\Models\ContratoCuota::create([
+            'contrato_id' => $b->id, 'numero_cuota' => 1, 'fecha_vencimiento' => '2026-11-01', 'monto' => 50, 'saldo' => 50, 'estatus' => 'pendiente',
+        ]);
+        $b2 = \App\Models\ContratoCuota::create([
+            'contrato_id' => $b->id, 'numero_cuota' => 2, 'fecha_vencimiento' => '2026-12-01', 'monto' => 50, 'saldo' => 50, 'estatus' => 'pendiente',
+        ]);
+
+        $this->actingAs($user)->get(route('cobranza.flujo.index'))
+            ->assertSee('Marca las cuotas que paga');
+
+        $this->post(route('cobranza.flujo.store'), [
+            'tipo' => 'ingreso', 'fecha' => '2026-11-10', 'ambito' => 'contratos', 'cuenta' => self::CUENTA_BANCO,
+            'monto_usd' => 300, 'tasa_cambio' => 40, 'concepto' => 'Cuotas varios contratos',
+            'vinculo' => 'pago_reparto:0',
+            'aplicaciones' => [
+                ['tipo' => 'contrato', 'contrato_id' => $a->id, 'modo' => 'cuotas', 'cuota_ids' => [$a1->id, $a2->id], 'monto_usd' => 200],
+                ['tipo' => 'contrato', 'contrato_id' => $b->id, 'modo' => 'cuotas', 'cuota_ids' => [$b1->id, $b2->id], 'monto_usd' => 100],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('pagado', $a1->fresh()->estatus);
+        $this->assertSame('pagado', $a2->fresh()->estatus);
+        $this->assertSame('pendiente', $a3->fresh()->estatus);
+        $this->assertSame('pagado', $b1->fresh()->estatus);
+        $this->assertSame('pagado', $b2->fresh()->estatus);
+        $this->assertSame(200.0, (float) $a->fresh()->total_a_pagar);
+        $this->assertSame(150.0, (float) $b->fresh()->total_a_pagar);
+
+        $mov = CobranzaMovimiento::query()->firstOrFail();
+        $this->get(route('cobranza.flujo.index', ['desde' => '2026-11-01', 'hasta' => '2026-11-30']))
+            ->assertSee('C-410')
+            ->assertSee('C-420')
+            ->assertSee('(cuotas)');
+
+        $this->delete(route('cobranza.flujo.destroy', $mov))->assertSessionHasNoErrors();
+        $this->assertSame('pendiente', $a1->fresh()->estatus);
+        $this->assertSame('pendiente', $b2->fresh()->estatus);
+        $this->assertSame(400.0, (float) $a->fresh()->total_a_pagar);
+        $this->assertSame(250.0, (float) $b->fresh()->total_a_pagar);
+    }
+
+    public function test_un_pago_cubre_cuotas_y_tambien_abona_capital(): void
+    {
+        $user = $this->makeUser();
+        foreach ([
+            '2026_07_21_200000_create_contratos_tables', '2026_07_22_151314_add_abono_capital_to_contrato_cuotas_table',
+            '2026_07_25_162758_add_liquidado_columns_to_contratos_table', '2026_08_07_205900_add_pago_fields_to_contrato_cuotas_and_seguimientos',
+        ] as $m) {
+            (require database_path("migrations/{$m}.php"))->up();
+        }
+        $a = \App\Models\Contrato::create([
+            'numero_contrato' => 'C-510', 'cliente' => 'Ana', 'capital' => 1000, 'interes_porcentaje' => 0.1,
+            'cuota_fija' => 100, 'total_a_pagar' => 1000, 'fecha_inicio' => '2026-10-01', 'activo' => true,
+        ]);
+        $b = \App\Models\Contrato::create([
+            'numero_contrato' => 'C-520', 'cliente' => 'Luis', 'capital' => 500, 'interes_porcentaje' => 0.1,
+            'cuota_fija' => 50, 'total_a_pagar' => 500, 'fecha_inicio' => '2026-10-01', 'activo' => true,
+        ]);
+        $a1 = \App\Models\ContratoCuota::create([
+            'contrato_id' => $a->id, 'numero_cuota' => 1, 'fecha_vencimiento' => '2026-11-01', 'monto' => 100, 'saldo' => 100, 'estatus' => 'pendiente',
+        ]);
+        $a2 = \App\Models\ContratoCuota::create([
+            'contrato_id' => $a->id, 'numero_cuota' => 2, 'fecha_vencimiento' => '2026-12-01', 'monto' => 100, 'saldo' => 100, 'estatus' => 'pendiente',
+        ]);
+        $a3 = \App\Models\ContratoCuota::create([
+            'contrato_id' => $a->id, 'numero_cuota' => 3, 'fecha_vencimiento' => '2027-01-01', 'monto' => 100, 'saldo' => 100, 'estatus' => 'pendiente',
+        ]);
+        $b1 = \App\Models\ContratoCuota::create([
+            'contrato_id' => $b->id, 'numero_cuota' => 1, 'fecha_vencimiento' => '2026-11-01', 'monto' => 50, 'saldo' => 50, 'estatus' => 'pendiente',
+        ]);
+
+        $this->actingAs($user)->get(route('cobranza.flujo.index'))
+            ->assertSee('También puedes abonar al capital');
+
+        $this->post(route('cobranza.flujo.store'), [
+            'tipo' => 'ingreso', 'fecha' => '2026-11-10', 'ambito' => 'contratos', 'cuenta' => self::CUENTA_BANCO,
+            'monto_usd' => 430, 'tasa_cambio' => 40, 'concepto' => 'Cuotas y capital',
+            'vinculo' => 'pago_reparto:0',
+            'aplicaciones' => [
+                ['tipo' => 'contrato', 'contrato_id' => $a->id, 'modo' => 'cuotas', 'cuota_ids' => [$a1->id, $a2->id], 'abono_capital' => 200, 'monto_usd' => 400],
+                ['tipo' => 'contrato', 'contrato_id' => $b->id, 'modo' => 'capital', 'abono_capital' => 30, 'monto_usd' => 30],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('pagado', $a1->fresh()->estatus);
+        $this->assertSame('pagado', $a2->fresh()->estatus);
+        $this->assertSame(0.0, (float) $a1->fresh()->abono_capital);
+        $this->assertSame(200.0, (float) $a2->fresh()->abono_capital);
+        $this->assertSame(0, $a->cuotas()->where('monto', 0)->count());
+        $this->assertSame('pendiente', $a3->fresh()->estatus);
+        $this->assertSame(800.0, (float) $a->fresh()->total_a_pagar);
+        $this->assertSame('pendiente', $b1->fresh()->estatus);
+        $this->assertSame(470.0, (float) $b->fresh()->total_a_pagar);
+
+        $mov = CobranzaMovimiento::query()->firstOrFail();
+        $this->delete(route('cobranza.flujo.destroy', $mov))->assertSessionHasNoErrors();
+        $this->assertSame('pendiente', $a1->fresh()->estatus);
+        $this->assertSame('pendiente', $a2->fresh()->estatus);
+        $this->assertSame(1000.0, (float) $a->fresh()->total_a_pagar);
+        $this->assertSame(500.0, (float) $b->fresh()->total_a_pagar);
+        $this->assertSame(100.0, (float) $a3->fresh()->monto);
+
+        $this->post(route('cobranza.flujo.store'), [
+            'tipo' => 'ingreso', 'fecha' => '2026-11-11', 'ambito' => 'contratos', 'cuenta' => self::CUENTA_BANCO,
+            'monto_usd' => 350, 'tasa_cambio' => 40, 'concepto' => 'Cuotas y resto a capital',
+            'vinculo' => 'pago_reparto:0',
+            'aplicaciones' => [
+                ['tipo' => 'contrato', 'contrato_id' => $a->id, 'modo' => 'cuotas', 'cuota_ids' => [$a1->id, $a2->id], 'monto_usd' => 350],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('pagado', $a1->fresh()->estatus);
+        $this->assertSame('pagado', $a2->fresh()->estatus);
+        $this->assertSame(150.0, (float) $a2->fresh()->abono_capital);
+        $this->assertSame('pendiente', $a3->fresh()->estatus);
+        $this->assertSame(850.0, (float) $a->fresh()->total_a_pagar);
+    }
+
     public function test_un_pago_baja_cobranza_y_contratos_a_la_vez(): void
     {
         $user = $this->makeUser();

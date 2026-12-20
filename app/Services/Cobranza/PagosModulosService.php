@@ -131,7 +131,7 @@ class PagosModulosService
      * @param  array{forma_pago: string, abono_capital: float|int|string, fecha_pago: string,
      *               comentario?: ?string, tasa_cambio?: mixed, banco_destino?: ?string, banco_origen?: ?string, referencia?: ?string}  $data
      */
-    public function abonarCapitalContrato(Contrato $contrato, array $data, ?int $usuarioId): void
+    public function abonarCapitalContrato(Contrato $contrato, array $data, ?int $usuarioId): int
     {
         $abono = round((float) ($data['abono_capital'] ?? 0), 2);
         if ($abono <= 0) {
@@ -163,25 +163,41 @@ class PagosModulosService
 
         $fechaPago = $data['fecha_pago'] ?? now()->toDateString();
         $formaPago = (string) ($data['forma_pago'] ?? '');
-        $numeroCuota = ((int) $contrato->cuotas()->max('numero_cuota')) + 1;
 
-        // Fila en el plan de pagos / reporte (igual que un abono por cuota).
-        $cuota = ContratoCuota::create([
-            'contrato_id' => $contrato->id,
-            'numero_cuota' => $numeroCuota,
-            'fecha_vencimiento' => $fechaPago,
-            'monto' => 0,
-            'monto_pagado' => 0,
-            'abono_capital' => $abono,
-            'saldo' => 0,
-            'estatus' => 'pagado',
-            'fecha_pago' => $fechaPago,
-            'forma_pago' => $formaPago !== '' ? $formaPago : null,
-            'tasa_cambio' => $data['tasa_cambio'] ?? null,
-            'banco_destino' => $data['banco_destino'] ?? null,
-            'banco_origen' => $data['banco_origen'] ?? null,
-            'referencia' => $data['referencia'] ?? null,
-        ]);
+        // El capital queda en la última cuota ya pagada, no en una fila aparte.
+        // reorder(): la relación cuotas() ya ordena numero_cuota ascendente.
+        $cuota = $contrato->cuotas()
+            ->reorder()
+            ->where('monto', '>', 0)
+            ->where('monto_pagado', '>', 0)
+            ->whereIn('estatus', ['pagado', 'parcial'])
+            ->orderByDesc('numero_cuota')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($cuota) {
+            $cuota->update([
+                'abono_capital' => round((float) $cuota->abono_capital + $abono, 2),
+            ]);
+        } else {
+            $numeroCuota = ((int) $contrato->cuotas()->max('numero_cuota')) + 1;
+            $cuota = ContratoCuota::create([
+                'contrato_id' => $contrato->id,
+                'numero_cuota' => $numeroCuota,
+                'fecha_vencimiento' => $fechaPago,
+                'monto' => 0,
+                'monto_pagado' => 0,
+                'abono_capital' => $abono,
+                'saldo' => 0,
+                'estatus' => 'pagado',
+                'fecha_pago' => $fechaPago,
+                'forma_pago' => $formaPago !== '' ? $formaPago : null,
+                'tasa_cambio' => $data['tasa_cambio'] ?? null,
+                'banco_destino' => $data['banco_destino'] ?? null,
+                'banco_origen' => $data['banco_origen'] ?? null,
+                'referencia' => $data['referencia'] ?? null,
+            ]);
+        }
 
         $formaPagoStr = str_replace('_', ' ', $formaPago);
         $detalle = "Abono a capital: \${$abono} via {$formaPagoStr}. Capital restante: \${$nuevoTotal}.";
@@ -206,6 +222,8 @@ class PagosModulosService
                 'fecha_pago' => $fechaPago,
             ],
         ]);
+
+        return (int) $cuota->id;
     }
 
     /**
@@ -484,22 +502,41 @@ class PagosModulosService
     }
 
     /** Revierte un abono libre a capital (borra la cuota artificial creada al abonar). */
-    public function revertirAbonoCapital(Contrato $contrato, float $monto, ?string $fecha = null): void
+    public function revertirAbonoCapital(Contrato $contrato, float $monto, ?string $fecha = null, ?int $cuotaId = null): void
     {
         $monto = round($monto, 2);
         if ($monto <= 0) {
             return;
         }
 
-        $q = $contrato->cuotas()
-            ->where('estatus', 'pagado')
-            ->where('monto', 0)
-            ->where('abono_capital', $monto);
-        if ($fecha) {
-            $q->whereDate('fecha_pago', $fecha);
+        $cuota = $cuotaId ? $contrato->cuotas()->whereKey($cuotaId)->first() : null;
+        if (! $cuota) {
+            $q = $contrato->cuotas()
+                ->where('estatus', 'pagado')
+                ->where('monto', 0)
+                ->where('abono_capital', $monto);
+            if ($fecha) {
+                $q->whereDate('fecha_pago', $fecha);
+            }
+            $cuota = $q->orderByDesc('id')->first();
         }
-        $cuota = $q->orderByDesc('id')->first();
-        $cuota?->delete();
+        if (! $cuota) {
+            $cuota = $contrato->cuotas()
+                ->reorder()
+                ->where('monto', '>', 0)
+                ->where('abono_capital', '>=', $monto - 0.001)
+                ->orderByDesc('numero_cuota')
+                ->orderByDesc('id')
+                ->first();
+        }
+
+        if ($cuota && (float) $cuota->monto <= 0.009) {
+            $cuota->delete();
+        } elseif ($cuota) {
+            $cuota->update([
+                'abono_capital' => max(0, round((float) $cuota->abono_capital - $monto, 2)),
+            ]);
+        }
 
         $totalRaw = round((float) $contrato->getRawOriginal('total_a_pagar') + $monto, 2);
         $nuevaCuotaFija = (float) $contrato->getRawOriginal('interes_porcentaje') > 0

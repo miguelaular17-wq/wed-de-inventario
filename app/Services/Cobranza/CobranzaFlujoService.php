@@ -1313,16 +1313,58 @@ class CobranzaFlujoService
                 if (isset($vistos[$clave])) {
                     throw ValidationException::withMessages(['aplicaciones' => 'El contrato '.$contrato->numero_contrato.' está repetido.']);
                 }
-                $modo = (($f['modo'] ?? '') === 'completo') ? 'completo' : 'abono';
+                $modoPedido = (string) ($f['modo'] ?? 'abono');
+                $modo = in_array($modoPedido, ['completo', 'cuotas', 'capital'], true) ? $modoPedido : 'abono';
+                $cuotaIds = array_values(array_unique(array_map('intval', (array) ($f['cuota_ids'] ?? []))));
+                $abonoCapital = round((float) ($f['abono_capital'] ?? 0), 2);
                 $tope = $this->saldoCompletoContrato($contrato);
+                $capital = round((float) $contrato->getRawOriginal('total_a_pagar'), 2);
+                if ($modo === 'capital') {
+                    $cuotaIds = [];
+                    $abonoCapital = $monto;
+                    $tope = $capital;
+                }
+                if ($modo === 'cuotas') {
+                    if ($cuotaIds === []) {
+                        throw ValidationException::withMessages(['aplicaciones' => 'Marca al menos una cuota del contrato '.$contrato->numero_contrato.'.']);
+                    }
+                    $saldoCuotas = $this->saldoCuotasSeleccionadas($contrato, $cuotaIds);
+                    $interes0 = (float) $contrato->getRawOriginal('interes_porcentaje') == 0.0;
+                    $maxCapital = $interes0 ? max(0, round($capital - $saldoCuotas, 2)) : $capital;
+                    $resto = round($monto - $saldoCuotas, 2);
+                    if ($resto > 0.009) {
+                        $abonoCapital = $resto;
+                    } elseif ($abonoCapital > 0.009 && abs($monto - round($saldoCuotas + $abonoCapital, 2)) <= 0.01) {
+                        $abonoCapital = round($abonoCapital, 2);
+                    } else {
+                        $abonoCapital = 0;
+                    }
+                    if ($abonoCapital - $maxCapital > 0.01) {
+                        throw ValidationException::withMessages(['aplicaciones' => 'El resto del pago supera el capital pendiente del contrato '.$contrato->numero_contrato.' ($'.number_format($maxCapital, 2).').']);
+                    }
+                    $tope = round($saldoCuotas + $maxCapital, 2);
+                } else {
+                    $abonoCapital = $modo === 'capital' ? $monto : 0;
+                }
                 if ($monto - $tope > 0.01) {
                     throw ValidationException::withMessages(['aplicaciones' => 'El monto del contrato '.$contrato->numero_contrato.' supera lo pendiente ($'.number_format($tope, 2).').']);
                 }
                 if ($modo === 'completo' && abs($monto - $tope) > 0.01) {
                     throw ValidationException::withMessages(['aplicaciones' => 'Para pagar completo el contrato '.$contrato->numero_contrato.' el monto debe ser $'.number_format($tope, 2).'.']);
                 }
+                if ($modo === 'capital' && $monto - $capital > 0.01) {
+                    throw ValidationException::withMessages(['aplicaciones' => 'El abono a capital del contrato '.$contrato->numero_contrato.' supera el capital pendiente ($'.number_format($capital, 2).').']);
+                }
                 $vistos[$clave] = true;
-                $filas[] = ['tipo' => 'contrato', 'destino_id' => $contrato->id, 'modo' => $modo, 'monto_usd' => $monto, 'cliente' => $contrato->cliente];
+                $filas[] = [
+                    'tipo' => 'contrato',
+                    'destino_id' => $contrato->id,
+                    'modo' => $modo,
+                    'monto_usd' => $monto,
+                    'cuota_ids' => $modo === 'cuotas' ? $cuotaIds : [],
+                    'abono_capital' => $abonoCapital,
+                    'cliente' => $contrato->cliente,
+                ];
             } else {
                 throw ValidationException::withMessages(['aplicaciones' => 'La línea '.($i + 1).' no indica factura ni contrato.']);
             }
@@ -1366,14 +1408,22 @@ class CobranzaFlujoService
         ];
 
         foreach ($datos['pago_filas'] as $f) {
-            $detalle = $f['tipo'] === 'contrato'
-                ? $this->aplicarMontoAContrato(
-                    Contrato::query()->findOrFail($f['destino_id']),
-                    (float) $f['monto_usd'],
-                    $comun,
-                    $user
-                )
-                : null;
+            $detalle = null;
+            if ($f['tipo'] === 'contrato') {
+                $contratoPago = Contrato::query()->findOrFail($f['destino_id']);
+                $detalle = match ((string) ($f['modo'] ?? '')) {
+                    'cuotas' => $this->aplicarCuotasSeleccionadas(
+                        $contratoPago,
+                        (array) ($f['cuota_ids'] ?? []),
+                        (float) $f['monto_usd'],
+                        $comun,
+                        $user,
+                        (float) ($f['abono_capital'] ?? 0),
+                    ),
+                    'capital' => $this->aplicarSoloCapital($contratoPago, (float) $f['monto_usd'], $comun, $user),
+                    default => $this->aplicarMontoAContrato($contratoPago, (float) $f['monto_usd'], $comun, $user),
+                };
+            }
             CobranzaMovimientoAplicacion::query()->create([
                 'movimiento_id' => $mov->id,
                 'tipo' => $f['tipo'],
@@ -1406,7 +1456,12 @@ class CobranzaFlujoService
                     }
                 } elseif (($paso['tipo'] ?? '') === 'capital') {
                     if ($contrato = Contrato::query()->find($p->destino_id)) {
-                        $this->pagos->revertirAbonoCapital($contrato, (float) ($paso['monto'] ?? 0), $mov->fecha?->toDateString());
+                        $this->pagos->revertirAbonoCapital(
+                            $contrato,
+                            (float) ($paso['monto'] ?? 0),
+                            $mov->fecha?->toDateString(),
+                            isset($paso['id']) ? (int) $paso['id'] : null,
+                        );
                     }
                 }
             }
@@ -1450,8 +1505,8 @@ class CobranzaFlujoService
             $capital = round((float) $contrato->fresh()->getRawOriginal('total_a_pagar'), 2);
             $abono = round(min($queda, $capital), 2);
             if ($abono > 0.009) {
-                $this->pagos->abonarCapitalContrato($contrato->fresh(), $comun + ['abono_capital' => $abono], $user->id);
-                $pasos[] = ['tipo' => 'capital', 'monto' => $abono];
+                $cuotaCapital = $this->pagos->abonarCapitalContrato($contrato->fresh(), $comun + ['abono_capital' => $abono], $user->id);
+                $pasos[] = ['tipo' => 'capital', 'id' => $cuotaCapital, 'monto' => $abono];
                 $queda = round($queda - $abono, 2);
             }
         }
@@ -1469,6 +1524,99 @@ class CobranzaFlujoService
         $cuotas = $contrato->cuotas()->whereIn('estatus', ['pendiente', 'parcial', 'vencido'])->get();
 
         return app(CobranzaVinculos::class)->saldoCompleto($contrato, $cuotas);
+    }
+
+    /** @param  list<int>  $cuotaIds */
+    private function saldoCuotasSeleccionadas(Contrato $contrato, array $cuotaIds): float
+    {
+        $cuotas = $this->cuotasDelContrato($contrato, $cuotaIds);
+
+        return round($cuotas->sum(fn (ContratoCuota $q) => $this->debeCuota($q)), 2);
+    }
+
+    /**
+     * @param  list<int>  $cuotaIds
+     * @return \Illuminate\Support\Collection<int, ContratoCuota>
+     */
+    private function cuotasDelContrato(Contrato $contrato, array $cuotaIds)
+    {
+        $ids = array_values(array_unique(array_map('intval', $cuotaIds)));
+        $cuotas = $contrato->cuotas()
+            ->whereIn('id', $ids)
+            ->whereIn('estatus', ['pendiente', 'parcial', 'vencido'])
+            ->orderBy('fecha_vencimiento')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+        if ($cuotas->count() !== count($ids)) {
+            throw ValidationException::withMessages([
+                'aplicaciones' => 'Alguna cuota marcada no pertenece al contrato '.$contrato->numero_contrato.' o ya está pagada.',
+            ]);
+        }
+
+        return $cuotas;
+    }
+
+    private function debeCuota(ContratoCuota $cuota): float
+    {
+        return round((float) $cuota->saldo > 0 ? (float) $cuota->saldo : max(0, (float) $cuota->monto - (float) $cuota->monto_pagado), 2);
+    }
+
+    /**
+     * Aplica el monto solo a las cuotas marcadas, de la más vieja a la más nueva.
+     *
+     * @param  list<int>  $cuotaIds
+     * @param  array<string, mixed>  $comun
+     * @return list<array{tipo: string, id?: int, monto: float}>
+     */
+    private function aplicarCuotasSeleccionadas(Contrato $contrato, array $cuotaIds, float $monto, array $comun, User $user, float $abonoCapital = 0): array
+    {
+        $queda = round($monto, 2);
+        $pasos = [];
+        foreach ($this->cuotasDelContrato($contrato, $cuotaIds) as $cuota) {
+            if ($queda <= 0.009) {
+                break;
+            }
+            $pago = round(min($queda, $this->debeCuota($cuota)), 2);
+            if ($pago <= 0) {
+                continue;
+            }
+            $this->pagos->pagarCuota($cuota, $comun + ['monto_pagado' => $pago, 'abono_capital' => 0], $user->id);
+            $pasos[] = ['tipo' => 'cuota', 'id' => (int) $cuota->id, 'monto' => $pago];
+            $queda = round($queda - $pago, 2);
+        }
+        $abonoCapital = round($abonoCapital, 2);
+        if ($queda > 0.009) {
+            $capital = round((float) $contrato->fresh()->getRawOriginal('total_a_pagar'), 2);
+            $abono = round(min($queda, $abonoCapital > 0.009 ? $abonoCapital : $queda, $capital), 2);
+            if ($abono > 0.009) {
+                $pasos = array_merge($pasos, $this->aplicarSoloCapital($contrato->fresh(), $abono, $comun, $user));
+                $queda = round($queda - $abono, 2);
+            }
+        }
+        if ($queda > 0.01) {
+            throw ValidationException::withMessages([
+                'aplicaciones' => 'El monto supera lo que deben las cuotas marcadas y el capital del contrato '.$contrato->numero_contrato.'.',
+            ]);
+        }
+
+        return $pasos;
+    }
+
+    /**
+     * @param  array<string, mixed>  $comun
+     * @return list<array{tipo: string, monto: float}>
+     */
+    private function aplicarSoloCapital(Contrato $contrato, float $monto, array $comun, User $user): array
+    {
+        $monto = round($monto, 2);
+        if ($monto <= 0.009) {
+            return [];
+        }
+        $contrato = Contrato::query()->whereKey($contrato->id)->lockForUpdate()->firstOrFail();
+        $cuotaId = $this->pagos->abonarCapitalContrato($contrato, $comun + ['abono_capital' => $monto], $user->id);
+
+        return [['tipo' => 'capital', 'id' => $cuotaId, 'monto' => $monto]];
     }
 
     private function borrarCajaTesoreria(CobranzaMovimiento $mov): void
