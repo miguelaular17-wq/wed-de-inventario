@@ -100,6 +100,30 @@ class FinanzasCatalogo extends Model
         'BANCA INTERNACIONAL / BILLETERAS' => 'BANCA INTERNACIONAL / BILLETERAS',
     ];
 
+    /**
+     * Nombres cortos del reporte consolidado que ya salen en «Banco y Titular» con el nombre operativo.
+     * Clave: banco|titular del reporte, plegado.
+     *
+     * @var array<string, string>
+     */
+    private const ALIAS_REPORTE = [
+        'MERPANAMA|JOSEJEREZ' => 'MERCANTILPANAMA|JOSEJEREZ',
+        'WELLSFARGO|INVDORAL' => 'WELLSFARGOINVESTMENT|DORAL',
+        'AMERANT|INVDORAL' => 'AMERANTINVESTMENT|DORAL',
+        'REGIONSBANK|INVDORAL' => 'REGIONSINVESTMENT|DORAL',
+        'FIRSTHORIZON|INVDORAL' => 'FIRSTHORIZONINVESTMENT|DORAL',
+        'CITIZENSMM|INVDORAL' => 'CITIZENSMONEYMARKET|DORAL',
+        'CITIZENSCH|INVDORAL' => 'CITIZENSCHECKING|DORAL',
+        'CITIZENSCH|NUNESSTORE' => 'CITIZENSCHECKING|NUNESSTORE',
+        'CITIZENSSV|NUNESSTORE' => 'CITIZENSSAVINGS|NUNESSTORE',
+        'BNCTIPOA|JOSEJEREZ' => 'BNC|TIPOAJOSEJEREZ',
+        'BNCTIPOB|JOSEJEREZ' => 'BNC|TIPOBJOSEJEREZ',
+        'TRJBNC|JOSEJEREZ' => 'BNC|TARJETAJOSEJEREZ',
+        'BBVAUSD|JOSEJEREZ' => 'BBVA|JOSEJEREZUSD',
+        'BBVAEUR|JOSEJEREZ' => 'BBVA|JOSEJEREZEUR',
+        'TRJTESORO|JOSEJEREZ' => 'TESORO|TARJETAJOSEJEREZ',
+    ];
+
     /** categoria_reporte de una cuenta que se quitó del reporte desde Configuración (no la lee ninguna sección). */
     public const SECCION_OCULTA = 'OCULTA DESDE CONFIGURACIÓN';
 
@@ -216,7 +240,134 @@ class FinanzasCatalogo extends Model
             $out[] = $c;
         }
 
+        foreach (self::cuentasDisponibilidadParaSelector($out) as $c) {
+            $k = self::clave($c['banco'], $c['titular'], $c['categoria']);
+            if (isset($fuera[$k]) || isset($vistas[$k])) {
+                continue;
+            }
+            $vistas[$k] = true;
+            $out[] = $c;
+        }
+
         return $out;
+    }
+
+    /** Grupo de «Banco y Titular» que corresponde a la sección de Disponibilidad y reporte. */
+    public static function grupoSelectorDesdeSeccion(?string $seccion): string
+    {
+        $s = mb_strtoupper(trim((string) $seccion), 'UTF-8');
+
+        return match (true) {
+            $s === 'BANCA NACIONAL - BAJO MOVIMIENTO' => 'BANCA NACIONAL - BAJO MOVIMIENTO',
+            str_contains($s, 'TARJETAS INTERNACIONALES DE TERCEROS') => 'TARJETAS INTERNACIONALES DE TERCEROS',
+            str_contains($s, 'BANCA INTERNACIONAL') || str_contains($s, 'INTERNACIONALES CERRADAS') => 'BANCA INTERNACIONAL / BILLETERAS',
+            str_contains($s, 'MONEDA EXTRANJERA') || str_contains($s, 'TARJETAS') => 'BANCA NACIONAL / TARJETAS MONEDA EXTRANJERA',
+            $s === self::CATEGORIA_CRUCE => self::CATEGORIA_CRUCE,
+            default => self::CATEGORIAS_CUENTA[0],
+        };
+    }
+
+    /**
+     * Cuentas visibles en Disponibilidad y reporte que todavía no salen en «Banco y Titular».
+     *
+     * @param  list<array{banco: string, titular: string, categoria?: string}>  $ya
+     * @return list<array{banco: string, titular: string, categoria: string}>
+     */
+    public static function cuentasDisponibilidadParaSelector(array $ya): array
+    {
+        if (! Schema::hasTable('cuentas_bancarias')) {
+            return [];
+        }
+
+        $representadas = [];
+        foreach ($ya as $c) {
+            $representadas[self::claveBancoTitular($c['banco'] ?? '', $c['titular'] ?? $c['nombre'] ?? '')] = true;
+        }
+
+        $fuera = self::desactivados(self::CUENTA);
+        $out = [];
+        $filas = CuentaBancaria::query()->orderBy('orden')->orderBy('id')->get(['banco', 'titular', 'categoria_reporte']);
+        foreach ($filas as $fila) {
+            $seccion = (string) ($fila->categoria_reporte ?? '');
+            if ($seccion === '' || $seccion === self::SECCION_OCULTA) {
+                continue;
+            }
+            $grupo = self::grupoSelectorDesdeSeccion($seccion);
+            if (isset($fuera[self::clave($fila->banco, $fila->titular, $grupo)])) {
+                continue;
+            }
+            $clave = self::claveBancoTitular($fila->banco, $fila->titular);
+            $alias = self::ALIAS_REPORTE[$clave] ?? null;
+            if (isset($representadas[$clave]) || ($alias !== null && isset($representadas[$alias]))) {
+                continue;
+            }
+            $representadas[$clave] = true;
+            $out[] = ['banco' => $fila->banco, 'titular' => $fila->titular, 'categoria' => $grupo];
+        }
+
+        return $out;
+    }
+
+    /** Deja la cuenta en el selector de egresos, con el grupo de su sección. */
+    public static function asegurarEnSelector(string $banco, string $titular, ?string $seccion, ?int $cuentaId = null, ?int $userId = null): void
+    {
+        if (! Schema::hasTable('finanzas_catalogos') || $seccion === null || $seccion === '' || $seccion === self::SECCION_OCULTA) {
+            return;
+        }
+
+        $grupo = self::grupoSelectorDesdeSeccion($seccion);
+        $clave = self::claveBancoTitular($banco, $titular);
+        $ya = \App\Http\Controllers\FinanzasController::cuentasBase();
+        foreach (self::registros(self::CUENTA)->where('activo', true) as $c) {
+            $ya[] = ['banco' => $c->banco, 'titular' => $c->nombre];
+        }
+        foreach ($ya as $c) {
+            if (self::claveBancoTitular($c['banco'], $c['titular']) === $clave) {
+                return;
+            }
+        }
+
+        $previo = self::query()->where('tipo', self::CUENTA)->get()
+            ->first(fn (self $c) => self::clave($c->banco, $c->nombre, $c->categoria) === self::clave($banco, $titular, $grupo));
+        if ($previo) {
+            $previo->update([
+                'activo' => true,
+                'reporte_categoria' => $seccion,
+                'cuenta_bancaria_id' => $cuentaId ?: $previo->cuenta_bancaria_id,
+            ]);
+
+            return;
+        }
+
+        self::query()->create([
+            'tipo' => self::CUENTA,
+            'banco' => $banco,
+            'nombre' => $titular,
+            'categoria' => $grupo,
+            'activo' => true,
+            'origen' => 'disponibilidad',
+            'user_id' => $userId,
+            'reporte_categoria' => $seccion,
+            'cuenta_bancaria_id' => $cuentaId,
+        ]);
+    }
+
+    /** Banco y titular sin mayúsculas, acentos, puntos ni el prefijo Grupo / L.S. */
+    public static function claveBancoTitular(?string $banco, ?string $titular): string
+    {
+        $titular = self::plegar($titular);
+        $titular = preg_replace('/^(GRUPO|LS)/', '', $titular) ?? $titular;
+
+        return self::plegar($banco).'|'.$titular;
+    }
+
+    private static function plegar(?string $valor): string
+    {
+        $valor = mb_strtoupper(trim((string) $valor), 'UTF-8');
+        $valor = strtr($valor, ['Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ü' => 'U', 'Ñ' => 'N']);
+        $valor = str_replace(['.', ',', '(', ')'], '', $valor);
+
+        return preg_replace('/\s+/u', '', $valor) ?? $valor;
     }
 
     /**

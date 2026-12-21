@@ -50,7 +50,7 @@
         <h1 style="margin:0;">Configuración de Finanzas</h1>
         <p class="muted" style="margin:4px 0 14px;">
             Las cuentas de la empresa en un solo lugar: dónde salen en Flujo de Caja (Disponibilidad) y en el reporte consolidado,
-            y en qué grupos aparecen en «Banco y Titular» al registrar un egreso.
+            y en qué grupos aparecen en «Banco y Titular» al registrar un egreso. Cualquier cuenta agregada aquí, en cualquier sección, se puede elegir al registrar un egreso aunque no esté marcada en Disponibilidad.
         </p>
     </div>
 
@@ -94,8 +94,8 @@
             </div>
             @if($tieneNumero)<div><label>Nº de cuenta</label><input class="cb-in" name="numero_cuenta" inputmode="numeric" maxlength="32" value="{{ old('numero_cuenta') }}" placeholder="20 dígitos"></div>@endif
             <div><label>Color TC</label><input type="color" name="color_tc" value="{{ old('color_tc', '#f4b183') }}" style="width:100%; height:36px; border:1px solid #cbd5e1; border-radius:7px;"></div>
-            <div><label><input type="checkbox" name="mostrar_en_principal" value="1" @checked(old('mostrar_en_principal', true))> En Disponibilidad</label>
-                <span class="cb-muted">Tabla de Flujo de Caja</span></div>
+            <div><label><input type="checkbox" name="mostrar_en_principal" value="1" @checked(old('mostrar_en_principal'))> En Disponibilidad</label>
+                <span class="cb-muted">Opcional. La cuenta igual se elige al registrar un egreso.</span></div>
             <div><button class="cb-btn prim" style="padding:8px 16px;">Agregar</button></div>
         </form>
     </details>

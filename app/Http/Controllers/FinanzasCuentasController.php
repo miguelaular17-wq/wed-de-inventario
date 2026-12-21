@@ -83,21 +83,23 @@ class FinanzasCuentasController extends Controller
             return back()->withInput()->with('error', "{$banco} · {$titular} ya está en «".self::SECCIONES[$data['categoria_reporte']][0].'». Edítala en la lista.');
         }
 
-        CuentaBancaria::query()->create($this->datosCuenta($data) + [
+        $cuenta = CuentaBancaria::query()->create($this->datosCuenta($data) + [
             'banco' => $banco,
             'titular' => $titular,
             'orden' => $data['orden'] ?? ((int) CuentaBancaria::query()->max('orden')) + 1,
         ]);
+        FinanzasCatalogo::asegurarEnSelector($banco, $titular, $data['categoria_reporte'], $cuenta->id, $request->user()?->id);
 
-        return redirect()->route('finanzas.cuentas', ['tab' => 'reporte'])->with('success', "{$banco} · {$titular} agregada en «".self::SECCIONES[$data['categoria_reporte']][0].'».');
+        return redirect()->route('finanzas.cuentas', ['tab' => 'reporte'])->with('success', "{$banco} · {$titular} agregada en «".self::SECCIONES[$data['categoria_reporte']][0].'» y ya se puede elegir en Banco y Titular.');
     }
 
     public function guardar(Request $request, CuentaBancaria $cuenta): RedirectResponse
     {
         $data = $this->validarCuenta($request, false);
-        DB::transaction(function () use ($cuenta, $data) {
+        DB::transaction(function () use ($cuenta, $data, $request) {
             $cuenta->update($this->datosCuenta($data) + (isset($data['orden']) ? ['orden' => $data['orden']] : []));
             $this->sincronizarCatalogo($cuenta);
+            FinanzasCatalogo::asegurarEnSelector($cuenta->banco, $cuenta->titular, $cuenta->categoria_reporte, $cuenta->id, $request->user()?->id);
         });
 
         return redirect()->route('finanzas.cuentas', ['tab' => 'reporte'])->with('success', "{$cuenta->banco} · {$cuenta->titular} guardada.");
@@ -109,6 +111,19 @@ class FinanzasCuentasController extends Controller
         DB::transaction(function () use ($cuenta) {
             $cuenta->update(['categoria_reporte' => FinanzasCatalogo::SECCION_OCULTA, 'mostrar_en_principal' => false]);
             $this->sincronizarCatalogo($cuenta);
+            $sigueVisible = CuentaBancaria::query()
+                ->where('id', '!=', $cuenta->id)
+                ->whereRaw('UPPER(TRIM(banco)) = ? AND UPPER(TRIM(titular)) = ?', [mb_strtoupper(trim($cuenta->banco)), mb_strtoupper(trim($cuenta->titular))])
+                ->whereNotNull('categoria_reporte')
+                ->where('categoria_reporte', '!=', FinanzasCatalogo::SECCION_OCULTA)
+                ->exists();
+            if (! $sigueVisible && Schema::hasTable('finanzas_catalogos')) {
+                FinanzasCatalogo::query()
+                    ->where('tipo', FinanzasCatalogo::CUENTA)
+                    ->where('origen', 'disponibilidad')
+                    ->where('cuenta_bancaria_id', $cuenta->id)
+                    ->update(['activo' => false]);
+            }
         });
 
         $msg = "{$cuenta->banco} · {$cuenta->titular} ya no sale en Disponibilidad ni en el reporte (está en «Quitadas»).";
@@ -166,6 +181,12 @@ class FinanzasCuentasController extends Controller
                         'tipo' => FinanzasCatalogo::CUENTA, 'banco' => $enBase['banco'], 'nombre' => $enBase['titular'], 'categoria' => $grupo,
                         'activo' => false, 'origen' => 'sistema', 'user_id' => $request->user()?->id,
                     ]);
+                } elseif (! $si && ! $enBase) {
+                    // Cuenta que solo estaba en Disponibilidad: se apaga para que no vuelva a salir.
+                    FinanzasCatalogo::query()->create([
+                        'tipo' => FinanzasCatalogo::CUENTA, 'banco' => $banco, 'nombre' => $titular, 'categoria' => $grupo,
+                        'activo' => false, 'origen' => 'disponibilidad', 'user_id' => $request->user()?->id,
+                    ]);
                 }
             }
         });
@@ -203,6 +224,13 @@ class FinanzasCuentasController extends Controller
                 $k = FinanzasCatalogo::clave($r->banco, $r->titular);
                 $uso[$k] = ($uso[$k] ?? 0) + (int) $r->n;
             }
+        }
+        $ya = [];
+        foreach ($cuentas as $c) {
+            $ya[] = ['banco' => $c['banco'], 'titular' => $c['titular']];
+        }
+        foreach (FinanzasCatalogo::cuentasDisponibilidadParaSelector($ya) as $extra) {
+            $agregar($extra['banco'], $extra['titular'], $extra['categoria'], true, 'disponibilidad');
         }
         foreach ($cuentas as $k => &$c) {
             $c['activa'] = collect($c['grupos'])->contains(fn ($g) => $g['activo']);

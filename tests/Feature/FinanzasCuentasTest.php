@@ -97,6 +97,39 @@ class FinanzasCuentasTest extends TestCase
         ])->assertSessionHasErrors('numero_cuenta');
     }
 
+    public function test_cuenta_agregada_en_disponibilidad_sale_en_banco_y_titular_sin_importar_la_seccion(): void
+    {
+        $this->actingAs($this->user)->post(route('finanzas.cuentas.crear'), [
+            'banco' => 'bbva', 'titular' => 'store group', 'categoria_reporte' => 'BANCA NACIONAL - ALTO Y MEDIANO MOVIMIENTO',
+        ])->assertSessionHas('success');
+        $this->actingAs($this->user)->post(route('finanzas.cuentas.crear'), [
+            'banco' => 'binance', 'titular' => 'maria nunez', 'categoria_reporte' => 'BANCA INTERNACIONAL / BILLETERAS',
+        ])->assertSessionHas('success');
+        $this->actingAs($this->user)->post(route('finanzas.cuentas.crear'), [
+            'banco' => 'banesco', 'titular' => 'fondo viejo', 'categoria_reporte' => 'BANCA NACIONAL MONEDA EXTRANJERA - FONDOS NO OPERATIVOS',
+        ])->assertSessionHas('success');
+
+        $cuentas = $this->cuentasDelSelector();
+        $this->assertFalse((bool) CuentaBancaria::query()->where('titular', 'STORE GROUP')->value('mostrar_en_principal'));
+        $this->assertContains(['banco' => 'BBVA', 'titular' => 'STORE GROUP', 'categoria' => 'BANCA NACIONAL - ALTO Y MEDIANO MOVIMIENTO'], $cuentas);
+        $this->assertContains(['banco' => 'BINANCE', 'titular' => 'MARIA NUNEZ', 'categoria' => 'BANCA INTERNACIONAL / BILLETERAS'], $cuentas);
+        $this->assertContains(['banco' => 'BANESCO', 'titular' => 'FONDO VIEJO', 'categoria' => 'BANCA NACIONAL / TARJETAS MONEDA EXTRANJERA'], $cuentas);
+
+        CuentaBancaria::query()->create([
+            'banco' => 'BBVA', 'titular' => 'EURONISSI', 'categoria_reporte' => 'BANCA NACIONAL - ALTO Y MEDIANO MOVIMIENTO', 'orden' => 9,
+        ]);
+        $this->assertContains(['banco' => 'BBVA', 'titular' => 'EURONISSI', 'categoria' => 'BANCA NACIONAL - ALTO Y MEDIANO MOVIMIENTO'], $this->cuentasDelSelector());
+
+        CuentaBancaria::query()->create([
+            'banco' => 'WELLS FARGO', 'titular' => 'INV. DORAL', 'categoria_reporte' => 'BANCA INTERNACIONAL / BILLETERAS', 'orden' => 10,
+        ]);
+        $this->assertEmpty(array_filter($this->cuentasDelSelector(), fn ($c) => $c['banco'] === 'WELLS FARGO'));
+
+        $store = CuentaBancaria::query()->where('titular', 'STORE GROUP')->sole();
+        $this->actingAs($this->user)->post(route('finanzas.cuentas.quitar', $store))->assertSessionHas('success');
+        $this->assertEmpty(array_filter($this->cuentasDelSelector(), fn ($c) => $c['titular'] === 'STORE GROUP'));
+    }
+
     public function test_selector_de_egresos_una_fila_por_cuenta_con_sus_grupos(): void
     {
         [$nacional, $bajo] = [FinanzasCatalogo::CATEGORIAS_CUENTA[0], FinanzasCatalogo::CATEGORIAS_CUENTA[1]];
