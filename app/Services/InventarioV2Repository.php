@@ -383,8 +383,20 @@ class InventarioV2Repository
             return $this->lastStockUpdateCache;
         }
 
-        $ts = StockActual::query()->max('updated_at');
-        $this->lastStockUpdateCache = $ts ? (string) $ts : null;
+        // El sincronizador toca miles de filas seguidas. Si la marca cambia en cada
+        // petición, el caché del inventario se invalida y cada carga vuelve a leer
+        // todo el stock. 30 s es el mismo margen que ya usa ProductRepository.
+        $ttl = max(1, (int) config('inventario.last_stock_update_cache_seconds', 30));
+        $ts = Cache::remember(
+            'inventario_v2.stock_updated_at',
+            $ttl,
+            function () {
+                $value = StockActual::query()->max('updated_at');
+
+                return $value ? (string) $value : '';
+            }
+        );
+        $this->lastStockUpdateCache = $ts !== '' ? (string) $ts : null;
 
         return $this->lastStockUpdateCache;
     }
@@ -402,6 +414,9 @@ class InventarioV2Repository
             DB::connection('pgsql')->statement(
                 'TRUNCATE TABLE inventario_v2.stock_actual, inventario_v2.ventas_historicas, inventario_v2.reposicion, inventario_v2.inventario_derivado RESTART IDENTITY'
             );
+            Cache::forget('inventario_v2.stock_updated_at');
+            Cache::forget('product_repository.last_stock_update_ts');
+            $this->lastStockUpdateCache = null;
             
             // Mark all existing products as inactive (instead of deleting them, to avoid foreign key violations in movements)
             Producto::query()->update(['activo' => false]);

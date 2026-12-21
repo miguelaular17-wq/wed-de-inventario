@@ -45,7 +45,8 @@ class InventoryController extends Controller
         ]);
         $sede = $this->context->sede($request);
         $scope = $this->context->usuarioScope($request->user());
-        $manuales = $this->requisitions->loadManuales($sede, false, $scope)->groupBy('codigo');
+        // La pantalla de inventario solo necesita las requisiciones todavía pendientes.
+        $manuales = $this->requisitions->loadManuales($sede, true, $scope)->groupBy('codigo');
 
         $rows = $this->products->loadForSede($sede);
         $categories = $rows->pluck('categoria')->filter()->unique()->sort()->values();

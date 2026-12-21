@@ -23,8 +23,9 @@ RUN echo "upload_max_filesize = 128M" > /usr/local/etc/php/conf.d/uploads.ini \
     && echo "post_max_size = 128M" >> /usr/local/etc/php/conf.d/uploads.ini \
     && echo "memory_limit = 1536M" >> /usr/local/etc/php/conf.d/uploads.ini
 
-# Contenedor ~2GB: pocos workers para que un request de inventario no mate al resto.
-RUN echo "<IfModule mpm_prefork_module>\n\tStartServers 2\n\tMinSpareServers 1\n\tMaxSpareServers 3\n\tMaxRequestWorkers 4\n\tMaxConnectionsPerChild 50\n</IfModule>" > /etc/apache2/mods-available/mpm_prefork.conf
+# Plan Pro ~4GB: 8 workers para las sedes que abren el catálogo a la vez.
+# El techo de PHP sigue en 1536M; no subir de 8 sin bajar ese límite.
+RUN echo "<IfModule mpm_prefork_module>\n\tStartServers 3\n\tMinSpareServers 2\n\tMaxSpareServers 6\n\tMaxRequestWorkers 8\n\tMaxConnectionsPerChild 50\n</IfModule>" > /etc/apache2/mods-available/mpm_prefork.conf
 
 # Enable Apache mod_rewrite
 RUN a2enmod rewrite
