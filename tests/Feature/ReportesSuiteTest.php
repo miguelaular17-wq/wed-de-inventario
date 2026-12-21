@@ -102,6 +102,26 @@ class ReportesSuiteTest extends TestCase
             ->assertSee('ALEJANDRA SALAS');
     }
 
+    public function test_pago_de_venta_sin_factura_no_sale_ni_suma_en_el_reporte(): void
+    {
+        $this->factura('154526', ['cliente' => 'CARLOS COLINA', 'identificacion' => 'V32365100', 'total_neto_usd' => 5, 'total_neto_bs' => 4447.90]);
+        $this->pago(2, '154526', 'TDD', 'TARJ. DÉBITO', 5, 'BANESCO P.V. JRZ');
+        DB::table('ventas_pagos')->insert([
+            'sede' => 'DORAL', 'id_movimiento' => 99, 'fecha' => '2026-11-02 10:42:00', 'origen' => 'FACVEN',
+            'numero_documento' => null, 'codigo_caja' => 'CJA06', 'usuario' => '25010760', 'tipo_movimiento' => 'INGRESO',
+            'codigo_metodo' => '02', 'forma_pago' => 'EFECTIVO $', 'monto_bs' => 119, 'monto_usd' => 119,
+            'tasa' => 947.41, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->actingAs($this->gerente)
+            ->get(route('reportes_suite', ['reporte' => 'pagos', 'sede' => 'DORAL', 'desde' => '2026-11-02', 'hasta' => '2026-11-02']))
+            ->assertOk()
+            ->assertSee('154526')
+            ->assertDontSee('EFECTIVO $')
+            ->assertSee('1 pagos')
+            ->assertDontSee('119,00');
+    }
+
     public function test_facturas_pagos_y_cuadre_responden_y_el_pdf_se_genera(): void
     {
         $this->factura('154526', ['cliente' => 'CARLOS COLINA', 'identificacion' => 'V32365100', 'numero_fiscal' => '8236', 'total_neto_bs' => 4447.90, 'total_neto_usd' => 5]);
