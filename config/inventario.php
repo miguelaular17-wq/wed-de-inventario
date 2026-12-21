@@ -80,6 +80,8 @@ return [
     'sync_interval_ms' => (int) env('SYNC_INTERVAL_MS', 60000),
     'last_stock_update_cache_seconds' => (int) env('LAST_STOCK_UPDATE_CACHE_SECONDS', 30),
     'load_for_sede_cache_seconds' => (int) env('LOAD_FOR_SEDE_CACHE_SECONDS', 1800),
+    // El listado por sede se reutiliza este tiempo aunque el stock siga cambiando.
+    'load_for_sede_fresh_seconds' => (int) env('LOAD_FOR_SEDE_FRESH_SECONDS', 60),
 
     'catalogo_cliente_token' => env('CATALOGO_CLIENTE_TOKEN', ''),
 

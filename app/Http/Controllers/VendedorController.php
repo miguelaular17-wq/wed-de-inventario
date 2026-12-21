@@ -55,6 +55,12 @@ class VendedorController extends Controller
             $dias = 30;
         }
 
+        // La vista pública solo muestra 75 filas. Leer el inventario entero
+        // para eso decodifica decenas de MB en cada visita.
+        if (! $modoJrz) {
+            return $this->renderCatalogoPublico($request, $q, $sedes);
+        }
+
         $products = $this->products->loadForSede($sedeLocal);
 
         $categoriasTree = [];
@@ -170,6 +176,102 @@ class VendedorController extends Controller
             'categoriasTree' => $categoriasTree,
             'proveedores' => $modoJrz ? $this->proveedores() : collect(),
         ]);
+    }
+
+    /**
+     * Catálogo público de vendedor: una página de productos y el stock de esas filas.
+     *
+     * @param  list<string>  $sedes
+     */
+    private function renderCatalogoPublico(Request $request, string $q, array $sedes): View
+    {
+        $perPage = max(1, (int) config('inventario.per_page', 75));
+        $query = \App\Models\V2\Producto::visibles()
+            ->select('id', 'codigo', 'nombre', 'categoria', 'subcategoria', 'precio_unidad', 'precio_mayor')
+            ->orderBy('codigo');
+
+        if ($q !== '') {
+            $like = '%'.$q.'%';
+            $query->where(function ($inner) use ($like) {
+                $inner->where('codigo', 'ilike', $like)
+                    ->orWhere('nombre', 'ilike', $like);
+            });
+        }
+
+        $page = $query->paginate($perPage)->withQueryString();
+        $ids = $page->getCollection()->pluck('id')->all();
+        $stocksByProduct = [];
+        if ($ids !== []) {
+            $stockRows = \App\Models\V2\StockActual::query()
+                ->whereIn('producto_id', $ids)
+                ->get(['producto_id', 'sede', 'existencia']);
+            foreach ($stockRows as $stockRow) {
+                $stocksByProduct[(int) $stockRow->producto_id][(string) $stockRow->sede] = (int) $stockRow->existencia;
+            }
+        }
+
+        $page->setCollection($page->getCollection()->map(function ($producto) use ($sedes, $stocksByProduct) {
+            $stocks = [];
+            foreach ($sedes as $sede) {
+                $stocks[$sede] = $stocksByProduct[(int) $producto->id][$sede] ?? 0;
+            }
+
+            return [
+                'id' => (int) $producto->id,
+                'cod_centro' => (string) $producto->codigo,
+                'producto' => (string) $producto->nombre,
+                'categoria' => $producto->categoria,
+                'subcategoria' => $producto->subcategoria,
+                'precio_unidad' => (float) ($producto->precio_unidad ?? 0),
+                'precio_mayor' => (float) ($producto->precio_mayor ?? 0),
+                'stocks' => $stocks,
+                'existencia_global' => array_sum($stocks),
+            ];
+        }));
+
+        return view('vendedor.index', [
+            'rows' => $page,
+            'q' => $q,
+            'sedes' => $sedes,
+            'stockUpdatedAt' => $this->products->lastStockUpdate(),
+            'casheaLevels' => $this->casheaLevels(),
+            'modoJrz' => false,
+            'diasVentas' => 30,
+            'diasOpciones' => self::DIAS_VENTAS,
+            'ventasPorSede' => [],
+            'categoria' => '',
+            'subcategoria' => '',
+            'categoriasTree' => [],
+            'proveedores' => collect(),
+        ]);
+    }
+
+    /** @return array<int, int> */
+    private function casheaLevels(): array
+    {
+        $defaultLevels = [
+            1 => 60,
+            2 => 50,
+            3 => 40,
+            4 => 40,
+            5 => 40,
+            6 => 40,
+        ];
+        $path = storage_path('app/cashea_levels.json');
+        if (! is_file($path)) {
+            return $defaultLevels;
+        }
+        $stored = json_decode((string) file_get_contents($path), true);
+        if (! is_array($stored)) {
+            return $defaultLevels;
+        }
+        foreach (range(1, 6) as $nivel) {
+            if (isset($stored[$nivel])) {
+                $defaultLevels[$nivel] = (int) $stored[$nivel];
+            }
+        }
+
+        return $defaultLevels;
     }
 
     /**

@@ -36,7 +36,12 @@ class FotoProducto
      */
     public static function extras(iterable $codigos): array
     {
-        if (! \Illuminate\Support\Facades\Schema::hasTable('producto_imagenes')) {
+        $tieneTabla = \Illuminate\Support\Facades\Cache::remember(
+            'schema.producto_imagenes',
+            3600,
+            fn () => \Illuminate\Support\Facades\Schema::hasTable('producto_imagenes')
+        );
+        if (! $tieneTabla) {
             return [];
         }
         $principales = collect($codigos)->map(fn ($c) => self::codigoPrincipal($c))->filter()->unique()->values()->all();

@@ -165,25 +165,70 @@ class InventarioV2Repository
         $sedes = config('inventario.sedes_stock');
 
         // ── OPTIMIZACIÓN FASE 3: Caché de resultado final por sede ──
-        // Evita el foreach de 392ms en requests con caché caliente.
-        // Key: sede + hash de los timestamps de stock y de productos (se invalida automáticamente).
-        // TTL: 1800s (mismo que global_stock_ventas).
-        $stockTs  = $this->lastStockUpdate();
-        $sedeCacheKey = 'produtos_sede_' . strtoupper($sedeLocal) . '_v4_' . md5((string) $stockTs . '|' . $this->lastProductsUpdate());
+        // La clave no usa la hora del stock: el sincronizador la cambia a cada rato
+        // y eso obligaba a releer todo el inventario. El archivo vence solo.
+        $freshSeconds = max(30, (int) config('inventario.load_for_sede_fresh_seconds', 60));
+        $sedeCacheKey = 'produtos_sede_' . strtoupper($sedeLocal) . '_v5_' . md5($this->lastProductsUpdate());
 
-        \App\Services\Profiler::start('InvV2::loadForSede Cache::get sede');
-        $memB0 = memory_get_usage(true);
-        $cachedSede = LargeFileCache::get($sedeCacheKey);
-        $memAfterGet = memory_get_usage(true);
-        \App\Services\Profiler::stop('InvV2::loadForSede Cache::get sede');
-
+        $cachedSede = $this->readSedeCache($sedeCacheKey);
         if (is_array($cachedSede)) {
-            $memDelta = $memAfterGet - $memB0;
-            \App\Services\Profiler::record('InvV2::loadForSede SEDE CACHE HIT', 0.0, count($cachedSede), $memDelta);
             \App\Services\Profiler::stop('InvV2::loadForSede total', count($cachedSede));
 
             return new \Illuminate\Support\Collection($cachedSede);
         }
+
+        $lock = $this->lockSedeCache($sedeCacheKey);
+        try {
+            $cachedSede = $this->readSedeCache($sedeCacheKey);
+            if (is_array($cachedSede)) {
+                \App\Services\Profiler::stop('InvV2::loadForSede total', count($cachedSede));
+
+                return new \Illuminate\Support\Collection($cachedSede);
+            }
+
+            return $this->buildAndCacheSede($sedeLocal, $sedes, $sedeCacheKey, $freshSeconds);
+        } finally {
+            $this->unlockSedeCache($lock);
+        }
+    }
+
+    private function readSedeCache(string $sedeCacheKey): mixed
+    {
+        \App\Services\Profiler::start('InvV2::loadForSede Cache::get sede');
+        $cachedSede = LargeFileCache::get($sedeCacheKey);
+        \App\Services\Profiler::stop('InvV2::loadForSede Cache::get sede');
+
+        return $cachedSede;
+    }
+
+    /** @return resource|null */
+    private function lockSedeCache(string $sedeCacheKey)
+    {
+        $dir = storage_path('framework/cache/large');
+        if (! is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        $lock = @fopen($dir.'/'.hash('sha256', $sedeCacheKey).'.lock', 'c');
+        if ($lock === false) {
+            return null;
+        }
+        flock($lock, LOCK_EX);
+
+        return $lock;
+    }
+
+    /** @param resource|null $lock */
+    private function unlockSedeCache($lock): void
+    {
+        if (! is_resource($lock)) {
+            return;
+        }
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+
+    private function buildAndCacheSede(string $sedeLocal, array $sedes, string $sedeCacheKey, int $freshSeconds): Collection
+    {
 
         \App\Services\Profiler::start('InvV2::loadForSede getGlobalProducts');
         $productos = $this->getGlobalProducts(); // array plano de stdClass
@@ -251,7 +296,7 @@ class InventarioV2Repository
 
         // Guardar resultado final en caché por sede (JSON.gz streaming, no FileStore)
         \App\Services\Profiler::start('InvV2::loadForSede Cache::put sede');
-        LargeFileCache::put($sedeCacheKey, $rows, 1800);
+        LargeFileCache::put($sedeCacheKey, $rows, $freshSeconds);
         \App\Services\Profiler::stop('InvV2::loadForSede Cache::put sede');
 
         \App\Services\Profiler::stop('InvV2::loadForSede total', count($rows));
