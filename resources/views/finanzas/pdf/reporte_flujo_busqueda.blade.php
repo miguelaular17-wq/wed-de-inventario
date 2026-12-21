@@ -63,10 +63,11 @@
             <thead>
                 <tr>
                     <th style="width: 8%">Fecha</th>
-                    <th style="width: 24%">Origen → Destino</th>
-                    <th style="width: 12%">Tipo gasto</th>
-                    <th style="width: 16%">Motivo</th>
-                    <th style="width: 10%" class="text-right">USD</th>
+                    <th style="width: 20%">Origen → Destino</th>
+                    <th style="width: 11%">Tipo gasto</th>
+                    <th style="width: 14%">Motivo</th>
+                    <th style="width: 9%" class="text-right">USD</th>
+                    @if($conDif)<th style="width: 8%" class="text-right">Tasa</th>@endif
                     @if($conDif)<th style="width: 10%" class="text-right">Dif. camb.</th>@endif
                     @if($conBs)
                         <th style="width: 10%" class="text-right">Bs</th>
@@ -90,6 +91,7 @@
                         <td>{{ $mov->motivo ?: '-' }}</td>
                         <td class="text-right">{{ $mov->monto_usd ? '$'.number_format((float) $mov->monto_usd, 2) : '-' }}</td>
                         @if($conDif)
+                            <td class="text-right">{{ $mov->tasa_cambio ? number_format((float) $mov->tasa_cambio, 2) : '-' }}</td>
                             <td class="text-right text-danger">{{ $mov->diferencial_cambiario ? number_format((float) $mov->diferencial_cambiario, 2) : '-' }}</td>
                         @endif
                         @if($conBs)
@@ -99,7 +101,7 @@
                     </tr>
                     @if(!empty($mov->desglose) && is_array($mov->desglose))
                         <tr>
-                            <td colspan="{{ 5 + ($conDif ? 1 : 0) + ($conBs ? 2 : 0) }}" style="padding: 0; border: none;">
+                            <td colspan="{{ 5 + ($conDif ? 2 : 0) + ($conBs ? 2 : 0) }}" style="padding: 0; border: none;">
                                 <table class="desglose">
                                     <thead>
                                         <tr>
@@ -145,6 +147,7 @@
                     <td colspan="4" class="text-right">TOTALES</td>
                     <td class="text-right">${{ number_format((float) $totUsd, 2) }}</td>
                     @if($conDif)
+                        <td></td>
                         <td class="text-right text-danger">${{ number_format((float) $totDif, 2) }}</td>
                     @endif
                     @if($conBs)

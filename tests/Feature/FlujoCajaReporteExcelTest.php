@@ -63,6 +63,66 @@ class FlujoCajaReporteExcelTest extends TestCase
         $this->assertStringContainsString('Reporte_Flujo_Caja_2026-08-27_al_2026-08-27.pdf', (string) $response->headers->get('Content-Disposition'));
     }
 
+    public function test_pdf_del_reporte_muestra_la_tasa_de_cambio(): void
+    {
+        $auditor = User::create([
+            'name' => 'Auditor Tasa',
+            'email' => 'auditor-tasa@test.local',
+            'password' => 'password123',
+            'role' => User::ROLE_AUDITOR,
+        ]);
+
+        FlujoCaja::query()->create([
+            'fecha' => '2026-12-21',
+            'tipo' => 'egreso',
+            'categoria_egreso' => 'otros_egresos',
+            'banco' => 'Banesco',
+            'titular' => 'Grupo JRZ',
+            'banco_receptor' => 'Banesco',
+            'titular_receptor' => 'EDWARD MAVO',
+            'motivo' => 'CAMBIO $10.000.00 A USDT',
+            'tipo_gasto' => '068 - CXC GRUPO JRZ (AVANCES)',
+            'monto_usd' => 10000,
+            'tasa_cambio' => 1095,
+            'diferencial_cambiario' => -1557.95,
+            'monto_bs' => 10950000,
+            'oculto' => false,
+        ]);
+
+        $html = view('finanzas.pdf.reporte_flujo_busqueda', [
+            'data' => [
+                'fecha_desde' => '2026-12-21',
+                'fecha_hasta' => '2026-12-21',
+                'q' => '',
+                'selected_cats' => ['otros_egresos'],
+                'egresos' => collect(),
+                'otros' => FlujoCaja::query()->where('categoria_egreso', 'otros_egresos')->get(),
+                'traslados' => collect(),
+                'divisas' => collect(),
+                'tot_egresos_usd' => 0,
+                'tot_egresos_dif' => 0,
+                'tot_egresos_bs' => 0,
+                'tot_egresos_com' => 0,
+                'tot_otros_usd' => 10000,
+                'tot_otros_dif' => -1557.95,
+                'tot_otros_bs' => 10950000,
+                'tot_otros_com' => 0,
+                'tot_traslados_usd' => 0,
+                'tot_traslados_bs' => 0,
+                'tot_traslados_com' => 0,
+                'tot_divisas_usd' => 0,
+            ],
+        ])->render();
+
+        $this->assertStringContainsString('Tasa', $html);
+        $this->assertStringContainsString('1,095.00', $html);
+        $this->actingAs($auditor)->get(route('finanzas.flujo_caja.reporte', [
+            'desde' => '2026-12-21',
+            'hasta' => '2026-12-21',
+            'cats' => 'otros_egresos',
+        ]))->assertOk();
+    }
+
     public function test_auditor_puede_descargar_excel_y_paquete_con_dos_pdf(): void
     {
         $auditor = User::create([
