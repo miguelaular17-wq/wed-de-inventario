@@ -815,20 +815,6 @@ class CuadreCajaService
                 $lineas[$claveClon]['suite'] = max(0, (float) $lineas[$claveClon]['suite'] - $montos['bs']);
                 $lineas[$claveClon]['suite_usd'] = max(0, (float) $lineas[$claveClon]['suite_usd'] - $montos['usd']);
             }
-
-            $sueltos = app(VentasPagosClones::class)->montosSinFactura(
-                (string) $cuadre->sede,
-                $fecha,
-                $cuadre->codigo_caja ? (string) $cuadre->codigo_caja : null,
-                $cuadre->usuario ? (string) $cuadre->usuario : null
-            );
-            foreach ($sueltos as $claveSuelta => $montos) {
-                if (! isset($lineas[$claveSuelta])) {
-                    continue;
-                }
-                $lineas[$claveSuelta]['suite'] = max(0, (float) $lineas[$claveSuelta]['suite'] - $montos['bs']);
-                $lineas[$claveSuelta]['suite_usd'] = max(0, (float) $lineas[$claveSuelta]['suite_usd'] - $montos['usd']);
-            }
         }
 
         foreach ($cuadre->conteos as $conteo) {

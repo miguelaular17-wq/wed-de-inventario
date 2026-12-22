@@ -135,8 +135,6 @@ class ReportesSuiteService
         if ($clones !== []) {
             $pagos = $pagos->reject(fn ($p) => isset($clones[(int) $p->id]))->values();
         }
-        // Cobro de venta sin número de factura: no pertenece a ningún documento y no debe sumar.
-        $pagos = $pagos->reject(fn ($p) => $this->pagoSinFactura($p))->values();
 
         $filas = $pagos->map(function ($p) {
             $signo = strtoupper((string) $p->tipo_movimiento) === 'EGRESO' ? -1 : 1;
@@ -567,26 +565,7 @@ class ReportesSuiteService
         return DB::table('ventas_pagos as p')
             ->when(! empty($f['sede']), fn ($q) => $q->where('p.sede', $f['sede']))
             ->where('p.fecha', '>=', $f['desde'].' 00:00:00')
-            ->where('p.fecha', '<=', $f['hasta'].' 23:59:59')
-            // Cobro de venta sin factura: no entra al reporte, ni a los filtros, ni al conteo de facturas.
-            ->where(function ($w) {
-                $w->where(function ($conDoc) {
-                    $conDoc->whereNotNull('p.numero_documento')->where('p.numero_documento', '<>', '');
-                })->orWhere(function ($otro) {
-                    $otro->whereNotNull('p.origen')
-                        ->where('p.origen', '<>', '')
-                        ->whereRaw("UPPER(p.origen) <> 'FACVEN'");
-                });
-            });
-    }
-
-    /** Venta cobrada en Suite sin factura: el movimiento quedó suelto y no es un pago real. */
-    private function pagoSinFactura(object $pago): bool
-    {
-        $doc = trim((string) ($pago->numero_documento ?? ''));
-        $origen = strtoupper(trim((string) ($pago->origen ?? '')));
-
-        return $doc === '' && ($origen === '' || $origen === 'FACVEN');
+            ->where('p.fecha', '<=', $f['hasta'].' 23:59:59');
     }
 
     private function cuadresBase(array $f)

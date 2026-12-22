@@ -11,7 +11,6 @@ use App\Models\User;
 use App\Models\UserPermission;
 use App\Services\CuadreCajaService;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\Concerns\CreatesNominaSchema;
 use Tests\TestCase;
@@ -434,30 +433,6 @@ class CuadreCajaTest extends TestCase
             'accion' => 'procesar', 'montos' => ['02|' => '815'],
             'lotes' => ['TDD|PUNTOS' => [['banco' => 'BOGUS', 'lote' => '1', 'monto' => '5']]], 'observacion' => 'x',
         ])->assertSessionHas('error');
-    }
-
-    public function test_cobro_sin_factura_no_suma_en_el_arqueo(): void
-    {
-        (require database_path('migrations/2026_11_07_120000_reportes_suite_ventas_pagos.php'))->up();
-
-        $caja = CuadreCaja::create([
-            'sede' => 'CENTRO', 'fecha_cierre' => '2026-12-19', 'codigo_caja' => 'CJA06', 'descripcion_caja' => 'CAJA ADMON',
-            'usuario' => '27844739', 'usuario_nombre' => 'IVANIA', 'factor_cambio' => 947.41,
-        ]);
-        CuadreCajaPago::create([
-            'cuadre_caja_id' => $caja->id, 'codigo_metodo' => '02', 'forma_pago' => 'EFECTIVO $',
-            'en_dolares' => true, 'ingresos' => 119, 'ingresos_usd' => 119,
-        ]);
-        DB::table('ventas_pagos')->insert([
-            'sede' => 'CENTRO', 'id_movimiento' => 389523, 'fecha' => '2026-12-19 10:42:47', 'origen' => 'FACVEN',
-            'numero_documento' => null, 'codigo_caja' => 'CJA06', 'usuario' => '27844739', 'tipo_movimiento' => 'INGRESO',
-            'codigo_metodo' => '02', 'forma_pago' => 'EFECTIVO $', 'monto_bs' => 119, 'monto_usd' => 119,
-            'tasa' => 947.41, 'created_at' => now(), 'updated_at' => now(),
-        ]);
-
-        $svc = app(CuadreCajaService::class);
-        $resumen = $svc->resumen($caja->fresh()->load(['pagos', 'conteos', 'lotes']));
-        $this->assertSame(0.0, $resumen['ingresos_usd']);
     }
 
     public function test_descuento_divisas_no_sale_en_el_arqueo_ni_suma(): void

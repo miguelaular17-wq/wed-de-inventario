@@ -110,56 +110,6 @@ class VentasPagosClones
         return $out;
     }
 
-    /**
-     * Cobros FACVEN sin número de documento: Suite los dejó sueltos y el cierre los suma
-     * aunque no correspondan a ninguna factura.
-     *
-     * @return array<string, array{usd: float, bs: float}>
-     */
-    public function montosSinFactura(
-        string $sede,
-        string $fecha,
-        ?string $codigoCaja,
-        ?string $usuario
-    ): array {
-        if (! Schema::hasTable('ventas_pagos')) {
-            return [];
-        }
-
-        $q = DB::table('ventas_pagos')
-            ->where('sede', $sede)
-            ->where('fecha', '>=', $fecha.' 00:00:00')
-            ->where('fecha', '<=', $fecha.' 23:59:59')
-            ->where(function ($w) {
-                $w->whereNull('numero_documento')->orWhere('numero_documento', '');
-            })
-            ->where(function ($w) {
-                $w->whereNull('origen')->orWhere('origen', '')->orWhereRaw("UPPER(origen) = 'FACVEN'");
-            });
-        if ($codigoCaja) {
-            $q->where('codigo_caja', $codigoCaja);
-        }
-        if ($usuario) {
-            $q->where('usuario', $usuario);
-        }
-
-        $out = [];
-        foreach ($q->get(['codigo_metodo', 'codigo_cuenta', 'forma_pago', 'monto_usd', 'monto_bs', 'tipo_movimiento']) as $p) {
-            $metodo = $this->metodoParaClave((string) $p->codigo_metodo, $p->forma_pago ?? null);
-            $clave = strtoupper(trim($metodo)).'|'.strtoupper(trim((string) ($p->codigo_cuenta ?? '')));
-            $signo = strtoupper((string) $p->tipo_movimiento) === 'EGRESO' ? -1 : 1;
-            $out[$clave] ??= ['usd' => 0.0, 'bs' => 0.0];
-            $out[$clave]['usd'] += $signo * (float) $p->monto_usd;
-            $out[$clave]['bs'] += $signo * (float) $p->monto_bs;
-        }
-        foreach ($out as &$m) {
-            $m['usd'] = round($m['usd'], 2);
-            $m['bs'] = round($m['bs'], 2);
-        }
-
-        return $out;
-    }
-
     /** @param  array<string, mixed>  $row */
     private function huella(array $row): ?string
     {
