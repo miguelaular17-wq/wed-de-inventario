@@ -9,7 +9,7 @@ return [
     /*
      * Titulares que Tesorería elige para un lote de punto de venta (los mismos del registro de lotes POS).
      */
-    'titulares_punto_venta' => ['JRZ', 'DORAL', 'LNACEH', 'NUNES', 'EURONISSI', 'TECNO HOUSE'],
+    'titulares_punto_venta' => ['JRZ', 'DORAL', 'LNACEH', 'NUNES', 'EURONISSI', 'TECNO HOUSE', 'STORE GROUP'],
 
     /*
      * Orden OBLIGATORIO de bloques en el cuadre (todas las sedes):

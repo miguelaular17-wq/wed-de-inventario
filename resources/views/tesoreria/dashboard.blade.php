@@ -359,6 +359,7 @@
                     <option value="NUNES">NUNES</option>
                     <option value="EURONISSI">EURONISSI</option>
                     <option value="TECNO HOUSE">TECNO HOUSE</option>
+                    <option value="STORE GROUP">STORE GROUP</option>
                 </select>
             </div>
             <div style="margin-bottom: 16px;">
@@ -419,6 +420,7 @@
                     <option value="NUNES">NUNES</option>
                     <option value="EURONISSI">EURONISSI</option>
                     <option value="TECNO HOUSE">TECNO HOUSE</option>
+                    <option value="STORE GROUP">STORE GROUP</option>
                 </select>
             </div>
             <div style="margin-bottom: 16px;">
