@@ -78,10 +78,24 @@
     }
     .filters-grid {
         display: grid;
-        grid-template-columns: minmax(180px, 1.6fr) repeat(4, minmax(130px, 1fr)) 88px auto;
+        grid-template-columns: repeat(4, minmax(130px, 1fr)) 88px auto;
         gap: 10px;
         align-items: end;
     }
+    .filter-scan-bar {
+        margin-bottom: 10px;
+    }
+    .filters-mas { display: block; }
+    .filters-mas > summary {
+        display: none;
+        list-style: none;
+        cursor: pointer;
+        font-weight: 700;
+        font-size: 0.92rem;
+        padding: 4px 2px 8px;
+        color: #0f172a;
+    }
+    .filters-mas > summary::-webkit-details-marker { display: none; }
     .filter-item {
         display: flex;
         flex-direction: column;
@@ -452,16 +466,6 @@
         .filter-actions { grid-column: 1 / -1; justify-content: flex-start; }
     }
     .filters-bar-wrap { display: block; }
-    .filters-bar-wrap > summary {
-        display: none;
-        list-style: none;
-        cursor: pointer;
-        font-weight: 700;
-        font-size: 0.92rem;
-        padding: 4px 2px 8px;
-        color: #0f172a;
-    }
-    .filters-bar-wrap > summary::-webkit-details-marker { display: none; }
     .product-category, .product-code {
         overflow: hidden;
         text-overflow: ellipsis;
@@ -493,18 +497,18 @@
             margin-bottom: 12px;
             border-radius: 12px;
         }
-        .filters-bar-wrap > summary {
+        .filters-mas > summary {
             display: flex;
             justify-content: space-between;
             align-items: center;
         }
-        .filters-bar-wrap > summary::after {
+        .filters-mas > summary::after {
             content: 'Mostrar';
             font-size: 0.75rem;
             font-weight: 650;
             color: #1d4ed8;
         }
-        .filters-bar-wrap[open] > summary::after { content: 'Ocultar'; }
+        .filters-mas[open] > summary::after { content: 'Ocultar'; }
         .filters-grid,
         .filters-grid.is-cliente {
             grid-template-columns: 1fr;
@@ -590,16 +594,18 @@
     @endif
 
     <!-- Filtros -->
-    <details class="filters-bar filters-bar-wrap" open>
-        <summary>Filtros</summary>
+    <div class="filters-bar filters-bar-wrap">
         <form action="{{ $formAction }}" method="GET" id="form-filtros">
-            <div class="filters-grid {{ $modoCliente ? 'is-cliente' : '' }}">
-                @unless($modoCliente)
-                <div class="filter-item">
-                    <label>Buscar</label>
-                    <input type="text" name="search" class="filter-input" placeholder="Nombre o código..." value="{{ request('search') }}">
+            <div class="filter-item filter-scan-bar">
+                <label>Buscar</label>
+                <div class="filter-scan">
+                    <input type="text" name="search" id="catalogo-search" class="filter-input" placeholder="Nombre o código..." value="{{ request('search') }}" autocomplete="off">
+                    @include('partials.escaner_codigo', ['scanInput' => 'catalogo-search'])
                 </div>
-                @endunless
+            </div>
+            <details class="filters-mas" open>
+            <summary>Filtros</summary>
+            <div class="filters-grid {{ $modoCliente ? 'is-cliente' : '' }}">
                 <div class="filter-item">
                     <label>Categoría</label>
                     <select name="categoria" id="categoria" class="filter-input">
@@ -755,8 +761,9 @@
                     </button>
                 </div>
             </div>
+            </details>
         </form>
-    </details>
+    </div>
 
     <!-- Catálogo Grid -->
     @if($productos->isEmpty())
@@ -908,11 +915,15 @@
 
 <script>
 (function () {
-    const wrap = document.querySelector('.filters-bar-wrap');
+    const wrap = document.querySelector('.filters-mas');
     if (!wrap) return;
-    if (window.matchMedia('(max-width: 720px)').matches) {
-        wrap.removeAttribute('open');
-    }
+    const mq = window.matchMedia('(max-width: 720px)');
+    const ajustarFiltros = () => {
+        if (mq.matches) wrap.removeAttribute('open');
+        else wrap.setAttribute('open', '');
+    };
+    ajustarFiltros();
+    mq.addEventListener('change', ajustarFiltros);
 })();
 window.openCasheaFromCard = function (card) {
     if (!card) return;

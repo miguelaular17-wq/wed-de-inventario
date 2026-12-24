@@ -27,8 +27,6 @@ class CatalogoController extends Controller
     {
         abort_unless(hash_equals($this->clienteToken(), $token), 404);
 
-        $request->query->remove('search');
-        $request->request->remove('search');
         $request->merge(['solo_existencia' => '1']);
 
         return $this->renderCatalogo($request, true, $token);
@@ -462,7 +460,7 @@ class CatalogoController extends Controller
             $query->whereRaw('UPPER(TRIM(subcategoria)) IN ('.$placeholders.')', $subs);
         }
 
-        if (! $modoCliente && $request->filled('search')) {
+        if ($request->filled('search')) {
             $search = '%' . $request->search . '%';
             $query->where(function ($q) use ($search) {
                 $q->where('codigo', 'ilike', $search)

@@ -98,6 +98,7 @@
             autocomplete="off"
         >
     </div>
+    @include('partials.escaner_codigo', ['scanInput' => 'q'])
     @if($modoJrz)
         <label class="cat-dias-label" for="categoria">
             Categoría
