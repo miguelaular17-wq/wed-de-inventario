@@ -8,6 +8,11 @@ class CobranzaIndicatorService
 {
     public function calcular(Collection $registros, array $codigosPersonales = []): array
     {
+        // El corte de algunas sedes trae facturas ya pagadas. Esas filas no son deuda.
+        $registros = $registros
+            ->filter(fn ($registro) => (float) ($registro->saldo ?? 0) > 0.009)
+            ->values();
+
         $personales = collect($codigosPersonales)
             ->map(fn ($codigo) => $this->normalizar($codigo))
             ->filter()

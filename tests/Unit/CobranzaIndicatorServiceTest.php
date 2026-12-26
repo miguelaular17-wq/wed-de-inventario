@@ -78,4 +78,40 @@ class CobranzaIndicatorServiceTest extends TestCase
         $this->assertSame(40.0, $porEstatus['MOROSO']->total_saldo);
         $this->assertSame(0, $porEstatus['CRITICO']->total_clientes);
     }
+
+    public function test_no_cuenta_clientes_ni_saldos_ya_pagados(): void
+    {
+        $registros = collect([
+            (object) [
+                'id' => 1,
+                'sede_nombre' => 'CENTRO',
+                'codigo_cliente' => 'C-001',
+                'id_documento' => 'FAC-1',
+                'saldo' => 40,
+                'estatus' => 'MOROSO',
+            ],
+            (object) [
+                'id' => 2,
+                'sede_nombre' => 'CENTRO',
+                'codigo_cliente' => 'C-002',
+                'id_documento' => 'FAC-2',
+                'saldo' => 0,
+                'estatus' => 'CRITICO',
+            ],
+            (object) [
+                'id' => 3,
+                'sede_nombre' => 'CENTRO',
+                'codigo_cliente' => 'C-003',
+                'id_documento' => 'FAC-3',
+                'saldo' => -5,
+                'estatus' => 'RECIENTE',
+            ],
+        ]);
+
+        $resultado = (new CobranzaIndicatorService())->calcular($registros);
+
+        $this->assertSame(1, $resultado['total_clientes']);
+        $this->assertSame(1, $resultado['por_sede'][0]->total_clientes);
+        $this->assertSame(40.0, $resultado['total_saldo']);
+    }
 }
