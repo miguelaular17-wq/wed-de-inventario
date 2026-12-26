@@ -981,6 +981,40 @@ class CuadreCajaTest extends TestCase
         $this->assertSame(0.0, (float) ($porClave['FACCRED|']['diferencia'] ?? -1));
     }
 
+    public function test_consolidado_junta_debito_y_credito_en_un_solo_punto_de_venta(): void
+    {
+        $centro = CuadreCaja::create([
+            'sede' => 'CENTRO', 'id_cierre' => 88010, 'fecha_cierre' => '2026-12-24', 'codigo_caja' => 'CJA01',
+            'descripcion_caja' => 'CAJA CENTRO', 'usuario' => '100', 'usuario_nombre' => 'CAJERA CENTRO',
+            'estado' => 2, 'factor_cambio' => 800, 'estado_tesoreria' => 'pendiente',
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $centro->id, 'codigo_metodo' => 'TDD', 'forma_pago' => 'TARJ. DÉBITO',
+            'codigo_cuenta' => 'BAN01', 'cuenta' => 'BANESCO P.V. JRZ', 'en_dolares' => false,
+            'ingresos' => 5399824, 'ingresos_usd' => 6749.78,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $centro->id, 'codigo_metodo' => 'TDC', 'forma_pago' => 'TARJ. DE CRÉDITO BS',
+            'codigo_cuenta' => 'BAN01', 'cuenta' => 'BANESCO P.V. JRZ', 'en_dolares' => false,
+            'ingresos' => 39584, 'ingresos_usd' => 49.48,
+        ]);
+
+        $m = app(CuadreCajaService::class)->matrizDashboard(
+            \Carbon\Carbon::parse('2026-12-24'),
+            \Carbon\Carbon::parse('2026-12-24'),
+            null
+        );
+        $puntos = collect($m['filas'])->filter(fn ($f) => ($f['forma'] ?? '') === 'PUNTO DE VENTA');
+
+        $this->assertCount(1, $puntos);
+        $fila = $puntos->first();
+        $this->assertSame('TDD|PUNTOS', $fila['clave']);
+        $this->assertSame('Todos los puntos de venta', $fila['cuenta']);
+        $this->assertEqualsWithDelta(6799.26, (float) ($fila['por_columna']['CENTRO'] ?? 0), 0.01);
+        $this->assertEqualsWithDelta(6799.26, (float) ($fila['suite'] ?? 0), 0.01);
+        $this->assertFalse(collect($m['filas'])->contains(fn ($f) => ($f['clave'] ?? '') === 'TDC|PUNTOS'));
+    }
+
     public function test_cachea_mal_codificado_como_iphone_va_a_cashea_en_consolidado(): void
     {
         $nunes = CuadreCaja::create([

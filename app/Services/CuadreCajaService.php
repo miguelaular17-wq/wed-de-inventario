@@ -350,7 +350,8 @@ class CuadreCajaService
     }
 
     /**
-     * Junta filas sueltas de punto de venta (p. ej. TDD|3470) en TDD|PUNTOS.
+     * Junta filas sueltas de punto de venta (p. ej. TDD|3470, TDC) en una sola TDD|PUNTOS.
+     * Débito y crédito se cobran en el mismo punto: la cajera declara un solo total.
      *
      * @param  array<string, array<string, mixed>>  $filas
      * @return array<string, array<string, mixed>>
@@ -363,7 +364,7 @@ class CuadreCajaService
             $forma = mb_strtoupper(trim((string) ($fila['forma'] ?? $fila['forma_pago'] ?? '')), 'UTF-8');
             $cuenta = strtoupper((string) ($fila['codigo_cuenta'] ?? ''));
             $esPos = $cuenta === self::CUENTA_PUNTOS
-                || $metodo === 'TDD'
+                || in_array($metodo, ['TDD', 'TDC'], true)
                 || $forma === 'PUNTO DE VENTA'
                 || str_contains($forma, 'TARJ');
             if (! $esPos) {
@@ -371,9 +372,10 @@ class CuadreCajaService
 
                 continue;
             }
-            $clavePos = $this->clave($metodo !== '' ? $metodo : 'TDD', self::CUENTA_PUNTOS);
+            $clavePos = $this->clave('TDD', self::CUENTA_PUNTOS);
             if (! isset($destino[$clavePos])) {
                 $fila['clave'] = $clavePos;
+                $fila['codigo_metodo'] = 'TDD';
                 $fila['codigo_cuenta'] = self::CUENTA_PUNTOS;
                 $fila['cuenta'] = 'Todos los puntos de venta';
                 $fila['forma'] = 'PUNTO DE VENTA';
@@ -413,15 +415,16 @@ class CuadreCajaService
             return null;
         }
         $formaVisible = $this->etiquetaDashboard($forma);
-        // TDD / etiqueta PUNTO DE VENTA: una sola fila (evita cuentas sueltas tipo TDD|3470).
+        // TDD, TDC y etiqueta PUNTO DE VENTA: una sola fila (el crédito entra en el mismo punto).
         $esPos = ! empty($linea['punto_venta']) || ! empty($linea['agrupada'])
             || (($linea['codigo_cuenta'] ?? '') === self::CUENTA_PUNTOS)
-            || $metodo === 'TDD'
+            || in_array(strtoupper($metodo), ['TDD', 'TDC'], true)
             || $formaVisible === 'PUNTO DE VENTA'
             || $this->esPuntoDeVenta($metodo, $linea['forma_pago'] ?? null, $linea['cuenta'] ?? null);
         $transfDash = $this->cuentaTransferenciaDashboard($metodo);
         if ($esPos) {
-            $clave = $this->clave($metodo, self::CUENTA_PUNTOS);
+            $clave = $this->clave('TDD', self::CUENTA_PUNTOS);
+            $formaVisible = 'PUNTO DE VENTA';
             $cuentaDash = 'Todos los puntos de venta';
         } elseif ($transfDash !== null) {
             $clave = $this->clave($metodo, $transfDash);
@@ -1410,7 +1413,7 @@ class CuadreCajaService
     {
         $noSuman = config('cuadre_caja.metodos_no_suman', []);
         $filas = [];
-        $posHecho = [];
+        $posHecho = false;
         $transfHecho = [];
 
         foreach ($this->formasDelCuadre($sede) as $f) {
@@ -1424,18 +1427,18 @@ class CuadreCajaService
             }
             $formaVisible = $this->etiquetaDashboard($forma);
             if (! empty($f['punto_venta']) && empty($f['en_dolares'])) {
-                if (isset($posHecho[$metodo])) {
+                if ($posHecho) {
                     continue;
                 }
-                $posHecho[$metodo] = true;
-                $clave = $this->clave($metodo, self::CUENTA_PUNTOS);
+                $posHecho = true;
+                $clave = $this->clave('TDD', self::CUENTA_PUNTOS);
                 $filas[$clave] = [
                     'clave' => $clave,
                     'orden_clave' => (string) $f['clave'],
-                    'codigo_metodo' => $metodo,
+                    'codigo_metodo' => 'TDD',
                     'codigo_cuenta' => self::CUENTA_PUNTOS,
-                    'forma_pago' => $formaVisible,
-                    'forma' => $formaVisible,
+                    'forma_pago' => 'PUNTO DE VENTA',
+                    'forma' => 'PUNTO DE VENTA',
                     'cuenta' => 'Todos los puntos de venta',
                     'por_columna' => [],
                     'suite' => 0.0,
