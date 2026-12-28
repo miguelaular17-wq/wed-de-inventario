@@ -322,7 +322,7 @@ class TesoreriaCajaController extends Controller
         }
         $data['tipo_gasto'] = $tipoGasto !== '' ? $tipoGasto : null;
         $data['beneficiario'] = ($t = trim((string) ($data['beneficiario'] ?? ''))) !== '' ? $t : null;
-        $data['sede'] = ($t = trim((string) ($data['sede'] ?? ''))) !== '' ? strtoupper($t) : null;
+        $data['sede'] = $this->sedeGastoJrz($data['sede'] ?? null);
         $data['placa_vehiculo'] = ($t = trim((string) ($data['placa_vehiculo'] ?? ''))) !== '' ? mb_strtoupper($t, 'UTF-8') : null;
 
         /** @var TesoreriaCaja $cajaPreview */
@@ -568,7 +568,7 @@ class TesoreriaCajaController extends Controller
             $datos['titular_receptor'] = $mov->beneficiario;
         }
         if (Schema::hasColumn('flujo_cajas', 'sede')) {
-            $datos['sede'] = $mov->sede;
+            $datos['sede'] = $this->sedeGastoJrz($mov->sede);
         }
         if (Schema::hasColumn('flujo_cajas', 'placa_vehiculo')) {
             $datos['placa_vehiculo'] = $mov->placa_vehiculo;
@@ -806,5 +806,21 @@ class TesoreriaCajaController extends Controller
         }
 
         return (float) $valor;
+    }
+
+    /** El depósito de JRZ se guarda como JRZ. */
+    private function sedeGastoJrz(mixed $sede): ?string
+    {
+        $sede = trim((string) $sede);
+        if ($sede === '') {
+            return null;
+        }
+        $clave = mb_strtoupper($sede, 'UTF-8');
+        $clave = str_replace(['Á', 'É', 'Í', 'Ó', 'Ú'], ['A', 'E', 'I', 'O', 'U'], $clave);
+        if ($clave === 'DEPOSITO') {
+            return 'JRZ';
+        }
+
+        return $clave;
     }
 }

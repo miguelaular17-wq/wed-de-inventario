@@ -284,7 +284,7 @@ class EstadoResultadosService
     }
 
     /**
-     * Bucket interno (no es sede ni columna): gastos sin sede / admin / depósito.
+     * Bucket interno (no es sede ni columna): gastos sin sede o de administración.
      * Solo se suman en GRUPO PALACIO (_TOTAL).
      */
     public const COL_SIN_SEDE = '_SIN_SEDE';
@@ -822,7 +822,7 @@ class EstadoResultadosService
             return 'ADMON';
         }
         if ($s === 'DEPÓSITO' || $s === 'DEPOSITO') {
-            return 'ADMON';
+            return 'JRZ';
         }
 
         return $s;
@@ -904,7 +904,7 @@ class EstadoResultadosService
             ->get(['sede', 'inventario_inicial', 'inventario_final']);
 
         foreach ($rows as $row) {
-            $sede = strtoupper(trim((string) $row->sede));
+            $sede = $this->normalizarSede((string) $row->sede);
             if ($this->esColumnaNoSede($sede) || $sede === 'ADMON') {
                 continue;
             }

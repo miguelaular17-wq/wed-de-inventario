@@ -66,6 +66,15 @@ class EstadoResultadosProrrateoTest extends TestCase
         $this->assertEqualsWithDelta(50.0, $mapa['_TOTAL'], 0.01);
     }
 
+    public function test_deposito_cuenta_como_jrz(): void
+    {
+        $svc = $this->service();
+        $this->assertSame('JRZ', $this->invoke($svc, 'normalizarSede', ['DEPÓSITO']));
+        $this->assertSame('JRZ', $this->invoke($svc, 'normalizarSede', ['DEPOSITO']));
+        $this->assertSame('JRZ', $this->invoke($svc, 'normalizarSede', ['Depósito']));
+        $this->assertSame('ADMON', $this->invoke($svc, 'normalizarSede', ['ADMON']));
+    }
+
     public function test_grupo_area_se_detecta_por_tipo_o_clave(): void
     {
         $svc = $this->service();

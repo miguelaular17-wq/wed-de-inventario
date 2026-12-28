@@ -135,7 +135,7 @@ class CuentaPorPagarController extends Controller
             'beneficiario' => trim($data['beneficiario']),
             'tipo_gasto' => $data['tipo_gasto'],
             'motivo' => trim((string) ($data['motivo'] ?? '')) ?: null,
-            'sede' => $data['sede'] ?: null,
+            'sede' => $this->sedeGastoJrz($data['sede'] ?? null),
             'moneda' => $data['moneda'],
             'monto_total' => $total,
             'monto_pagado' => 0,
@@ -172,5 +172,21 @@ class CuentaPorPagarController extends Controller
         }
 
         return redirect()->route('finanzas.flujo_caja', ['pagar_cuenta' => $cuenta->id]);
+    }
+
+    /** El depósito de JRZ se guarda como JRZ. */
+    private function sedeGastoJrz(mixed $sede): ?string
+    {
+        $sede = trim((string) $sede);
+        if ($sede === '') {
+            return null;
+        }
+        $clave = mb_strtoupper($sede, 'UTF-8');
+        $clave = str_replace(['Á', 'É', 'Í', 'Ó', 'Ú'], ['A', 'E', 'I', 'O', 'U'], $clave);
+        if ($clave === 'DEPOSITO') {
+            return 'JRZ';
+        }
+
+        return $clave;
     }
 }

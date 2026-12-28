@@ -592,6 +592,36 @@ class FinanzasController extends Controller
                 ->all();
         }
         $tiposGastoPatrimonio = \App\Models\Patrimonial\PatTransaccion::categorias()['gasto'] ?? [];
+
+        $egresosTransito = collect();
+        if (\Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'en_transito')) {
+            $egresosTransito = FlujoCaja::query()
+                ->vigentes()
+                ->where('oculto', false)
+                ->where('tipo', 'egreso')
+                ->where('en_transito', true)
+                ->orderBy('fecha')
+                ->orderBy('id')
+                ->get();
+        }
+        $fechaMovimiento = function ($mov) {
+            $fecha = $mov->fecha;
+
+            return $fecha instanceof \DateTimeInterface ? $fecha->format('Y-m-d') : substr((string) $fecha, 0, 10);
+        };
+        $transitoFuera = $egresosTransito->filter(function ($mov) use ($fechaMovimiento, $fecha_desde, $fecha_hasta) {
+            $fecha = $fechaMovimiento($mov);
+
+            return $fecha < $fecha_desde || $fecha > $fecha_hasta;
+        })->values();
+        $transitoFueraRealizados = $transitoFuera
+            ->filter(fn ($mov) => ($mov->categoria_egreso === 'egreso_realizado' || $mov->categoria_egreso === null || $mov->categoria_egreso === '') && ! $esIntl($mov))
+            ->values();
+        $transitoFueraOtros = $transitoFuera->where('categoria_egreso', 'otros_egresos')->values();
+        $transitoFueraTraslados = $transitoFuera->where('categoria_egreso', 'traslados')->values();
+        $transitoFueraDivisas = $transitoFuera
+            ->filter(fn ($mov) => $mov->categoria_egreso === 'egreso_divisas' || ($mov->categoria_egreso === 'egreso_realizado' && $esIntl($mov)))
+            ->values();
         
         Profiler::start('FinanzasController::flujoCaja Blade render');
         $result = view('finanzas.flujo_caja', compact(
@@ -615,7 +645,12 @@ class FinanzasController extends Controller
             'empleadosServicioTecnico',
             'cuentas_por_pagar',
             'propiedadesPatrimonio',
-            'tiposGastoPatrimonio'
+            'tiposGastoPatrimonio',
+            'egresosTransito',
+            'transitoFueraRealizados',
+            'transitoFueraOtros',
+            'transitoFueraTraslados',
+            'transitoFueraDivisas'
         ) + ['soloAvances' => (bool) auth()->user()?->soloAvances()]);
         Profiler::stop('FinanzasController::flujoCaja Blade render');
 
@@ -768,13 +803,15 @@ class FinanzasController extends Controller
                     ->with('cliente')
                     ->find($data['nomina_empleado_id'] ?? 0);
 
-                if (! $empleadoServicioTecnico) {
+                if (! $empleadoServicioTecnico && ! $request->boolean('en_transito')) {
                     return back()
                         ->withInput()
                         ->with('error', 'Selecciona el empleado de Servicio Técnico al que corresponde este egreso.');
                 }
 
-                $data['beneficiario'] = $empleadoServicioTecnico->nombre();
+                if ($empleadoServicioTecnico) {
+                    $data['beneficiario'] = $empleadoServicioTecnico->nombre();
+                }
             }
 
             if ($data['categoria_egreso'] === 'traslados') {
@@ -915,6 +952,12 @@ class FinanzasController extends Controller
                     ->with('error', 'El egreso 058 debe tener un monto USD o un monto Bs con tasa de cambio para descontarlo de la comisión.');
             }
 
+            if ($request->boolean('en_transito') && (float) ($calc_usd ?? 0) <= 0 && (float) ($monto_bs ?? 0) <= 0) {
+                return back()
+                    ->withInput()
+                    ->with('error', 'Un egreso en tránsito necesita el banco y el monto, para que salga en el reporte del día.');
+            }
+
             if ($esTodoticket) {
                 $diferencial_cambiario = 0;
             } elseif ($diferencial_cambiario === null && $data['categoria_egreso'] !== 'traslados' && $data['categoria_egreso'] !== 'egreso_divisas' && $tasa_bcv > 0) {
@@ -942,6 +985,8 @@ class FinanzasController extends Controller
             if ($errorAsiento) {
                 return redirect()->back()->withInput()->with('error', $errorAsiento);
             }
+            $data['tipo_gasto'] = $this->tipoGastoSegunAsiento($asiento, $data['tipo_gasto'] ?? null);
+            $data['sede'] = $this->sedeSegunAsiento($asiento, $data['sede'] ?? null);
 
             $cuentaPorPagarId = null;
             if (\Illuminate\Support\Facades\Schema::hasTable('cuentas_por_pagar')) {
@@ -958,7 +1003,7 @@ class FinanzasController extends Controller
             }
 
             \Illuminate\Support\Facades\DB::transaction(function () use (
-                $data, $banco, $titular, $categoria_cuenta, $banco_receptor, $titular_receptor,
+                $request, $data, $banco, $titular, $categoria_cuenta, $banco_receptor, $titular_receptor,
                 $calc_usd, $tasa_cambio, $diferencial_cambiario, $monto_bs, $comision,
                 $empleadoServicioTecnico, $esTodoticket, $esFacturaFiscal, $detalleTodoticket,
                 $comprobante_url, $comprobantes_arr, $asiento, &$cuentaPorPagarId
@@ -995,6 +1040,9 @@ class FinanzasController extends Controller
                 ];
                 if (\Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'es_factura_fiscal')) {
                     $payload['es_factura_fiscal'] = $esFacturaFiscal;
+                }
+                if (\Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'en_transito')) {
+                    $payload['en_transito'] = $request->boolean('en_transito');
                 }
                 if ($asiento && \Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'asiento')) {
                     $payload['asiento'] = $asiento;
@@ -1095,6 +1143,10 @@ class FinanzasController extends Controller
      */
     private function aplicarDiferenciaGastoACobranza(FlujoCaja $flujo, array $data, float $pagoUsd, array $itemsGf): void
     {
+        if (! empty($flujo->en_transito)) {
+            return;
+        }
+
         $totalGasto = 0.0;
         foreach ($itemsGf as $item) {
             $totalGasto += (float) ($item['monto'] ?? 0);
@@ -1207,7 +1259,7 @@ class FinanzasController extends Controller
 
     /**
      * Asiento contable del egreso, en $: el debe es la cuenta (banco · titular), el motivo y el monto
-     * del egreso; se reparte en uno o varios haber (detalle, monto y opcionalmente beneficiario / sede / tipo de gasto / placa).
+     * del egreso; se reparte en uno o varios haber (detalle, monto y opcionalmente sede / tipo de gasto).
      *
      * @return array{0: ?array{debe: array{cuenta: string, detalle: ?string, monto: float}, haber: list<array{detalle: string, monto: float, beneficiario?: string, sede?: string, tipo_gasto?: string, placa?: string, propiedad_id?: int, pat_categoria?: string}>}, 1: ?string}
      */
@@ -1219,6 +1271,7 @@ class FinanzasController extends Controller
         $detalle = fn ($v) => trim((string) $v) !== '' ? mb_substr(trim((string) $v), 0, 255) : null;
         $monto = fn ($v) => round((float) str_replace(',', '.', (string) $v), 2);
         $categoriasPat = \App\Models\Patrimonial\PatTransaccion::categorias()['gasto'] ?? [];
+        $borrador = $request->boolean('en_transito');
 
         $debe = [
             'cuenta' => mb_strtoupper(trim(trim((string) $banco).' · '.trim((string) $titular), ' ·'), 'UTF-8'),
@@ -1226,13 +1279,13 @@ class FinanzasController extends Controller
             'monto' => round($montoUsd, 2),
         ];
         if ($debe['monto'] <= 0) {
-            return [null, 'Asiento contable: el egreso necesita su monto en $ (o Bs con tasa) para el debe.'];
+            return $borrador ? [null, null] : [null, 'Asiento contable: el egreso necesita su monto en $ (o Bs con tasa) para el debe.'];
         }
         if ($debe['cuenta'] === '') {
-            return [null, 'Asiento contable: elige el Banco y Titular del egreso, es la cuenta del debe.'];
+            return $borrador ? [null, null] : [null, 'Asiento contable: elige el Banco y Titular del egreso, es la cuenta del haber.'];
         }
-
         $haber = [];
+        $incompleto = false;
         foreach ((array) $request->input('asiento_haber', []) as $fila) {
             if (! is_array($fila)) {
                 continue;
@@ -1242,10 +1295,13 @@ class FinanzasController extends Controller
                 continue;
             }
             if ($linea['detalle'] === null || $linea['monto'] <= 0) {
-                return [null, 'Asiento contable: cada haber necesita su detalle y su monto en $.'];
+                if (! $borrador) {
+                    return [null, 'Asiento contable: cada debe necesita su descripción y su monto en $.'];
+                }
+                $incompleto = true;
             }
             $beneficiario = $detalle($fila['beneficiario'] ?? '');
-            $sede = $detalle($fila['sede'] ?? '');
+            $sede = $this->sedeGastoJrz($detalle($fila['sede'] ?? ''));
             $tipoGasto = $detalle($fila['tipo_gasto'] ?? '');
             $placa = $detalle($fila['placa'] ?? $fila['placa_vehiculo'] ?? '');
             if ($beneficiario !== null) {
@@ -1266,32 +1322,101 @@ class FinanzasController extends Controller
                 $propiedadId = (int) ($fila['propiedad_id'] ?? 0);
                 $patCategoria = trim((string) ($fila['pat_categoria'] ?? ''));
                 if ($propiedadId <= 0) {
-                    return [null, 'Asiento contable: si el haber va a una vivienda de patrimonio, elige la vivienda.'];
+                    if (! $borrador) {
+                        return [null, 'Asiento contable: si el haber va a una vivienda de patrimonio, elige la vivienda.'];
+                    }
+                    $incompleto = true;
+                } elseif (! in_array($patCategoria, $categoriasPat, true)) {
+                    if (! $borrador) {
+                        return [null, 'Asiento contable: si el haber va a una vivienda de patrimonio, elige el tipo de gasto.'];
+                    }
+                    $incompleto = true;
+                } else {
+                    $linea['propiedad_id'] = $propiedadId;
+                    $linea['pat_categoria'] = $patCategoria;
                 }
-                if (! in_array($patCategoria, $categoriasPat, true)) {
-                    return [null, 'Asiento contable: si el haber va a una vivienda de patrimonio, elige el tipo de gasto.'];
-                }
-                $linea['propiedad_id'] = $propiedadId;
-                $linea['pat_categoria'] = $patCategoria;
             }
 
             $haber[] = $linea;
         }
         if ($haber === []) {
-            return [null, 'Asiento contable: agrega al menos un haber.'];
+            if (! $borrador) {
+                return [null, 'Asiento contable: agrega al menos un debe.'];
+            }
+            $incompleto = true;
         }
         $totalHaber = round(array_sum(array_column($haber, 'monto')), 2);
         if (abs($totalHaber - $debe['monto']) > 0.01) {
-            return [null, 'Asiento contable: el haber ($'.number_format($totalHaber, 2, ',', '.').') no cuadra con el debe ($'.number_format($debe['monto'], 2, ',', '.').').'];
+            if (! $borrador) {
+                return [null, 'Asiento contable: el debe ($'.number_format($totalHaber, 2, ',', '.').') no cuadra con el haber ($'.number_format($debe['monto'], 2, ',', '.').').'];
+            }
+            $incompleto = true;
         }
 
-        return [['debe' => $debe, 'haber' => $haber], null];
+        $asiento = ['debe' => $debe, 'haber' => $haber];
+        if ($incompleto) {
+            $asiento['borrador'] = true;
+        }
+
+        return [$asiento, null];
+    }
+
+    /** Un solo tipo en el asiento queda en el egreso; si hay varios, el tipo pasa a VARIOS. */
+    private function tipoGastoSegunAsiento(?array $asiento, ?string $tipoActual): ?string
+    {
+        if (! $asiento) {
+            return $tipoActual;
+        }
+        $tipos = [];
+        foreach ($asiento['haber'] ?? [] as $linea) {
+            $tipo = trim((string) ($linea['tipo_gasto'] ?? ''));
+            if ($tipo !== '') {
+                $tipos[$tipo] = true;
+            }
+        }
+        $tipos = array_keys($tipos);
+        if (count($tipos) > 1) {
+            return 'VARIOS';
+        }
+        if (count($tipos) === 1) {
+            return $tipos[0];
+        }
+
+        return $tipoActual;
+    }
+
+    /** Una sola sede en el asiento queda en el egreso; si hay varias, la sede pasa a VARIOS. */
+    private function sedeSegunAsiento(?array $asiento, ?string $sedeActual): ?string
+    {
+        if (! $asiento) {
+            return $this->sedeGastoJrz($sedeActual) ?? $sedeActual;
+        }
+        $sedes = [];
+        foreach ($asiento['haber'] ?? [] as $linea) {
+            $sede = $this->sedeGastoJrz(trim((string) ($linea['sede'] ?? '')));
+            if ($sede !== null && $sede !== '') {
+                $sedes[$sede] = true;
+            }
+        }
+        $sedes = array_keys($sedes);
+        if (count($sedes) > 1) {
+            return 'VARIOS';
+        }
+        if (count($sedes) === 1) {
+            return $sedes[0];
+        }
+
+        return $this->sedeGastoJrz($sedeActual) ?? $sedeActual;
     }
 
     /** Refleja en caja de Cobranza los haberes marcados como vivienda de patrimonio. */
     private function sincronizarPatrimonioAsiento(FlujoCaja $flujo, ?array $asiento): void
     {
-        $haber = is_array($asiento) ? (array) ($asiento['haber'] ?? []) : [];
+        if (! empty($asiento['borrador'])) {
+            $haber = [];
+        } else {
+            $haber = is_array($asiento) ? (array) ($asiento['haber'] ?? []) : [];
+        }
         app(\App\Services\Cobranza\CobranzaFlujoService::class)
             ->sincronizarPatrimonioDesdeAsientoFinanzas($flujo, $haber, auth()->user());
     }
@@ -1403,16 +1528,30 @@ class FinanzasController extends Controller
         return null;
     }
 
-    private function sedeEgresoServicioTecnico(array $data, ?NominaEmpleado $empleado): ?string
+    /** El depósito de JRZ se guarda como JRZ, para que el estado de resultados lo tome en esa sede. */
+    private function sedeGastoJrz(?string $sede): ?string
     {
-        $sede = trim((string) ($data['sede'] ?? ''));
-        if ($sede !== '') {
-            return strtoupper($sede);
+        $sede = trim((string) $sede);
+        if ($sede === '') {
+            return null;
+        }
+        $clave = mb_strtoupper($sede, 'UTF-8');
+        $clave = str_replace(['Á', 'É', 'Í', 'Ó', 'Ú'], ['A', 'E', 'I', 'O', 'U'], $clave);
+        if ($clave === 'DEPOSITO') {
+            return 'JRZ';
         }
 
-        $sedeEmpleado = trim((string) ($empleado?->sede ?? ''));
+        return $clave;
+    }
 
-        return $sedeEmpleado !== '' ? strtoupper($sedeEmpleado) : null;
+    private function sedeEgresoServicioTecnico(array $data, ?NominaEmpleado $empleado): ?string
+    {
+        $sede = $this->sedeGastoJrz($data['sede'] ?? null);
+        if ($sede !== null) {
+            return $sede;
+        }
+
+        return $this->sedeGastoJrz($empleado?->sede);
     }
 
     public function updateEgreso(Request $request, $id)
@@ -1507,10 +1646,12 @@ class FinanzasController extends Controller
                 ->where('es_servicio_tecnico', true)
                 ->with('cliente')
                 ->find($data['nomina_empleado_id'] ?? $egreso->nomina_empleado_id);
-            if (! $empleadoServicioTecnico) {
+            if (! $empleadoServicioTecnico && ! $request->boolean('en_transito')) {
                 return back()->withInput()->with('error', 'Selecciona el empleado de Servicio Técnico al que corresponde este egreso.');
             }
-            $titular_receptor = $empleadoServicioTecnico->nombre();
+            if ($empleadoServicioTecnico) {
+                $titular_receptor = $empleadoServicioTecnico->nombre();
+            }
         } elseif ($categoria !== 'traslados') {
             $banco_receptor = null;
             $titular_receptor = trim((string) ($data['beneficiario'] ?? '')) ?: null;
@@ -1533,6 +1674,11 @@ class FinanzasController extends Controller
             return back()
                 ->withInput()
                 ->with('error', 'El egreso 058 debe tener un monto USD o un monto Bs con tasa de cambio para descontarlo de la comisión.');
+        }
+        if ($request->boolean('en_transito') && (float) ($calc_usd ?? 0) <= 0 && (float) ($monto_bs ?? 0) <= 0) {
+            return back()
+                ->withInput()
+                ->with('error', 'Un egreso en tránsito necesita el banco y el monto, para que salga en el reporte del día.');
         }
 
         // Manage comprobantes array: start from existing
@@ -1562,12 +1708,17 @@ class FinanzasController extends Controller
         if ($errorAsiento) {
             return back()->withInput()->with('error', $errorAsiento);
         }
+        $data['tipo_gasto'] = $this->tipoGastoSegunAsiento($asiento, $data['tipo_gasto'] ?? null);
+        $data['sede'] = $this->sedeSegunAsiento($asiento, $data['sede'] ?? null);
 
         $old_fecha = $egreso->fecha;
 
         $cambios = [];
         if (\Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'asiento')) {
             $cambios['asiento'] = $asiento;
+        }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'en_transito')) {
+            $cambios['en_transito'] = $request->boolean('en_transito');
         }
 
         $egreso->update($cambios + [

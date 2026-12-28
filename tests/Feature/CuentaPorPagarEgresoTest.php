@@ -162,6 +162,119 @@ class CuentaPorPagarEgresoTest extends TestCase
         $this->assertSame('V-1', $mov->desglose[0]['cedula']);
     }
 
+    public function test_asiento_con_varios_tipos_de_gasto_marca_el_egreso_como_varios(): void
+    {
+        $user = $this->finanzasUser();
+        $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload([
+            'asiento_activo' => 1,
+            'tipo_gasto' => '003 - ALQUILERES',
+            'asiento_haber' => [
+                ['detalle' => 'Alquiler', 'monto' => 60, 'tipo_gasto' => '003 - ALQUILERES', 'sede' => 'CENTRO'],
+                ['detalle' => 'Internet', 'monto' => 40, 'tipo_gasto' => '014 - GASTOS INTERNET TIENDAS', 'sede' => 'DORAL'],
+            ],
+        ]))->assertSessionMissing('error');
+
+        $mov = FlujoCaja::query()->firstOrFail();
+        $this->assertSame('VARIOS', $mov->tipo_gasto);
+        $this->assertSame('VARIOS', $mov->sede);
+
+        $this->actingAs($user)->post(route('finanzas.update_egreso', $mov->id), $this->egresoPayload([
+            'asiento_activo' => 1,
+            'tipo_gasto' => 'VARIOS',
+            'sede' => 'VARIOS',
+            'asiento_haber' => [
+                ['detalle' => 'Alquiler', 'monto' => 100, 'tipo_gasto' => '003 - ALQUILERES', 'sede' => 'CENTRO'],
+            ],
+        ]))->assertSessionMissing('error');
+
+        $this->assertSame('003 - ALQUILERES', $mov->fresh()->tipo_gasto);
+        $this->assertSame('CENTRO', $mov->fresh()->sede);
+    }
+
+    public function test_egreso_en_transito_sale_en_el_dia_y_se_puede_terminar_despues(): void
+    {
+        $user = $this->finanzasUser();
+        $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload([
+            'en_transito' => 1,
+            'tipo_gasto' => null,
+            'motivo' => 'Falta el asiento',
+            'asiento_activo' => 1,
+            'asiento_haber' => [
+                ['detalle' => 'Alquiler', 'monto' => 40],
+            ],
+        ]))->assertSessionMissing('error');
+
+        $mov = FlujoCaja::query()->firstOrFail();
+        $this->assertTrue((bool) $mov->en_transito);
+        $this->assertSame('100.00', number_format((float) $mov->monto_usd, 2, '.', ''));
+        $this->assertTrue((bool) ($mov->asiento['borrador'] ?? false));
+
+        $delDia = FlujoCaja::query()
+            ->whereBetween('fecha', ['2026-09-05', '2026-09-05'])
+            ->where('oculto', false)
+            ->vigentes()
+            ->where('id', $mov->id)
+            ->first();
+        $this->assertNotNull($delDia);
+        $this->assertTrue((bool) $delDia->en_transito);
+        $this->assertEquals(100, (float) $delDia->monto_usd);
+
+        $pendientesOtroDia = FlujoCaja::query()
+            ->vigentes()
+            ->where('oculto', false)
+            ->where('tipo', 'egreso')
+            ->where('en_transito', true)
+            ->where('id', $mov->id)
+            ->exists();
+        $this->assertTrue($pendientesOtroDia);
+        $this->assertFalse(
+            FlujoCaja::query()->whereBetween('fecha', ['2026-09-06', '2026-09-06'])->where('id', $mov->id)->exists()
+        );
+
+        $this->actingAs($user)->post(route('finanzas.update_egreso', $mov->id), $this->egresoPayload([
+            'tipo_gasto' => '003 - ALQUILERES',
+            'motivo' => 'Asiento completo',
+            'asiento_activo' => 1,
+            'asiento_haber' => [
+                ['detalle' => 'Alquiler', 'monto' => 100, 'tipo_gasto' => '003 - ALQUILERES', 'sede' => 'CENTRO'],
+            ],
+        ]))->assertSessionMissing('error');
+
+        $mov->refresh();
+        $this->assertFalse((bool) $mov->en_transito);
+        $this->assertSame('003 - ALQUILERES', $mov->tipo_gasto);
+        $this->assertArrayNotHasKey('borrador', $mov->asiento ?? []);
+    }
+
+    public function test_sede_deposito_se_guarda_como_jrz(): void
+    {
+        $user = $this->finanzasUser();
+        $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload([
+            'sede' => 'DEPÓSITO',
+            'asiento_activo' => 1,
+            'asiento_haber' => [
+                ['detalle' => 'Almacén', 'monto' => 100, 'sede' => 'DEPOSITO', 'tipo_gasto' => 'Compras'],
+            ],
+        ]))->assertSessionMissing('error');
+
+        $mov = FlujoCaja::query()->firstOrFail();
+        $this->assertSame('JRZ', $mov->sede);
+        $this->assertSame('JRZ', $mov->asiento['haber'][0]['sede']);
+    }
+
+    public function test_asiento_incompleto_sigue_rechazado_si_el_egreso_no_esta_en_transito(): void
+    {
+        $user = $this->finanzasUser();
+        $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload([
+            'asiento_activo' => 1,
+            'asiento_haber' => [
+                ['detalle' => 'Alquiler', 'monto' => 40],
+            ],
+        ]))->assertSessionHas('error');
+
+        $this->assertSame(0, FlujoCaja::query()->count());
+    }
+
     public function test_haber_patrimonial_se_refleja_en_caja_de_cobranza(): void
     {
         $this->ensureCobranzaYPatrimonial();
@@ -455,6 +568,7 @@ class CuentaPorPagarEgresoTest extends TestCase
             'comprobantes' => fn (Blueprint $table) => $table->text('comprobantes')->nullable(),
             'desglose' => fn (Blueprint $table) => $table->text('desglose')->nullable(),
             'asiento' => fn (Blueprint $table) => $table->text('asiento')->nullable(),
+            'en_transito' => fn (Blueprint $table) => $table->boolean('en_transito')->default(false),
             'es_todoticket' => fn (Blueprint $table) => $table->boolean('es_todoticket')->default(false),
             'detalle_todoticket' => fn (Blueprint $table) => $table->text('detalle_todoticket')->nullable(),
             'cuenta_por_pagar_id' => fn (Blueprint $table) => $table->unsignedBigInteger('cuenta_por_pagar_id')->nullable(),

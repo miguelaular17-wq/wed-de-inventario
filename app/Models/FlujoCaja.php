@@ -15,7 +15,7 @@ class FlujoCaja extends Model
         'es_todoticket', 'detalle_todoticket', 'es_factura_fiscal',
         'sede', 'placa_vehiculo', 'oculto', 'comprobante_url',
         'desglose', 'asiento', 'comprobantes', 'cuenta_por_pagar_id',
-        'anulado', 'anulado_motivo', 'anulado_at', 'conciliar_en', 'origen',
+        'anulado', 'anulado_motivo', 'anulado_at', 'conciliar_en', 'origen', 'en_transito',
     ];
 
     /** Copia oculta de un movimiento del flujo de caja de Cobranza: solo existe para la conciliación. */
@@ -75,6 +75,7 @@ class FlujoCaja extends Model
         'detalle_todoticket' => 'array',
         'es_todoticket' => 'boolean',
         'es_factura_fiscal' => 'boolean',
+        'en_transito' => 'boolean',
         'anulado' => 'boolean',
         'anulado_at' => 'datetime',
     ];

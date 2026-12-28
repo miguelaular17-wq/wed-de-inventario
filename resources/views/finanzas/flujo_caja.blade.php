@@ -760,6 +760,11 @@
             <option value="1">Con factura fiscal</option>
             <option value="0">Sin factura fiscal</option>
         </select>
+        <select id="filtro-transito" onchange="aplicarFiltros()" style="flex:1; min-width:150px; padding:7px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:0.875rem; background:#f8fafc;">
+            <option value="">Tránsito: todos</option>
+            <option value="1">Solo en tránsito</option>
+            <option value="0">Ya completos</option>
+        </select>
         <button type="button" onclick="limpiarFiltros()" style="padding:7px 14px; background:#f1f5f9; color:#475569; border:1px solid #e2e8f0; border-radius:7px; font-size:0.85rem; cursor:pointer; font-weight:600;">Limpiar</button>
         <span id="filtro-contador" style="font-size:0.8rem; color:#64748b; margin-left:4px;"></span>
     </div>
@@ -781,8 +786,10 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @forelse($egresos_realizados as $mov)
-                        <tr data-egreso-cat="egreso_realizado" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}">
+                    @php $filasEgresosRealizados = $egresos_realizados->concat($transitoFueraRealizados ?? collect()); @endphp
+                    @forelse($filasEgresosRealizados as $mov)
+                        @php $fueraRango = substr((string) $mov->fecha, 0, 10) < $fecha_desde || substr((string) $mov->fecha, 0, 10) > $fecha_hasta; @endphp
+                        <tr data-egreso-cat="egreso_realizado" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}" data-transito="{{ !empty($mov->en_transito) ? '1' : '0' }}" data-fuera-rango="{{ $fueraRango ? '1' : '0' }}" @if($fueraRango) style="display:none;" @endif>
                             <td>{{ $mov->fecha }}</td>
                             <td>
                                 <div style="display: flex; gap: 15px; align-items: center;">
@@ -806,6 +813,9 @@
                                 @endif
                                 @if(!empty($mov->es_factura_fiscal))
                                     <span style="display:inline-block;margin-left:4px;background:#ede9fe;color:#5b21b6;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Factura fiscal</span>
+                                @endif
+                                @if(!empty($mov->en_transito))
+                                    <span style="display:inline-block;margin-left:4px;background:#ffedd5;color:#9a3412;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Tránsito</span>
                                 @endif
                             </td>
                             <td>
@@ -894,7 +904,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr>
+                        <tr data-vacio="1">
                             <td colspan="10" style="text-align: center; padding: 30px; color: var(--muted);">No hay egresos realizados.</td>
                         </tr>
                     @endforelse
@@ -937,6 +947,16 @@
     </div>
 
 @endunless
+    @if($soloAvances ?? false)
+    <div id="barra-filtros-egresos" style="background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:12px 16px; margin:20px 0 14px; display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+        <select id="filtro-transito" onchange="aplicarFiltros()" style="min-width:180px; padding:7px 10px; border:1px solid #cbd5e1; border-radius:7px; font-size:0.875rem; background:#f8fafc;">
+            <option value="">Tránsito: todos</option>
+            <option value="1">Solo en tránsito</option>
+            <option value="0">Ya completos</option>
+        </select>
+        <span id="filtro-contador" style="font-size:0.8rem; color:#64748b;"></span>
+    </div>
+    @endif
     <!-- OTROS EGRESOS (AVANCES Y CAMBIOS) -->
     <h3 style="margin-bottom: 15px; color: var(--blue);">OTROS EGRESOS (AVANCES Y CAMBIOS)</h3>
     <div class="panel" style="padding: 0; overflow: hidden; margin-bottom: 30px;">
@@ -957,8 +977,10 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @forelse($otros_egresos as $mov)
-                        <tr data-egreso-cat="otros_egresos" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}">
+                    @php $filasOtrosEgresos = $otros_egresos->concat($transitoFueraOtros ?? collect()); @endphp
+                    @forelse($filasOtrosEgresos as $mov)
+                        @php $fueraRango = substr((string) $mov->fecha, 0, 10) < $fecha_desde || substr((string) $mov->fecha, 0, 10) > $fecha_hasta; @endphp
+                        <tr data-egreso-cat="otros_egresos" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}" data-transito="{{ !empty($mov->en_transito) ? '1' : '0' }}" data-fuera-rango="{{ $fueraRango ? '1' : '0' }}" @if($fueraRango) style="display:none;" @endif>
                             <td>{{ $mov->fecha }}</td>
                             <td>
                                 <div style="display: flex; gap: 15px; align-items: center;">
@@ -979,6 +1001,9 @@
                                 {{ $mov->tipo_gasto ?: '-' }}
                                 @if(!empty($mov->es_factura_fiscal))
                                     <span style="display:inline-block;margin-left:4px;background:#ede9fe;color:#5b21b6;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Factura fiscal</span>
+                                @endif
+                                @if(!empty($mov->en_transito))
+                                    <span style="display:inline-block;margin-left:4px;background:#ffedd5;color:#9a3412;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Tránsito</span>
                                 @endif
                             </td>
                             <td>{{ $mov->motivo ?: '-' }}</td>
@@ -1019,7 +1044,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr>
+                        <tr data-vacio="1">
                             <td colspan="9" style="text-align: center; padding: 30px; color: var(--muted);">No hay otros egresos registrados.</td>
                         </tr>
                     @endforelse
@@ -1086,7 +1111,7 @@
                     </thead>
                     <tbody>
                         @forelse($ingresos as $mov)
-                            <tr data-egreso-cat="ingresos" data-referencia="{{ $mov->referencia }}">
+                            <tr data-egreso-cat="ingresos" data-referencia="{{ $mov->referencia }}" data-transito="0" data-fuera-rango="0">
                                 <td>{{ $mov->fecha }}</td>
                                 <td>
                                     <strong style="color: #0f766e;">{{ $mov->banco }}</strong><br>
@@ -1170,8 +1195,10 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @forelse($egresos_divisas as $mov)
-                            <tr data-egreso-cat="egreso_divisas" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}">
+                        @php $filasEgresosDivisas = $egresos_divisas->concat($transitoFueraDivisas ?? collect()); @endphp
+                        @forelse($filasEgresosDivisas as $mov)
+                            @php $fueraRango = substr((string) $mov->fecha, 0, 10) < $fecha_desde || substr((string) $mov->fecha, 0, 10) > $fecha_hasta; @endphp
+                            <tr data-egreso-cat="egreso_divisas" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}" data-transito="{{ !empty($mov->en_transito) ? '1' : '0' }}" data-fuera-rango="{{ $fueraRango ? '1' : '0' }}" @if($fueraRango) style="display:none;" @endif>
                                 <td>{{ $mov->fecha }}</td>
                                 <td>
                                     <strong style="color: #166534;">{{ $mov->banco }}</strong><br>
@@ -1181,6 +1208,9 @@
                                     {{ $mov->tipo_gasto ?: '-' }}
                                     @if(!empty($mov->es_factura_fiscal))
                                         <span style="display:inline-block;margin-left:4px;background:#ede9fe;color:#5b21b6;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Factura fiscal</span>
+                                    @endif
+                                    @if(!empty($mov->en_transito))
+                                        <span style="display:inline-block;margin-left:4px;background:#ffedd5;color:#9a3412;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Tránsito</span>
                                     @endif
                                 </td>
                                 <td>
@@ -1235,7 +1265,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr>
+                            <tr data-vacio="1">
                                 <td colspan="6" style="text-align: center; padding: 30px; color: var(--muted);">No hay egresos en divisas registrados.</td>
                             </tr>
                         @endforelse
@@ -1350,9 +1380,16 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @forelse($traslados as $mov)
-                        <tr data-egreso-cat="traslados" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}">
-                            <td>{{ $mov->fecha }}</td>
+                    @php $filasTraslados = $traslados->concat($transitoFueraTraslados ?? collect()); @endphp
+                    @forelse($filasTraslados as $mov)
+                        @php $fueraRango = substr((string) $mov->fecha, 0, 10) < $fecha_desde || substr((string) $mov->fecha, 0, 10) > $fecha_hasta; @endphp
+                        <tr data-egreso-cat="traslados" data-referencia="{{ $mov->referencia }}" data-factura-fiscal="{{ !empty($mov->es_factura_fiscal) ? '1' : '0' }}" data-transito="{{ !empty($mov->en_transito) ? '1' : '0' }}" data-fuera-rango="{{ $fueraRango ? '1' : '0' }}" @if($fueraRango) style="display:none;" @endif>
+                            <td>
+                                {{ $mov->fecha }}
+                                @if(!empty($mov->en_transito))
+                                    <span style="display:inline-block;margin-left:4px;background:#ffedd5;color:#9a3412;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Tránsito</span>
+                                @endif
+                            </td>
                             <td>
                                 <strong style="color: #7c3aed;">{{ $mov->banco }}</strong><br>
                                 <span class="muted" style="font-size: 0.85rem;">{{ $mov->titular }}</span>
@@ -1412,7 +1449,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr>
+                        <tr data-vacio="1">
                             <td colspan="8" style="text-align: center; padding: 30px; color: var(--muted);">No hay traslados registrados para este día.</td>
                         </tr>
                     @endforelse
@@ -1600,6 +1637,7 @@
                     @foreach(array_diff($tiposGasto, ['001 - COMPRA DE MERCANCIA']) as $tipoGasto)
                         <option value="{{ $tipoGasto }}">{{ $tipoGasto }}</option>
                     @endforeach
+                    <option value="VARIOS">VARIOS</option>
                 </select>
             </div>
             
@@ -1614,6 +1652,7 @@
                         @foreach($sedesFinanzas as $sedeLocal)
                             <option value="{{ $sedeLocal }}">{{ $sedeLocal }}</option>
                         @endforeach
+                        <option value="VARIOS">VARIOS</option>
                     </select>
                 </div>
                         <div id="col_placa">
@@ -1729,7 +1768,6 @@
                         </div>
             </div>
 
-                    @include('finanzas.partials.asiento_egreso', ['sufijo' => ''])
                     </div>
             </div>{{-- /.ne-body --}}
 
@@ -1739,6 +1777,11 @@
                     <label style="color: #92400e;">
                         <input type="checkbox" id="chk_asiento" onchange="faToggleAsiento('')" style="accent-color: #f59e0b;">
                         Asiento contable
+                    </label>
+                    <button type="button" id="btn_abrir_asiento" onclick="faAbrirAsiento('')" style="display:none; padding: 2px 8px; background: #fffbeb; color: #b45309; border: 1px solid #fcd34d; border-radius: 4px; cursor: pointer; font-size: 0.78rem;">Editar asiento</button>
+                    <label style="color: #9a3412;" title="Faltan datos. Sale en el reporte del día y se puede terminar después.">
+                        <input type="checkbox" id="chk_transito" name="en_transito" value="1" onchange="toggleTransito('')" style="accent-color: #ea580c;">
+                        Tránsito
                     </label>
                     <label id="row_cuenta_por_pagar" style="color: #9a3412;">
                         <input type="checkbox" id="chk_cuenta_por_pagar" name="es_cuenta_por_pagar" value="1" style="accent-color: #ea580c;">
@@ -1779,6 +1822,7 @@
                 <button type="button" onclick="closeNuevoEgresoModal(); sessionStorage.removeItem('pending_ocr_txs'); document.querySelector('#nuevoEgresoModal button[type=\'submit\']').innerText='Guardar Egreso'; document.querySelector('#nuevoEgresoModal button[type=\'submit\']').style.backgroundColor='#1a4273';" style="padding: 10px 20px; background-color: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; font-weight: 500;">Cancelar</button>
                 <button type="submit" style="padding: 10px 20px; background-color: #1a4273; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 500;">Guardar Egreso</button>
             </div>
+            @include('finanzas.partials.asiento_egreso', ['sufijo' => ''])
         </form>
     </div>
 </div>
@@ -2062,8 +2106,7 @@ function syncNuevoEgresoSide() {
     const box = document.querySelector('#nuevoEgresoModal .ne-box');
     if (!box) return;
     const open = !!document.getElementById('chk_todoticket')?.checked
-        || !!document.getElementById('chk_gasto_fijo')?.checked
-        || !!document.getElementById('chk_asiento')?.checked;
+        || !!document.getElementById('chk_gasto_fijo')?.checked;
     box.classList.toggle('ne-wide', open);
 }
 
@@ -2584,6 +2627,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (rowChk) rowChk.style.display = 'flex';
         if (rowTotal) rowTotal.style.display = '';
         if (totalInput) totalInput.value = '';
+        const chkTransito = document.getElementById('chk_transito');
+        if (chkTransito) {
+            chkTransito.checked = false;
+            toggleTransito('');
+        }
         const submitBtn = document.querySelector('#nuevoEgresoModal button[type="submit"]');
         if (submitBtn) submitBtn.innerText = 'Guardar Egreso';
         // No dejar pegado el tipo 058 (modo Servicio Técnico) de un egreso anterior.
@@ -3214,7 +3262,7 @@ function validarDesglose(event) {
         }
     }
     const panelDiff = document.getElementById('panel_cobranza_diff');
-    if (panelDiff && panelDiff.style.display !== 'none') {
+    if (panelDiff && panelDiff.style.display !== 'none' && !faEnTransito('')) {
         const sede = (document.getElementById('cobranza_factura_sede')?.value || '').trim();
         const doc = (document.getElementById('cobranza_factura_doc')?.value || '').trim();
         const just = (document.getElementById('cobranza_diferencia_justificacion')?.value || '').trim();
@@ -3243,15 +3291,78 @@ function faMontoEgreso(s) {
     return bs > 0 && tasa > 0 ? Math.round(bs / tasa * 100) / 100 : 0;
 }
 
+function faBotonAsiento(s) {
+    return document.getElementById(s === '_edit' ? 'btn_abrir_asiento_edit' : 'btn_abrir_asiento');
+}
+
+function faPrepararDebe(s) {
+    // La fila del haber es fija: banco y monto. La sede y el tipo de gasto van en el debe.
+}
+
 function faToggleAsiento(s) {
     const on = document.getElementById('chk_asiento' + s).checked;
     const caja = faCaja(s);
-    caja.style.display = on ? 'block' : 'none';
     document.getElementById('asiento_activo' + s).value = on ? '1' : '0';
-    caja.querySelectorAll('input:not([type="hidden"])').forEach(i => { i.disabled = !on; });
-    if (on && !document.getElementById('haberes_asiento' + s).children.length) faAgregarHaber(s);
-    faTotalesAsiento(s);
+    caja.querySelectorAll('input, select').forEach(i => {
+        if (i.type === 'hidden' && i.name === 'asiento_activo') return;
+        i.disabled = !on;
+    });
+    const btn = faBotonAsiento(s);
+    if (btn) btn.style.display = on ? 'inline-block' : 'none';
+    if (on) {
+        faPrepararDebe(s);
+        if (!document.getElementById('haberes_asiento' + s).querySelector('.fa-haber')) faAgregarHaber(s);
+        faTotalesAsiento(s);
+        faAbrirAsiento(s);
+    } else {
+        caja.style.display = 'none';
+    }
     if (s === '') syncNuevoEgresoSide();
+}
+
+function faAbrirAsiento(s) {
+    if (!document.getElementById('chk_asiento' + s)?.checked) return;
+    faPrepararDebe(s);
+    faTotalesAsiento(s);
+    faCaja(s).style.display = 'flex';
+}
+
+function faCerrarAsiento(s) {
+    const caja = faCaja(s);
+    if (caja) caja.style.display = 'none';
+}
+
+function faEnTransito(s) {
+    const chk = document.getElementById(s === '_edit' ? 'chk_transito_edit' : 'chk_transito');
+    return !!(chk && chk.checked);
+}
+
+function toggleTransito(s) {
+    if (s === '') {
+        const tipo = document.getElementById('tipo_gasto');
+        if (tipo) tipo.required = !faEnTransito('');
+    }
+}
+
+function faListoAsiento(s) {
+    if (document.getElementById('chk_asiento' + s)?.checked && !faEnTransito(s) && !faAsientoListo(s)) return;
+    faSincronizarTipoGastoAsiento(s);
+    faSincronizarSedeAsiento(s);
+    faCerrarAsiento(s);
+}
+
+function faAsientoListo(s) {
+    const caja = faCaja(s);
+    const filas = [...caja.querySelectorAll('.fa-haber')];
+    if (!filas.length || filas.some(f => !f.querySelector('.fa-haber-detalle').value.trim() || faNum(f.querySelector('.fa-haber-monto').value) <= 0)) {
+        alert('Asiento contable: cada debe necesita su descripción y su monto en $.');
+        return false;
+    }
+    if (!faTotalesAsiento(s)) {
+        alert('Asiento contable: el debe y el haber no cuadran.');
+        return false;
+    }
+    return true;
 }
 
 // El debe es siempre el monto en $ del egreso: se sigue al USD, Bs o tasa de arriba.
@@ -3271,6 +3382,10 @@ document.addEventListener('DOMContentLoaded', () => ['', '_edit'].forEach(s => {
     $faTiposGasto = array_values(array_diff($tiposGasto ?? [], ['001 - COMPRA DE MERCANCIA']));
 @endphp
 window.FA_SEDES = @json($faSedes);
+function sedeGastoVisible(sede) {
+    const clave = String(sede || '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return clave === 'DEPOSITO' ? 'JRZ' : (sede || '');
+}
 window.FA_TIPOS_GASTO = @json($faTiposGasto);
 window.FA_PROPIEDADES = @json($propiedadesPatrimonio ?? []);
 window.FA_TIPOS_GASTO_PAT = @json($tiposGastoPatrimonio ?? []);
@@ -3290,11 +3405,51 @@ function faDefaultsEgreso(s) {
     const tipo = s === '_edit'
         ? (window.tsEditTipoGasto?.getValue?.() || form?.querySelector('[name="tipo_gasto"]')?.value || '')
         : (window.tsTipoGasto?.getValue?.() || form?.querySelector('[name="tipo_gasto"]')?.value || '');
-    const beneficiario = s === '_edit'
-        ? (window.tsBeneficiarioEdit?.getValue?.() || form?.querySelector('[name="beneficiario"]')?.value || '')
-        : (window.tsBeneficiario?.getValue?.() || form?.querySelector('[name="beneficiario"]')?.value || '');
-    const placa = form?.querySelector('[name="placa_vehiculo"]')?.value || '';
-    return { sede, tipo_gasto: tipo, beneficiario, placa };
+    return { sede: sede === 'VARIOS' ? '' : sede, tipo_gasto: tipo === 'VARIOS' ? '' : tipo };
+}
+
+// Si el asiento tiene una sola sede, esa queda fuera. Si hay varias, la sede del egreso pasa a VARIOS.
+function faSincronizarSedeAsiento(s) {
+    if (!document.getElementById('chk_asiento' + s)?.checked) return;
+    const sedes = [...document.querySelectorAll('#haberes_asiento' + s + ' .fa-haber-sede')]
+        .map(sel => sel.value.trim())
+        .filter(Boolean);
+    const unicas = [...new Set(sedes)];
+    if (!unicas.length) return;
+    const destino = unicas.length > 1 ? 'VARIOS' : unicas[0];
+    const campo = faCaja(s)?.closest('form')?.querySelector('[name="sede"]');
+    if (!campo || campo.value === destino) return;
+    if (campo.tagName === 'SELECT' && ![...campo.options].some(o => o.value === destino)) {
+        campo.add(new Option(destino, destino));
+    }
+    campo.value = destino;
+    campo.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function faTipoGastoForm(s) {
+    return s === '_edit' ? window.tsEditTipoGasto : window.tsTipoGasto;
+}
+
+// Si el asiento tiene un solo tipo, ese queda fuera. Si hay varios, el tipo del egreso pasa a VARIOS.
+function faSincronizarTipoGastoAsiento(s) {
+    if (!document.getElementById('chk_asiento' + s)?.checked) return;
+    const tipos = [...document.querySelectorAll('#haberes_asiento' + s + ' .fa-haber-tipo')]
+        .map(sel => sel.disabled ? '' : sel.value.trim())
+        .filter(Boolean);
+    const unicos = [...new Set(tipos)];
+    if (!unicos.length) return;
+    const destino = unicos.length > 1 ? 'VARIOS' : unicos[0];
+    const ts = faTipoGastoForm(s);
+    if (ts) {
+        if (!ts.options[destino]) ts.addOption({ value: destino, text: destino });
+        if (ts.getValue() !== destino) ts.setValue(destino);
+        return;
+    }
+    const sel = faCaja(s)?.closest('form')?.querySelector('[name="tipo_gasto"]');
+    if (sel && sel.value !== destino) {
+        sel.value = destino;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
 }
 
 function faOptsPropiedad(selected) {
@@ -3310,7 +3465,7 @@ function faOptsPropiedad(selected) {
 function faTogglePatrimonioHaber(fila) {
     const on = !!fila.querySelector('.fa-haber-es-pat')?.checked;
     const box = fila.querySelector('.fa-haber-pat-box');
-    const tipoFin = fila.querySelector('.fa-haber-tipo');
+    const tipoFin = fila.querySelector('.fa-haber-tipo') || fila.previousElementSibling?.querySelector('.fa-haber-tipo');
     if (box) box.style.display = on ? 'grid' : 'none';
     if (!on) {
         const prop = fila.querySelector('.fa-haber-propiedad');
@@ -3319,68 +3474,79 @@ function faTogglePatrimonioHaber(fila) {
         if (cat) cat.value = '';
     }
     if (tipoFin) tipoFin.disabled = on;
+    const sufijo = fila.closest('[id^="container_asiento"]')?.id === 'container_asiento_edit' ? '_edit' : '';
+    faSincronizarTipoGastoAsiento(sufijo);
 }
 
 function faAgregarHaber(s, linea = {}) {
     const lista = document.getElementById('haberes_asiento' + s);
     const i = Date.now() + Math.floor(Math.random() * 1000);
-    const fila = document.createElement('div');
+    const fila = document.createElement('tr');
     fila.className = 'fa-haber';
-    fila.style.cssText = 'display:flex; flex-direction:column; gap:6px; margin-bottom:8px; background:white; padding:8px; border:1px solid #fde68a; border-radius:6px;';
+    const extra = document.createElement('tr');
+    extra.className = 'fa-haber-extra';
     const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-    const inp = 'min-width:0; padding:6px; border:1px solid #ccc; border-radius:4px; font:inherit; background:#fff;';
     const defs = faDefaultsEgreso(s);
-    const sedeSel = linea.sede !== undefined && linea.sede !== null ? linea.sede : defs.sede;
+    const sedeSel = sedeGastoVisible(linea.sede !== undefined && linea.sede !== null ? linea.sede : defs.sede);
     const tipoSel = linea.tipo_gasto !== undefined && linea.tipo_gasto !== null ? linea.tipo_gasto : defs.tipo_gasto;
-    const benefVal = linea.beneficiario !== undefined && linea.beneficiario !== null ? linea.beneficiario : defs.beneficiario;
-    const placaVal = linea.placa !== undefined && linea.placa !== null
-        ? linea.placa
-        : (linea.placa_vehiculo !== undefined && linea.placa_vehiculo !== null ? linea.placa_vehiculo : defs.placa);
+    const detalleVal = linea.detalle !== undefined && linea.detalle !== null
+        ? linea.detalle
+        : (lista.querySelector('.fa-haber') ? '' : (faCaja(s).closest('form').querySelector('[name="motivo"]')?.value || ''));
+    const montoVal = linea.monto ?? (lista.querySelector('.fa-haber') ? '' : (faMontoEgreso(s) > 0 ? faMontoEgreso(s).toFixed(2) : ''));
     const esPat = !!(linea.propiedad_id || linea.pat_categoria || linea.es_patrimonio);
     const propSel = linea.propiedad_id || '';
     const catSel = linea.pat_categoria || '';
     const hayProps = (window.FA_PROPIEDADES || []).length > 0;
     fila.innerHTML = `
-        <div style="display:flex; gap:6px; align-items:center;">
-            <input type="text" name="asiento_haber[${i}][detalle]" class="fa-haber-detalle" maxlength="255" placeholder="Detalle" value="${esc(linea.detalle)}" style="flex:1; ${inp}">
-            <input type="number" step="0.01" min="0" name="asiento_haber[${i}][monto]" class="fa-haber-monto" placeholder="Monto $" value="${linea.monto ?? ''}" style="width:96px; ${inp}">
-            <button type="button" title="Quitar" style="padding:6px 10px; background:#ef4444; color:white; border:none; border-radius:4px; cursor:pointer; flex-shrink:0;">&times;</button>
-        </div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
-            <input type="text" name="asiento_haber[${i}][beneficiario]" class="fa-haber-beneficiario" maxlength="255" placeholder="Beneficiario (opc.)" value="${esc(benefVal)}" style="${inp}" title="Beneficiario de este haber">
-            <select name="asiento_haber[${i}][sede]" class="fa-haber-sede" style="${inp}" title="Sede de este haber">
-                ${faOptsSelect(window.FA_SEDES, sedeSel, 'Sede (opc.)')}
-                    </select>
-            <select name="asiento_haber[${i}][tipo_gasto]" class="fa-haber-tipo" style="${inp}" title="Tipo de gasto de este haber">
-                ${faOptsSelect(window.FA_TIPOS_GASTO, tipoSel, 'Tipo de gasto (opc.)')}
-                    </select>
-            <input type="text" name="asiento_haber[${i}][placa]" class="fa-haber-placa" maxlength="40" placeholder="Placa (si aplica)" value="${esc(placaVal)}" style="${inp}" title="Placa del vehículo, si aplica">
-        </div>
-        ${hayProps ? `
-        <label style="display:flex; align-items:center; gap:8px; font-size:.84rem; color:#9a3412; cursor:pointer; user-select:none;">
-            <input type="checkbox" name="asiento_haber[${i}][es_patrimonio]" value="1" class="fa-haber-es-pat" ${esPat ? 'checked' : ''}>
-            Va a una vivienda de patrimonio
-        </label>
-        <div class="fa-haber-pat-box" style="display:${esPat ? 'grid' : 'none'}; grid-template-columns:1fr 1fr; gap:6px; padding:8px; background:#fff7ed; border:1px solid #fed7aa; border-radius:6px;">
-            <select name="asiento_haber[${i}][propiedad_id]" class="fa-haber-propiedad" style="${inp}" title="Vivienda de patrimonio">
-                ${faOptsPropiedad(propSel)}
+        <td>
+            <input type="text" name="asiento_haber[${i}][detalle]" class="fa-haber-detalle" maxlength="255" placeholder="Descripción" value="${esc(detalleVal)}">
+            <select name="asiento_haber[${i}][sede]" class="fa-haber-sede" title="Sede" style="margin-top:4px;">
+                ${faOptsSelect(window.FA_SEDES, sedeSel, 'Sede')}
             </select>
-            <select name="asiento_haber[${i}][pat_categoria]" class="fa-haber-pat-cat" style="${inp}" title="Tipo de gasto patrimonial">
-                ${faOptsSelect(window.FA_TIPOS_GASTO_PAT, catSel, 'Tipo de gasto…')}
+        </td>
+        <td>
+            <select name="asiento_haber[${i}][tipo_gasto]" class="fa-haber-tipo" title="Tipo de gasto">
+                ${faOptsSelect(window.FA_TIPOS_GASTO, tipoSel, 'Tipo de gasto')}
             </select>
-            <div style="grid-column:1 / -1; font-size:.75rem; color:#9a3412;">Esa cantidad se refleja en la caja de Cobranza (Patrimonial).</div>
-        </div>` : ''}`;
+        </td>
+        <td>
+            <input type="number" step="0.01" min="0" name="asiento_haber[${i}][monto]" class="fa-haber-monto" placeholder="0,00" value="${montoVal}">
+        </td>
+        <td></td>
+        <td><button type="button" title="Quitar" style="padding:6px 10px; background:#ef4444; color:white; border:none; border-radius:4px; cursor:pointer;">&times;</button></td>`;
+    extra.innerHTML = hayProps ? `
+        <td colspan="5">
+            <label style="display:flex; align-items:center; gap:8px; font-size:.8rem; color:#9a3412; cursor:pointer;">
+                <input type="checkbox" name="asiento_haber[${i}][es_patrimonio]" value="1" class="fa-haber-es-pat" ${esPat ? 'checked' : ''}>
+                Va a una vivienda de patrimonio
+            </label>
+            <div class="fa-haber-pat-box" style="display:${esPat ? 'grid' : 'none'}; grid-template-columns:1fr 1fr; gap:6px; margin-top:6px;">
+                <select name="asiento_haber[${i}][propiedad_id]" class="fa-haber-propiedad">${faOptsPropiedad(propSel)}</select>
+                <select name="asiento_haber[${i}][pat_categoria]" class="fa-haber-pat-cat">${faOptsSelect(window.FA_TIPOS_GASTO_PAT, catSel, 'Tipo de gasto…')}</select>
+            </div>
+        </td>` : '';
     fila.querySelector('button').addEventListener('click', () => {
-        if (lista.children.length > 1) { fila.remove(); faTotalesAsiento(s); }
+        if (lista.querySelectorAll('.fa-haber').length > 1) {
+            extra.remove();
+            fila.remove();
+            faTotalesAsiento(s);
+            faSincronizarTipoGastoAsiento(s);
+            faSincronizarSedeAsiento(s);
+        }
     });
     fila.querySelector('.fa-haber-monto').addEventListener('input', () => faTotalesAsiento(s));
-    const chkPat = fila.querySelector('.fa-haber-es-pat');
+    fila.querySelector('.fa-haber-tipo').addEventListener('change', () => faSincronizarTipoGastoAsiento(s));
+    fila.querySelector('.fa-haber-sede').addEventListener('change', () => faSincronizarSedeAsiento(s));
+    const chkPat = extra.querySelector('.fa-haber-es-pat');
     if (chkPat) {
-        chkPat.addEventListener('change', () => faTogglePatrimonioHaber(fila));
-        faTogglePatrimonioHaber(fila);
+        chkPat.addEventListener('change', () => faTogglePatrimonioHaber(extra));
+        faTogglePatrimonioHaber(extra);
     }
     lista.appendChild(fila);
+    if (hayProps) lista.appendChild(extra);
     faTotalesAsiento(s);
+    faSincronizarTipoGastoAsiento(s);
+    faSincronizarSedeAsiento(s);
 }
 
 function faPartesIguales(s) {
@@ -3404,40 +3570,48 @@ function faTotalesAsiento(s) {
     const debe = faMontoEgreso(s);
     const caja = faCaja(s);
     caja.querySelector('.fa-debe-cuenta').value = faCuentaEgreso(s);
+    caja.querySelector('.fa-debe-cuenta-lbl').textContent = faCuentaEgreso(s) || 'Elige el banco del egreso';
     caja.querySelector('.fa-debe-detalle').value = caja.closest('form').querySelector('[name="motivo"]')?.value.trim() || '';
-    caja.querySelector('.fa-debe-monto').value = debe > 0 ? debe.toFixed(2) : '';
+    caja.querySelector('.fa-debe-monto').textContent = debe > 0 ? faFmt(debe) : '';
     let haber = 0;
     document.querySelectorAll('#haberes_asiento' + s + ' .fa-haber-monto').forEach(inp => { haber += faNum(inp.value); });
     haber = Math.round(haber * 100) / 100;
     const cuadra = debe > 0 && Math.abs(debe - haber) < 0.01;
     const el = document.getElementById('estado_asiento' + s);
-    el.textContent = `Debe ${faFmt(debe)} · Haber ${faFmt(haber)}` + (cuadra ? ' ✓ Cuadra' : (haber > debe ? ' · sobra ' + faFmt(haber - debe) : ' · falta ' + faFmt(debe - haber)));
+    el.textContent = `Debe ${faFmt(haber)} · Haber ${faFmt(debe)}` + (cuadra ? ' ✓ Cuadra' : (haber > debe ? ' · sobra ' + faFmt(haber - debe) : ' · falta ' + faFmt(debe - haber)));
     el.style.color = cuadra ? '#059669' : '#dc2626';
     return cuadra;
 }
 
 function faValidarAsiento(s, event) {
     const chk = document.getElementById('chk_asiento' + s);
-    if (!chk || !chk.checked) return true;
+    if (!chk || !chk.checked || faEnTransito(s)) return true;
     const caja = faCaja(s);
     const fallar = msg => { alert('Asiento contable: ' + msg); event.preventDefault(); return false; };
     if (faMontoEgreso(s) <= 0) return fallar('primero pon el monto del egreso.');
-    if (!faCuentaEgreso(s)) return fallar('elige el Banco y Titular del egreso: es la cuenta del debe.');
+    if (!faCuentaEgreso(s)) return fallar('elige el Banco y Titular del egreso: es la cuenta del haber.');
     const filas = [...caja.querySelectorAll('.fa-haber')];
     if (filas.some(f => !f.querySelector('.fa-haber-detalle').value.trim() || faNum(f.querySelector('.fa-haber-monto').value) <= 0)) {
-        return fallar('cada haber necesita su detalle y su monto en $.');
+        faAbrirAsiento(s);
+        return fallar('cada debe necesita su descripción y su monto en $.');
     }
     for (const f of filas) {
-        const chk = f.querySelector('.fa-haber-es-pat');
+        const extra = f.nextElementSibling;
+        const chk = extra?.querySelector('.fa-haber-es-pat');
         if (!chk || !chk.checked) continue;
-        if (!f.querySelector('.fa-haber-propiedad')?.value) {
+        if (!extra.querySelector('.fa-haber-propiedad')?.value) {
+            faAbrirAsiento(s);
             return fallar('si va a vivienda de patrimonio, elige la vivienda.');
         }
-        if (!f.querySelector('.fa-haber-pat-cat')?.value) {
+        if (!extra.querySelector('.fa-haber-pat-cat')?.value) {
+            faAbrirAsiento(s);
             return fallar('si va a vivienda de patrimonio, elige el tipo de gasto.');
         }
     }
-    if (!faTotalesAsiento(s)) return fallar('el debe y el haber no cuadran.');
+    if (!faTotalesAsiento(s)) {
+        faAbrirAsiento(s);
+        return fallar('el debe y el haber no cuadran.');
+    }
     return true;
 }
 
@@ -3446,11 +3620,22 @@ function faCargarAsiento(s, asiento) {
     const caja = faCaja(s);
     document.getElementById('haberes_asiento' + s).innerHTML = '';
     const tiene = asiento && asiento.debe;
-    if (tiene) {
-        (asiento.haber || []).forEach(h => faAgregarHaber(s, h));
-    }
-    document.getElementById('chk_asiento' + s).checked = !!tiene;
-    faToggleAsiento(s);
+    const chk = document.getElementById('chk_asiento' + s);
+    chk.checked = !!tiene;
+    document.getElementById('asiento_activo' + s).value = tiene ? '1' : '0';
+    caja.querySelectorAll('input, select').forEach(i => {
+        if (i.name === 'asiento_activo') return;
+        i.disabled = !tiene;
+    });
+    const btn = faBotonAsiento(s);
+    if (btn) btn.style.display = tiene ? 'inline-block' : 'none';
+    caja.style.display = 'none';
+    if (!tiene) return;
+    (asiento.haber || []).forEach(h => faAgregarHaber(s, h));
+    if (!(asiento.haber || []).length) faAgregarHaber(s);
+    faTotalesAsiento(s);
+    faSincronizarTipoGastoAsiento(s);
+    faSincronizarSedeAsiento(s);
 }
 
 function verDesglose(desglose) {
@@ -3513,8 +3698,7 @@ function tablaAsiento(asiento) {
     const meta = (l) => {
         const partes = [];
         if (l.beneficiario) partes.push('Benef.: ' + l.beneficiario);
-        if (l.sede) partes.push('Sede: ' + l.sede);
-        if (l.tipo_gasto) partes.push(l.tipo_gasto);
+        if (l.sede) partes.push('Sede: ' + sedeGastoVisible(l.sede));
         if (l.placa || l.placa_vehiculo) partes.push('Placa: ' + (l.placa || l.placa_vehiculo));
         if (l.propiedad_id || l.pat_categoria) {
             const prop = (window.FA_PROPIEDADES || []).find(p => String(p.id) === String(l.propiedad_id));
@@ -3522,20 +3706,22 @@ function tablaAsiento(asiento) {
         }
         return partes.join(' · ');
     };
-    const fila = (l, alDebe) => {
-        const extra = !alDebe ? meta(l) : '';
+    const fila = (l, alHaber) => {
+        const extra = alHaber ? '' : meta(l);
+        const desc = `${l.cuenta ? `<strong>${esc(l.cuenta)}</strong>` : ''}${(!alHaber && l.detalle) ? `<div style="${l.cuenta ? 'font-size: 0.78rem; color: #64748b;' : ''}">${esc(l.detalle)}</div>` : ''}${extra ? `<div style="font-size: 0.72rem; color: #b45309; margin-top: 2px;">${esc(extra)}</div>` : ''}`;
         return `<tr>
-        <td style="${td}${alDebe ? '' : ' padding-left: 24px;'}">${l.cuenta ? `<strong>${esc(l.cuenta)}</strong>` : ''}${l.detalle ? `<div style="${l.cuenta ? 'font-size: 0.78rem; color: #64748b;' : ''}">${esc(l.detalle)}</div>` : ''}${extra ? `<div style="font-size: 0.72rem; color: #b45309; margin-top: 2px;">${esc(extra)}</div>` : ''}</td>
-        <td style="${td} text-align: right;">${alDebe ? faFmt(faNum(l.monto)) : ''}</td>
-        <td style="${td} text-align: right;">${alDebe ? '' : faFmt(faNum(l.monto))}</td>
+        <td style="${td}${alHaber ? '' : ' padding-left: 24px;'}">${desc}</td>
+        <td style="${td}">${alHaber ? '' : esc(l.tipo_gasto || '')}</td>
+        <td style="${td} text-align: right;">${alHaber ? '' : faFmt(faNum(l.monto))}</td>
+        <td style="${td} text-align: right;">${alHaber ? faFmt(faNum(l.monto)) : ''}</td>
     </tr>`;
     };
-    const haber = asiento.haber || [];
-    const total = haber.reduce((t, h) => t + faNum(h.monto), 0);
+    const debes = asiento.haber || [];
+    const total = debes.reduce((t, h) => t + faNum(h.monto), 0);
     return `<table style="width: 100%; border-collapse: collapse; font-size: 0.88rem;">
-        <thead><tr style="color: #92400e; text-align: left;"><th style="padding: 6px 8px;">Cuenta / detalle</th><th style="padding: 6px 8px; text-align: right;">Debe</th><th style="padding: 6px 8px; text-align: right;">Haber</th></tr></thead>
-        <tbody>${fila(asiento.debe, true)}${haber.map(h => fila(h, false)).join('')}</tbody>
-        <tfoot><tr style="font-weight: 700;"><td style="padding: 7px 8px;">Total</td><td style="padding: 7px 8px; text-align: right;">${faFmt(faNum(asiento.debe.monto))}</td><td style="padding: 7px 8px; text-align: right;">${faFmt(total)}</td></tr></tfoot>
+        <thead><tr style="color: #92400e; text-align: left;"><th style="padding: 6px 8px;">Descripción</th><th style="padding: 6px 8px;">Tipo de gasto</th><th style="padding: 6px 8px; text-align: right;">Debe</th><th style="padding: 6px 8px; text-align: right;">Haber</th></tr></thead>
+        <tbody>${fila(asiento.debe, true)}${debes.map(h => fila(h, false)).join('')}</tbody>
+        <tfoot><tr style="font-weight: 700;"><td style="padding: 7px 8px;" colspan="2">Total</td><td style="padding: 7px 8px; text-align: right;">${faFmt(total)}</td><td style="padding: 7px 8px; text-align: right;">${faFmt(faNum(asiento.debe.monto))}</td></tr></tfoot>
     </table>`;
 }
 
@@ -3646,7 +3832,7 @@ function abrirEditarEgreso(mov) {
     f.querySelector('[name="diferencial_cambiario"]').value = mov.diferencial_cambiario || '';
     f.querySelector('[name="comision"]').value       = mov.comision || '';
     f.querySelector('[name="motivo"]').value         = mov.motivo || '';
-    f.querySelector('[name="sede"]').value           = mov.sede || '';
+    f.querySelector('[name="sede"]').value           = sedeGastoVisible(mov.sede);
     f.querySelector('[name="placa_vehiculo"]').value = mov.placa_vehiculo || '';
     
     // Set value for TomSelect
@@ -3738,6 +3924,8 @@ function abrirEditarEgreso(mov) {
     }
 
     faCargarAsiento('_edit', mov.asiento);
+    const chkTransito = document.getElementById('chk_transito_edit');
+    if (chkTransito) chkTransito.checked = !!mov.en_transito;
 
     m.style.display = 'flex';
 }
@@ -3774,7 +3962,7 @@ function abrirVerEgreso(mov) {
     document.getElementById('ver_comision').innerText = mov.comision ? 'Bs. ' + window.parseLocalNumber(mov.comision).toFixed(2).replace(".", ",") : '-';
     document.getElementById('ver_tipo_gasto').innerText = mov.tipo_gasto || '-';
     document.getElementById('ver_motivo').innerText = mov.motivo || '-';
-    document.getElementById('ver_sede').innerText = mov.sede || '-';
+    document.getElementById('ver_sede').innerText = sedeGastoVisible(mov.sede) || '-';
     document.getElementById('ver_placa').innerText = mov.placa_vehiculo || '-';
 
     // Desglose
@@ -3839,6 +4027,7 @@ function aplicarFiltros() {
     const referencia = normalizarReferencia(document.getElementById('filtro-referencia')?.value || '');
     const cat = document.getElementById('filtro-cat')?.value || '';
     const fiscal = document.getElementById('filtro-fiscal')?.value || '';
+    const transito = document.getElementById('filtro-transito')?.value || '';
 
     // Map section identifiers
     const sectionMap = {
@@ -3861,15 +4050,24 @@ function aplicarFiltros() {
         const beneficiarioMatch = !beneficiario || rowText.includes(beneficiario);
         const referenciaMatch = !referencia || normalizarReferencia(tr.dataset.referencia || '').includes(referencia);
         const fiscalMatch = !fiscal || (tr.getAttribute('data-factura-fiscal') || '0') === fiscal;
+        const transitoMatch = !transito || (tr.getAttribute('data-transito') || '0') === transito;
+        const fueraRango = tr.getAttribute('data-fuera-rango') === '1';
+        const rangoMatch = !fueraRango || transito === '1';
         
-        const show = catMatch && textMatch && bancoMatch && beneficiarioMatch && referenciaMatch && fiscalMatch;
+        const show = catMatch && textMatch && bancoMatch && beneficiarioMatch && referenciaMatch && fiscalMatch && transitoMatch && rangoMatch;
         tr.style.display = show ? '' : 'none';
         if (show) visible++;
     });
 
+    document.querySelectorAll('tr[data-vacio]').forEach(tr => {
+        const tbody = tr.parentElement;
+        const hayVisible = [...tbody.querySelectorAll('tr[data-egreso-cat]')].some(fila => fila.style.display !== 'none');
+        tr.style.display = hayVisible ? 'none' : '';
+    });
+
     const contador = document.getElementById('filtro-contador');
     if (contador) {
-        contador.textContent = texto || cat || banco || beneficiario || referencia || fiscal
+        contador.textContent = texto || cat || banco || beneficiario || referencia || fiscal || transito
             ? `Mostrando ${visible} de ${total} registros`
             : '';
     }
@@ -3887,19 +4085,21 @@ function limpiarFiltros() {
     const txtReferencia = document.getElementById('filtro-referencia');
     const cat = document.getElementById('filtro-cat');
     const fiscal = document.getElementById('filtro-fiscal');
+    const transito = document.getElementById('filtro-transito');
     if (txt) txt.value = '';
     if (txtBanco) txtBanco.value = '';
     if (txtBeneficiario) txtBeneficiario.value = '';
     if (txtReferencia) txtReferencia.value = '';
     if (cat) cat.value = '';
     if (fiscal) fiscal.value = '';
+    if (transito) transito.value = '';
     aplicarFiltros();
 }
 
 </script>
 
 <div id="modalAsiento" class="modal-overlay" style="display: none; z-index: 1200; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); align-items: center; justify-content: center;" onclick="if (event.target === this) this.style.display = 'none'">
-    <div class="panel" style="width: 95%; max-width: 560px; position: relative; padding: 20px; border-radius: 12px; background: white;">
+        <div class="panel" style="width: 95%; max-width: 760px; position: relative; padding: 20px; border-radius: 12px; background: white;">
         <button type="button" onclick="document.getElementById('modalAsiento').style.display = 'none'" style="position: absolute; right: 15px; top: 15px; background: none; border: none; font-size: 20px; cursor: pointer;">&times;</button>
         <h3 style="margin-top: 0; color: #b45309;">📒 Asiento contable</h3>
         <div id="modalAsientoTabla"></div>
@@ -4152,6 +4352,11 @@ function limpiarFiltros() {
                 <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 500; font-size: 0.95rem;">
                     <input type="checkbox" id="chk_asiento_edit" onchange="faToggleAsiento('_edit')" style="width: 16px; height: 16px; accent-color: #f59e0b;">
                     Asiento contable
+                </label>
+                <button type="button" id="btn_abrir_asiento_edit" onclick="faAbrirAsiento('_edit')" style="display:none; margin-left: 8px; padding: 2px 8px; background: #fffbeb; color: #b45309; border: 1px solid #fcd34d; border-radius: 4px; cursor: pointer; font-size: 0.78rem;">Editar asiento</button>
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 500; font-size: 0.95rem; margin-top: 8px; color: #9a3412;">
+                    <input type="checkbox" id="chk_transito_edit" name="en_transito" value="1" onchange="toggleTransito('_edit')" style="width: 16px; height: 16px; accent-color: #ea580c;">
+                    Tránsito: faltan datos, se puede terminar después
                 </label>
             </div>
             @include('finanzas.partials.asiento_egreso', ['sufijo' => '_edit'])
