@@ -32,6 +32,7 @@ class CuadreCajaTest extends TestCase
         (require database_path('migrations/2026_11_06_140000_add_banco_to_cuadre_caja_lotes.php'))->up();
         (require database_path('migrations/2026_11_07_100000_add_titular_to_cuadre_caja_lotes.php'))->up();
         (require database_path('migrations/2026_12_28_160000_add_efectivo_devolucion_suite_to_cuadres_caja.php'))->up();
+        (require database_path('migrations/2026_12_28_171500_add_nota_credito_devolucion_to_ventas_documentos.php'))->up();
         if (! Schema::hasTable('tesoreria_ingresos')) {
             Schema::create('tesoreria_ingresos', function (Blueprint $t) {
                 $t->id();
@@ -575,6 +576,42 @@ class CuadreCajaTest extends TestCase
         $this->assertEqualsWithDelta(0.0, $lineasCero['NDC1|']['suite'], 0.01);
     }
 
+    public function test_devolucion_con_nota_pendiente_no_entra_al_efectivo_devuelto(): void
+    {
+        if (! Schema::hasColumn('ventas_documentos', 'usuario')) {
+            Schema::table('ventas_documentos', fn (Blueprint $t) => $t->string('usuario')->nullable());
+        }
+        if (! Schema::hasColumn('ventas_documentos', 'nota_credito_estado')) {
+            Schema::table('ventas_documentos', function (Blueprint $t) {
+                $t->decimal('nota_credito_bs', 18, 2)->nullable();
+                $t->string('nota_credito_estado', 24)->nullable();
+            });
+        }
+        // Doral 22/12: la devolución quedó en nota pendiente y ese día la nota no se cobró.
+        $caja = CuadreCaja::create([
+            'sede' => 'DORAL', 'fecha_cierre' => '2026-12-22', 'codigo_caja' => 'CJA03', 'descripcion_caja' => 'CAJA 03',
+            'usuario' => '31629048', 'usuario_nombre' => 'JHOSMARLYN', 'factor_cambio' => 948.46,
+        ]);
+        \Illuminate\Support\Facades\DB::table('ventas_documentos')->insert([
+            [
+                'sede' => 'DORAL', 'tipo_documento' => 'DEV', 'numero_documento' => '1828', 'fecha' => '2026-12-22',
+                'estado' => 'registrado', 'total_neto_bs' => 3009786.06, 'total_neto_usd' => 3173.34, 'usuario' => '31629048',
+                'nota_credito_bs' => 3009786.06, 'nota_credito_estado' => 'PENDIENTE',
+                'created_at' => now(), 'updated_at' => now(),
+            ],
+            [
+                'sede' => 'DORAL', 'tipo_documento' => 'DEV', 'numero_documento' => '1808', 'fecha' => '2026-12-22',
+                'estado' => 'registrado', 'total_neto_bs' => 1421115.00, 'total_neto_usd' => 1500, 'usuario' => '31629048',
+                'nota_credito_bs' => 1421115.00, 'nota_credito_estado' => 'PROCESADO_DEV',
+                'created_at' => now(), 'updated_at' => now(),
+            ],
+        ]);
+
+        $lineas = collect(app(CuadreCajaService::class)->lineas($caja->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+        $this->assertSame('devolucion', $lineas['NDC1|']['regla']);
+        $this->assertEqualsWithDelta(1421115.00, $lineas['NDC1|']['suite'], 0.01);
+    }
+
     public function test_efectivo_devolucion_solo_en_la_caja_de_la_estacion_no_en_admon_de_la_misma_cajera(): void
     {
         if (! Schema::hasColumn('ventas_documentos', 'usuario')) {
@@ -804,16 +841,40 @@ class CuadreCajaTest extends TestCase
 
             return $usd || ! $s->esPuntoDeVenta(explode('|', $clave)[0], $forma, $cuenta);
         }));
-        $this->assertSame($sinPuntos, $lineas->keys()->reject(fn ($k) => $k === 'TDD|PUNTOS')->values()->all());
+        $esperadas = [];
+        $pusoTrf = false;
+        $pusoPm = false;
+        foreach ($sinPuntos as $clave) {
+            if (! str_starts_with($clave, 'TRFBS|')) {
+                $esperadas[] = $clave;
+                continue;
+            }
+            [, $cuenta] = config('cuadre_caja.formas_cuadre.DORAL')[$clave];
+            if ($s->esPagoMovil($cuenta, explode('|', $clave)[1])) {
+                if (! $pusoPm) {
+                    $esperadas[] = 'TRFBS|'.CuadreCajaService::CUENTA_PAGO_MOVIL;
+                    $pusoPm = true;
+                }
+                continue;
+            }
+            if (! $pusoTrf) {
+                $esperadas[] = 'TRFBS|'.CuadreCajaService::CUENTA_TRANSF_BS;
+                $pusoTrf = true;
+            }
+        }
+        $this->assertSame($esperadas, $lineas->keys()->reject(fn ($k) => $k === 'TDD|PUNTOS')->values()->all());
         $this->assertSame(815.0, $lineas['02|']['suite']);
         $this->assertSame(0.0, $lineas['TRF|BINANCE']['suite']);
         $this->assertTrue($lineas['TDD|PUNTOS']['punto_venta']);
         $this->assertSame('TARJ. DÉBITO', $lineas['TDD|PUNTOS']['forma_pago']);
         $this->assertFalse($lineas->has('TDD|BNC02'));
         $this->assertFalse($lineas->has('TDD|4025'));
-        $this->assertFalse($lineas['TRFBS|4025']['punto_venta']);
+        $this->assertFalse($lineas['TRFBS|'.CuadreCajaService::CUENTA_TRANSF_BS]['punto_venta']);
+        $this->assertFalse($lineas->has('TRFBS|4025'));
         $this->assertSame(['NDC|', 'NDC1|', 'IGTF|'], $lineas->keys()->slice(-3)->values()->all());
         $this->assertSame('EFECTIVO DEVOLUCION', $lineas['NDC1|']['forma_pago']);
+        $this->assertSame('KRECE', $lineas['05|']['forma_pago']);
+        $this->assertFalse($lineas->contains(fn ($l) => mb_strtoupper((string) ($l['forma_pago'] ?? ''), 'UTF-8') === 'FLEXPLAY'));
         // Orden obligatorio de bloques (métodos), independiente de montos.
         $metodos = $lineas->pluck('codigo_metodo')->unique()->values()->all();
         $this->assertSame(
@@ -830,7 +891,37 @@ class CuadreCajaTest extends TestCase
             ->get(route('cuadre_caja.show', $this->cierre))
             ->assertOk()
             ->assertSee('TRANSF. $')
-            ->assertSee('BINANCE');
+            ->assertSee('BINANCE')
+            ->assertSee('KRECE')
+            ->assertDontSee('FLEXPLAY');
+    }
+
+    public function test_krece_y_flexplay_salen_en_una_sola_linea(): void
+    {
+        $caja = CuadreCaja::create([
+            'sede' => 'CENTRO', 'fecha_cierre' => '2026-12-09', 'codigo_caja' => 'CJA01', 'descripcion_caja' => 'CAJA 01',
+            'usuario' => '333', 'usuario_nombre' => 'CAJERA', 'factor_cambio' => 100,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $caja->id, 'codigo_metodo' => '05', 'forma_pago' => 'FLEXPLAY',
+            'en_dolares' => false, 'ingresos' => 2000, 'ingresos_usd' => 20,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $caja->id, 'codigo_metodo' => '04', 'forma_pago' => 'KRECE',
+            'en_dolares' => false, 'ingresos' => 3000, 'ingresos_usd' => 30,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $caja->id, 'codigo_metodo' => '1212', 'forma_pago' => 'FLEXPAY',
+            'en_dolares' => true, 'ingresos' => 15, 'ingresos_usd' => 15,
+        ]);
+
+        $lineas = collect(app(CuadreCajaService::class)->lineas($caja->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+        $this->assertSame('KRECE', $lineas['05|']['forma_pago']);
+        $this->assertFalse($lineas->has('04|'));
+        $this->assertEqualsWithDelta(5000.0, $lineas['05|']['suite'], 0.01);
+        $this->assertEqualsWithDelta(50.0, $lineas['05|']['suite_usd'], 0.01);
+        $this->assertSame('FLEXPAY', $lineas['1212|']['forma_pago']);
+        $this->assertEqualsWithDelta(15.0, $lineas['1212|']['suite'], 0.01);
     }
 
     public function test_orden_obligatorio_tambien_en_sede_sin_catalogo_propio(): void
@@ -868,7 +959,62 @@ class CuadreCajaTest extends TestCase
         );
         $this->assertSame(['NDC', 'NDC1', 'IGTF'], array_slice($metodos, -3));
         $clavesTrfbs = $lineas->where('codigo_metodo', 'TRFBS')->pluck('clave')->values()->all();
-        $this->assertSame('TRFBS|EXTRA99', end($clavesTrfbs));
+        $this->assertContains('TRFBS|'.CuadreCajaService::CUENTA_TRANSF_BS, $clavesTrfbs);
+        $this->assertFalse($lineas->contains(fn ($l) => ($l['clave'] ?? '') === 'TRFBS|EXTRA99'));
+        $this->assertEqualsWithDelta(100.0, $lineas->firstWhere('clave', 'TRFBS|'.CuadreCajaService::CUENTA_TRANSF_BS)['suite'], 0.01);
+    }
+
+    public function test_transferencias_bs_se_unen_y_el_pago_movil_va_aparte(): void
+    {
+        $caja = CuadreCaja::create([
+            'sede' => 'JRZ', 'fecha_cierre' => '2026-12-20', 'codigo_caja' => 'CJA01', 'descripcion_caja' => 'CAJA 01',
+            'usuario' => '222', 'usuario_nombre' => 'CAJERA', 'factor_cambio' => 100,
+        ]);
+        foreach ([
+            ['3470', 'BANESCO GRUPO JRZ-TECH (3470)', 50000, 500],
+            ['BAN01', 'BANESCO P.V. JRZ', 20000, 200],
+            ['BAN03', 'PAGO MOVIL JRZ', 8000, 80],
+            ['TESOROPM', 'TESORO (PAGO MÓVIL)', 2000, 20],
+        ] as [$cuenta, $nombre, $bs, $usd]) {
+            CuadreCajaPago::create([
+                'cuadre_caja_id' => $caja->id, 'codigo_metodo' => 'TRFBS', 'forma_pago' => 'TRANSFERENCIA BS',
+                'codigo_cuenta' => $cuenta, 'cuenta' => $nombre, 'en_dolares' => false,
+                'ingresos' => $bs, 'ingresos_usd' => $usd,
+            ]);
+        }
+        \App\Models\CuadreCajaConteo::create([
+            'cuadre_caja_id' => $caja->id, 'codigo_metodo' => 'TRFBS', 'forma_pago' => 'TRANSFERENCIA BS',
+            'codigo_cuenta' => '3470', 'cuenta' => 'BANESCO GRUPO JRZ-TECH (3470)', 'en_dolares' => false, 'monto' => 48000,
+        ]);
+        \App\Models\CuadreCajaConteo::create([
+            'cuadre_caja_id' => $caja->id, 'codigo_metodo' => 'TRFBS', 'forma_pago' => 'TRANSFERENCIA BS',
+            'codigo_cuenta' => 'BAN01', 'cuenta' => 'BANESCO P.V. JRZ', 'en_dolares' => false, 'monto' => 20000,
+        ]);
+        \App\Models\CuadreCajaConteo::create([
+            'cuadre_caja_id' => $caja->id, 'codigo_metodo' => 'TRFBS', 'forma_pago' => 'TRANSFERENCIA BS',
+            'codigo_cuenta' => 'BAN03', 'cuenta' => 'PAGO MOVIL JRZ', 'en_dolares' => false, 'monto' => 8000,
+        ]);
+
+        $lineas = collect(app(CuadreCajaService::class)->lineas($caja->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+        $trf = $lineas['TRFBS|'.CuadreCajaService::CUENTA_TRANSF_BS];
+        $pm = $lineas['TRFBS|'.CuadreCajaService::CUENTA_PAGO_MOVIL];
+
+        $this->assertFalse($lineas->has('TRFBS|3470'));
+        $this->assertFalse($lineas->has('TRFBS|BAN03'));
+        $this->assertSame('Todas las transferencias BS', $trf['cuenta']);
+        $this->assertSame('Todos los pagos móviles', $pm['cuenta']);
+        $this->assertEqualsWithDelta(70000.0, $trf['suite'], 0.01);
+        $this->assertEqualsWithDelta(10000.0, $pm['suite'], 0.01);
+        $this->assertEqualsWithDelta(68000.0, $trf['tesoreria'], 0.01);
+        $this->assertEqualsWithDelta(8000.0, $pm['tesoreria'], 0.01);
+
+        $this->actingAs($this->usuario('tesoreria'))
+            ->get(route('cuadre_caja.show', $caja))
+            ->assertOk()
+            ->assertSee('Todas las transferencias BS')
+            ->assertSee('Todos los pagos móviles')
+            ->assertDontSee('BANESCO GRUPO JRZ-TECH (3470)')
+            ->assertDontSee('PAGO MOVIL JRZ');
     }
 
     public function test_caja_cobranza_no_aparece_en_el_arqueo_ni_en_el_dashboard(): void
@@ -1015,6 +1161,22 @@ class CuadreCajaTest extends TestCase
         $this->assertTrue(! empty($porClave['FACCRED|']['excluir_de_diferencia']));
         $this->assertSame(0.0, (float) ($porClave['FACCRED|']['tesoreria'] ?? -1));
         $this->assertSame(0.0, (float) ($porClave['FACCRED|']['diferencia'] ?? -1));
+    }
+
+    public function test_el_arqueo_junta_debito_y_credito_en_una_sola_linea_de_punto(): void
+    {
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $this->cierre->id, 'codigo_metodo' => 'TDC', 'forma_pago' => 'TARJ. DE CRÉDITO BS',
+            'codigo_cuenta' => 'BAN02', 'cuenta' => 'BANESCO P.V. DORAL', 'en_dolares' => false,
+            'ingresos' => 39584, 'ingresos_usd' => 49.48,
+        ]);
+
+        $lineas = collect(app(CuadreCajaService::class)->lineas($this->cierre->fresh()->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+
+        $this->assertFalse($lineas->has('TDC|PUNTOS'));
+        $this->assertSame([], $lineas->keys()->filter(fn ($k) => str_starts_with((string) $k, 'TDC'))->values()->all());
+        $this->assertSame('TARJ. DÉBITO', $lineas['TDD|PUNTOS']['forma_pago']);
+        $this->assertEqualsWithDelta(731536.94 + 39584, (float) $lineas['TDD|PUNTOS']['suite'], 0.02);
     }
 
     public function test_consolidado_junta_debito_y_credito_en_un_solo_punto_de_venta(): void

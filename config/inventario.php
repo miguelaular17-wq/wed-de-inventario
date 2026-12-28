@@ -29,7 +29,7 @@ return [
     'display' => [
         'JRZ' => 'JRZ',
         'DORAL' => 'DORAL',
-        'VIRTUDES' => 'Virtude',
+        'VIRTUDES' => 'Virtudes',
         'ZAMORA' => 'Zamora',
         'CENTRO' => 'Centro',
         'SAMBIL' => 'Sambil',
@@ -43,7 +43,7 @@ return [
     'excel_sede_labels' => [
         'JRZ' => 'JRZ',
         'DORAL' => 'DORAL',
-        'VIRTUDES' => 'Virtude',
+        'VIRTUDES' => 'Virtudes',
         'ZAMORA' => 'Zamora',
         'CENTRO' => 'Centro',
         'SAMBIL' => 'Sambil',

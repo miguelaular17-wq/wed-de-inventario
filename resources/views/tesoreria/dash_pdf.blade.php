@@ -13,7 +13,8 @@
         h1 { font-size: 15px; color: #1e3a8a; text-transform: uppercase; }
         .sub { color: #64748b; margin-top: 3px; }
         table { width: 100%; border-collapse: collapse; }
-        th { background: #dbeafe; color: #1e3a8a; font-size: 7.5px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #bfdbfe; text-align: center; }
+        th { background: #dbeafe; color: #1e3a8a; font-size: 8.5px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #bfdbfe; text-align: center; }
+        td.sede-num { font-size: 9.5px; }
         th.left { text-align: left; }
         td { padding: 4px 5px; border: 1px solid #e2e8f0; font-size: 8.5px; }
         .num { text-align: right; white-space: nowrap; }
@@ -74,7 +75,7 @@
         <tr>
             <th class="left">Forma de pago</th>
             @foreach($columnas as $col)
-                <th>{{ $col['etiqueta'] }}</th>
+                <th>{{ $modo === 'sedes' ? mb_strtoupper($col['etiqueta'], 'UTF-8') : $col['etiqueta'] }}</th>
             @endforeach
             <th>Ingresos caja</th>
             <th>Ingresos tesorería {{ $modo === 'sedes' ? 'global' : '' }}</th>
@@ -92,7 +93,7 @@
                 </td>
                 @foreach($columnas as $col)
                     @php $v = $fila['por_columna'][$col['clave']] ?? 0; @endphp
-                    <td class="num {{ abs($v) < 0.005 ? 'muted' : '' }}">{{ $usd($v) }}</td>
+                    <td class="num sede-num {{ abs($v) < 0.005 ? 'muted' : '' }}">{{ $usd($v) }}</td>
                 @endforeach
                 <td class="num">{{ $usd($fila['suite']) }}</td>
                 <td class="num">{{ $usd($fila['tesoreria']) }}</td>
@@ -111,7 +112,7 @@
             <tr class="tot">
                 <td>Total</td>
                 @foreach($columnas as $col)
-                    <td class="num">{{ $usd($totales['por_columna'][$col['clave']] ?? 0) }}</td>
+                    <td class="num sede-num">{{ $usd($totales['por_columna'][$col['clave']] ?? 0) }}</td>
                 @endforeach
                 <td class="num">{{ $usd($totales['suite']) }}</td>
                 <td class="num">{{ $usd($totales['tesoreria']) }}</td>

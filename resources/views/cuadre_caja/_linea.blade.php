@@ -28,7 +28,7 @@
             <span class="cc-moneda {{ $usd ? 'is-usd' : 'is-bs' }}">{{ $usd ? 'USD' : 'Bs' }}</span>
             @if($extra)<span class="cc-moneda is-extra">No declarada</span>@endif
         </div>
-        @if($l['agrupada'] ?? false)
+        @if($pos && ($l['agrupada'] ?? false))
             <div class="cc-cuenta">Todos los puntos de venta</div>
         @elseif($l['cuenta'])
             <div class="cc-cuenta">{{ $l['cuenta'] }}</div>

@@ -14,7 +14,7 @@ return [
     /*
      * Orden OBLIGATORIO de bloques en el cuadre (todas las sedes):
      * EFECTIVO BS → EFECTIVO $ → TARJ. DÉBITO (puntos de venta) → TRANSFERENCIA BS → TRANSF. $ →
-     * IPHONE → PREVENTA → CASHEA → FLEXPAY → FLEXPLAY → GIFT CARD → NOTA DE CRÉDITO →
+     * IPHONE → PREVENTA → CASHEA → FLEXPAY → KRECE → GIFT CARD → NOTA DE CRÉDITO →
      * EFECTIVO DEVOLUCION → RECARGO FACTURA.
      * Códigos de metodo_pago y, dentro de cada uno, cuentas. Lo que no esté aquí va al final de su método.
      */
@@ -51,7 +51,7 @@ return [
             '11|' => ['PREVENTA', null, true],
             'CASHEA|' => ['CASHEA', null, true],
             '1212|' => ['FLEXPAY', null, true],
-            '05|' => ['FLEXPLAY', null, true],
+            '05|' => ['KRECE', null, true],
             'GIFTCARD|' => ['GIFT CARD', null, true],
             'NDC|' => ['NOTA DE CRÉDITO', null, false],
             'NDC1|' => ['EFECTIVO DEVOLUCION', null, false],

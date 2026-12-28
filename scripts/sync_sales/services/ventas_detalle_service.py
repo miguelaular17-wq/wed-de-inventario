@@ -195,11 +195,12 @@ class VentasDetalleService:
               AND (
                 (table_name = 'ventas_detalle' AND column_name = 'cajera')
                 OR (table_name = 'ventas_documentos' AND column_name = 'autorizado_credito')
+                OR (table_name = 'ventas_documentos' AND column_name = 'nota_credito_estado')
               );
             """
         )
         row = wc.fetchone()
-        if row and int(row[0] or 0) >= 2:
+        if row and int(row[0] or 0) >= 3:
             cls._schema_ensured = True
             return
         wc.execute(
@@ -219,7 +220,10 @@ class VentasDetalleService:
                 ADD COLUMN IF NOT EXISTS total_credito_bs NUMERIC(18,2) NOT NULL DEFAULT 0,
                 ADD COLUMN IF NOT EXISTS total_credito_usd NUMERIC(18,2) NOT NULL DEFAULT 0,
                 ADD COLUMN IF NOT EXISTS saldo_credito_usd NUMERIC(18,2),
-                ADD COLUMN IF NOT EXISTS autorizado_credito VARCHAR(255);
+                ADD COLUMN IF NOT EXISTS autorizado_credito VARCHAR(255),
+                ADD COLUMN IF NOT EXISTS nota_credito_bs NUMERIC(18,2),
+                ADD COLUMN IF NOT EXISTS nota_credito_usd NUMERIC(18,2),
+                ADD COLUMN IF NOT EXISTS nota_credito_estado VARCHAR(24);
             CREATE TABLE IF NOT EXISTS inventario_v2.ventas_pagos (
                 id BIGSERIAL PRIMARY KEY,
                 sede VARCHAR(32) NOT NULL,
@@ -249,6 +253,58 @@ class VentasDetalleService:
             CREATE INDEX IF NOT EXISTS ventas_pagos_sede_numero_documento_index ON inventario_v2.ventas_pagos (sede, numero_documento);
             """
         )
+
+    @staticmethod
+    def _refrescar_credito_devoluciones(billing_cursor, web_conn, sede):
+        """Actualiza crédito y saldo de devoluciones ya subidas, aunque sean de más de un mes.
+
+        La nota se toma después, a veces fuera de la ventana de ventas. Sin este
+        refresco el documento viejo se queda con el crédito en cero y sin saldo.
+        """
+        billing_cursor.execute(get_sql_query("ventas_devoluciones_credito.sql"))
+        filas = []
+        for r in billing_cursor.fetchall():
+            numero = _txt(r[0])
+            if not numero:
+                continue
+            saldo = None if r[4] is None else float(r[4])
+            filas.append((
+                bool(r[1]),
+                _num(r[2]),
+                _num(r[3]),
+                saldo,
+                _txt(r[5]),
+                _num(r[6]) if len(r) > 6 else 0,
+                _num(r[7]) if len(r) > 7 else 0,
+                _txt(r[8]) if len(r) > 8 else None,
+                sede,
+                numero,
+            ))
+        if not filas:
+            return 0
+        wc = web_conn.cursor()
+        psycopg2.extras.execute_batch(
+            wc,
+            """
+            UPDATE inventario_v2.ventas_documentos
+            SET credito = %s,
+                total_credito_bs = %s,
+                total_credito_usd = %s,
+                saldo_credito_usd = %s,
+                autorizado_credito = %s,
+                nota_credito_bs = %s,
+                nota_credito_usd = %s,
+                nota_credito_estado = %s,
+                updated_at = NOW()
+            WHERE sede = %s
+              AND tipo_documento = 'DEV'
+              AND numero_documento = %s
+            """,
+            filas,
+            page_size=500,
+        )
+        web_conn.commit()
+        return len(filas)
 
     @staticmethod
     def _subir_pagos(billing_cursor, web_conn, sede, win_start, win_end):
@@ -472,6 +528,14 @@ class VentasDetalleService:
                     # Los pagos alimentan reportes: si fallan, las ventas igual quedan subidas.
                     web_conn.rollback()
                     logger.warning(f"[VentasDetalle] No se pudieron subir los pagos del bloque {i}: {e}")
+
+            try:
+                web_conn = VentasDetalleService._ensure_web(web_conn, logger)
+                actualizadas = VentasDetalleService._refrescar_credito_devoluciones(cursor, web_conn, sede)
+                logger.info(f"[VentasDetalle] → {actualizadas} devoluciones con crédito y saldo actualizados.")
+            except Exception as e:
+                web_conn.rollback()
+                logger.warning(f"[VentasDetalle] No se pudo actualizar el saldo de las notas de crédito: {e}")
 
             wc = web_conn.cursor()
             meta_json = json.dumps({"omitidos": skipped, "tipo": "FAC+DEV", "modo": modo})

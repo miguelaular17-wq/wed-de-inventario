@@ -24,10 +24,13 @@ class CuadreCajaService
     /** Código de cuenta de la línea que junta todos los puntos de venta de una forma de pago. */
     public const CUENTA_PUNTOS = 'PUNTOS';
 
-    /** Dashboard: una fila por todas las transferencias BS / en divisas (como PUNTOS en tarjetas). */
+    /** Una fila por todas las transferencias BS / en divisas (como PUNTOS en tarjetas). */
     public const CUENTA_TRANSF_BS = 'TODAS_TRFBS';
 
     public const CUENTA_TRANSF_USD = 'TODAS_TRF';
+
+    /** Pago móvil en Bs: va aparte de las demás transferencias. */
+    public const CUENTA_PAGO_MOVIL = 'TODOS_PM';
 
     public const ESTADOS = [
         CuadreCaja::PENDIENTE => 'Pendiente',
@@ -41,7 +44,7 @@ class CuadreCajaService
     /** @var array<string, bool> cache de Schema::hasTable / hasColumn (carísimo en PG remoto) */
     private array $schemaCache = [];
 
-    /** @var array<string, float|null> sede|fecha|usuario|caja → Bs devoluciones */
+    /** @var array<string, array{0: float, 1: bool}|null> sede|fecha|usuario|caja → [Bs, ya sin notas pendientes] */
     private array $devolucionesCache = [];
 
     /** @var array<string, list<string>|null> sede|fecha|caja → estaciones */
@@ -147,10 +150,10 @@ class CuadreCajaService
                 $clave = $meta['clave'];
                 $metodo = (string) ($linea['codigo_metodo'] ?? '');
                 $codigoCuentaDash = (string) ($linea['codigo_cuenta'] ?? '');
-                if (! empty($linea['punto_venta']) || ! empty($linea['agrupada']) || $codigoCuentaDash === self::CUENTA_PUNTOS) {
+                if (! empty($linea['punto_venta']) || $codigoCuentaDash === self::CUENTA_PUNTOS) {
                     $codigoCuentaDash = self::CUENTA_PUNTOS;
                 } else {
-                    $transfDash = $this->cuentaTransferenciaDashboard($metodo);
+                    $transfDash = $this->cuentaTransferenciaDashboard($metodo, $linea);
                     if ($transfDash !== null) {
                         $codigoCuentaDash = $transfDash;
                     }
@@ -421,16 +424,19 @@ class CuadreCajaService
             || in_array(strtoupper($metodo), ['TDD', 'TDC'], true)
             || $formaVisible === 'PUNTO DE VENTA'
             || $this->esPuntoDeVenta($metodo, $linea['forma_pago'] ?? null, $linea['cuenta'] ?? null);
-        $transfDash = $this->cuentaTransferenciaDashboard($metodo);
+        $transfDash = $this->cuentaTransferenciaDashboard($metodo, $linea);
         if ($esPos) {
             $clave = $this->clave('TDD', self::CUENTA_PUNTOS);
             $formaVisible = 'PUNTO DE VENTA';
             $cuentaDash = 'Todos los puntos de venta';
         } elseif ($transfDash !== null) {
             $clave = $this->clave($metodo, $transfDash);
-            $cuentaDash = $transfDash === self::CUENTA_TRANSF_BS
-                ? 'Todas las transferencias BS'
-                : 'Todas las transferencias $';
+            $formaVisible = $transfDash === self::CUENTA_PAGO_MOVIL ? 'PAGO MÓVIL' : $formaVisible;
+            $cuentaDash = match ($transfDash) {
+                self::CUENTA_PAGO_MOVIL => 'Todos los pagos móviles',
+                self::CUENTA_TRANSF_BS => 'Todas las transferencias BS',
+                default => 'Todas las transferencias $',
+            };
         } else {
             $clave = (string) ($linea['clave'] ?? $this->clave($metodo, $linea['codigo_cuenta'] ?? ''));
             $cuentaDash = trim((string) ($linea['cuenta'] ?? '')) ?: null;
@@ -853,6 +859,8 @@ class CuadreCajaService
             }
         }
         $lineas = $this->agruparPuntosDeVenta($lineas);
+        $lineas = $this->agruparTransferenciasBs($lineas);
+        $lineas = $this->agruparKrece($lineas);
         $lineas = $this->aplicarReglasSuite($lineas, $cuadre, $factor);
 
         foreach ($lineas as &$linea) {
@@ -912,8 +920,10 @@ class CuadreCajaService
         }
         $clave = $this->clave($metodoDevolucion, '');
         $devueltoSuite = $this->efectivoDevolucionSuite($cuadre);
-        $devueltoBs = $devueltoSuite === null ? $this->devolucionesBs($cuadre) : null;
-        $estimadoBs = $devueltoBs !== null ? $devueltoBs - $notaCreditoBs : 0.0;
+        $devolucion = $devueltoSuite === null ? $this->devolucionesBs($cuadre) : null;
+        $devueltoBs = $devolucion[0] ?? null;
+        $yaSinNotas = (bool) ($devolucion[1] ?? false);
+        $estimadoBs = $devueltoBs !== null ? ($yaSinNotas ? $devueltoBs : $devueltoBs - $notaCreditoBs) : 0.0;
         if (! isset($lineas[$clave]) && (
             ($devueltoSuite !== null && abs($devueltoSuite) > 0.009)
             || ($devueltoSuite === null && $estimadoBs > 0.009)
@@ -929,8 +939,9 @@ class CuadreCajaService
                 $linea['suite'] = $bs;
                 $linea['suite_usd'] = $factor ? round($bs / $factor, 2) : 0.0;
             } elseif (abs($linea['suite']) < 0.009 && $devueltoBs !== null) {
-                // Sin el monto del cierre: devoluciones del día − lo que se pagó con nota de crédito.
-                $bs = max(0.0, round($devueltoBs - $notaCreditoBs, 2));
+                // Sin el monto del cierre: si ya se sabe qué devolución quedó en nota pendiente,
+                // esa no entra. Si todavía no está ese dato, devoluciones del día − notas cobradas hoy.
+                $bs = max(0.0, round($yaSinNotas ? $devueltoBs : $devueltoBs - $notaCreditoBs, 2));
                 $linea['suite'] = $bs;
                 $linea['suite_usd'] = $factor ? round($bs / $factor, 2) : 0.0;
             }
@@ -967,7 +978,7 @@ class CuadreCajaService
                 ->whereBetween('fecha', [$fecha, $fecha.' 23:59:59'])
                 ->where('tipo_documento', 'DEV')
                 ->where(fn ($q) => $q->whereNull('estado')->orWhereRaw("LOWER(estado) = 'registrado'"))
-                ->get(['usuario', 'estacion', 'total_neto_bs']);
+                ->get($this->columnasDevolucion());
 
             $hermanas = $this->cuadresDelDiaPorUsuario($sede, $fecha, $grupo);
 
@@ -1010,7 +1021,7 @@ class CuadreCajaService
      * (2) estación de ventas del día vía pagos, (3) la caja principal del cajero si la
      * estación no está reclamada por otra caja. Así CAJA 01 y CAJA ADMON no comparten el monto.
      */
-    private function devolucionesBs(CuadreCaja $cuadre): ?float
+    private function devolucionesBs(CuadreCaja $cuadre): ?array
     {
         if (! $this->tieneTabla('ventas_documentos') || ! $this->tieneColumna('ventas_documentos', 'usuario') || ! $cuadre->usuario || ! $cuadre->fecha_cierre) {
             return null;
@@ -1027,21 +1038,58 @@ class CuadreCajaService
             ->whereBetween('fecha', [$fecha, $fecha.' 23:59:59'])
             ->where('tipo_documento', 'DEV')
             ->where(fn ($q) => $q->whereNull('estado')->orWhereRaw("LOWER(estado) = 'registrado'"))
-            ->get(['usuario', 'estacion', 'total_neto_bs']);
+            ->get($this->columnasDevolucion());
 
         $hermanas = $this->cuadresDelDiaPorUsuario((string) $cuadre->sede, $fecha, collect([$cuadre]))[$cedula] ?? collect([$cuadre]);
 
         return $this->devolucionesCache[$cacheKey] = $this->sumarDevolucionesDeCaja($cuadre, $fecha, $devs, $hermanas);
     }
 
+    /** @return list<string> */
+    private function columnasDevolucion(): array
+    {
+        $columnas = ['usuario', 'estacion', 'total_neto_bs'];
+        if ($this->tieneColumna('ventas_documentos', 'nota_credito_estado')) {
+            $columnas[] = 'nota_credito_estado';
+            $columnas[] = 'nota_credito_bs';
+        }
+
+        return $columnas;
+    }
+
+    /**
+     * Efectivo de una devolución. Null si Suite todavía no subió el estado de la nota.
+     * PENDIENTE o PROCESADO: la nota quedó, no salió de caja. PROCESADO_DEV o sin nota: sí se liquidó.
+     */
+    private function efectivoDeLaDevolucion(object $dev): ?float
+    {
+        if (! $this->tieneColumna('ventas_documentos', 'nota_credito_estado')) {
+            return null;
+        }
+        $estado = strtoupper(trim((string) ($dev->nota_credito_estado ?? '')));
+        if ($estado === '') {
+            return null;
+        }
+        $total = (float) ($dev->total_neto_bs ?? 0);
+        if (in_array($estado, ['PROCESADO_DEV', 'SIN_NOTA'], true)) {
+            return $total;
+        }
+        $nota = (float) ($dev->nota_credito_bs ?? 0);
+
+        return max(0.0, $total - $nota);
+    }
+
     /**
      * @param  Collection<int, object{usuario?: mixed, estacion?: mixed, total_neto_bs?: mixed}>  $devs
      * @param  Collection<int, CuadreCaja>  $hermanas
      */
-    private function sumarDevolucionesDeCaja(CuadreCaja $cuadre, string $fecha, Collection $devs, Collection $hermanas): float
+    private function sumarDevolucionesDeCaja(CuadreCaja $cuadre, string $fecha, Collection $devs, Collection $hermanas): array
     {
         $ced = $this->cedula((string) $cuadre->usuario);
         $suma = 0.0;
+        $efectivo = 0.0;
+        $separadas = true;
+        $hubo = false;
         foreach ($devs as $d) {
             // Comparar por dígitos (ignora V/E, guiones y mayúsculas).
             if ($ced === '' || $this->cedula((string) ($d->usuario ?? '')) !== $ced) {
@@ -1050,10 +1098,20 @@ class CuadreCajaService
             if (! $this->devolucionPerteneceACaja((string) ($d->estacion ?? ''), $cuadre, $fecha, $hermanas)) {
                 continue;
             }
+            $hubo = true;
             $suma += (float) ($d->total_neto_bs ?? 0);
+            $parte = $this->efectivoDeLaDevolucion($d);
+            if ($parte === null) {
+                $separadas = false;
+            } else {
+                $efectivo += $parte;
+            }
+        }
+        if (! $hubo) {
+            $separadas = $this->tieneColumna('ventas_documentos', 'nota_credito_estado');
         }
 
-        return round($suma, 2);
+        return [round($separadas ? $efectivo : $suma, 2), $separadas];
     }
 
     /**
@@ -1335,53 +1393,206 @@ class CuadreCajaService
     }
 
     /**
-     * Todos los puntos de venta en Bs de una misma forma de pago (TARJ. DÉBITO) van en una sola línea,
-     * sea cual sea el banco: se suman lo de Suite, lo contado y los lotes. Cada lote conserva su banco y
-     * titular, que es con lo que se concilia. La cuenta de la línea es la del punto principal (banco por defecto).
+     * Todos los puntos de venta en Bs, débito y crédito, van en una sola línea TARJ. DÉBITO.
+     * Se cobran en el mismo punto: se suman lo de Suite, lo contado y los lotes. Cada lote conserva
+     * su banco y titular, que es con lo que se concilia.
      *
      * @param  array<string, array<string, mixed>>  $lineas
      * @return array<string, array<string, mixed>>
      */
     private function agruparPuntosDeVenta(array $lineas): array
     {
-        $grupos = [];
+        $grupo = [];
         foreach ($lineas as $clave => $l) {
             if ($l['punto_venta'] && ! $l['en_dolares']) {
-                $grupos[$l['codigo_metodo']][$clave] = $l;
+                $grupo[$clave] = $l;
             }
         }
-        foreach ($grupos as $metodo => $grupo) {
-            $reales = array_filter($grupo, fn ($l) => $l['codigo_cuenta'] !== self::CUENTA_PUNTOS);
+        if ($grupo === []) {
+            return $lineas;
+        }
+
+        $reales = array_filter($grupo, fn ($l) => $l['codigo_cuenta'] !== self::CUENTA_PUNTOS);
+        $principal = collect($reales ?: $grupo)->sortByDesc(fn ($l) => $l['suite'])->first();
+        $contados = array_filter($grupo, fn ($l) => $l['tesoreria'] !== null);
+        $claveGrupo = $this->clave('TDD', self::CUENTA_PUNTOS);
+        $formaDebito = collect($grupo)->first(
+            fn ($l) => strtoupper((string) $l['codigo_metodo']) === 'TDD' && $l['forma_pago'] && $l['forma_pago'] !== 'TDD'
+        );
+        $forma = $formaDebito['forma_pago']
+            ?? collect($grupo)->pluck('forma_pago')->first(fn ($f) => $f && ! in_array($f, ['TDD', 'TDC'], true))
+            ?? $principal['forma_pago'];
+
+        foreach (array_keys($grupo) as $c) {
+            unset($lineas[$c]);
+        }
+        $lineas[$claveGrupo] = [
+            'clave' => $claveGrupo,
+            'codigo_metodo' => 'TDD',
+            'codigo_cuenta' => self::CUENTA_PUNTOS,
+            'forma_pago' => $forma,
+            'cuenta' => $principal['cuenta'],
+            'en_dolares' => false,
+            'suite' => array_sum(array_column($grupo, 'suite')),
+            'suite_usd' => array_sum(array_column($grupo, 'suite_usd')),
+            'tesoreria' => $contados ? array_sum(array_column($contados, 'tesoreria')) : null,
+            'tesoreria_usd' => null,
+            'diferencia_usd' => null,
+            'punto_venta' => true,
+            'regla' => null,
+            'agrupada' => true,
+            'origenes' => array_values(array_unique(array_map(fn ($l) => $l['codigo_cuenta'], $reales))),
+            'orden_clave' => $principal['clave'],
+            'lotes' => array_merge(...array_values(array_map(fn ($l) => $l['lotes'], $grupo))),
+        ];
+
+        return $lineas;
+    }
+
+    /**
+     * Transferencias en Bs: una línea con todas las cuentas, y otra aparte con las de pago móvil.
+     * Lo ya contado cuenta por cuenta se suma, para que una caja procesada conserve su diferencia.
+     *
+     * @param  array<string, array<string, mixed>>  $lineas
+     * @return array<string, array<string, mixed>>
+     */
+    private function agruparTransferenciasBs(array $lineas): array
+    {
+        $grupos = [
+            self::CUENTA_TRANSF_BS => [],
+            self::CUENTA_PAGO_MOVIL => [],
+        ];
+        foreach ($lineas as $clave => $l) {
+            if (strtoupper((string) ($l['codigo_metodo'] ?? '')) !== 'TRFBS' || ! empty($l['en_dolares'])) {
+                continue;
+            }
+            $cuentaGrupo = $this->esPagoMovil($l['cuenta'] ?? null, $l['codigo_cuenta'] ?? null)
+                || ($l['codigo_cuenta'] ?? '') === self::CUENTA_PAGO_MOVIL
+                ? self::CUENTA_PAGO_MOVIL
+                : self::CUENTA_TRANSF_BS;
+            $grupos[$cuentaGrupo][$clave] = $l;
+        }
+
+        foreach ($grupos as $cuentaGrupo => $grupo) {
+            if ($grupo === []) {
+                continue;
+            }
+            $reales = array_filter(
+                $grupo,
+                fn ($l) => ! in_array($l['codigo_cuenta'], [self::CUENTA_TRANSF_BS, self::CUENTA_PAGO_MOVIL], true)
+            );
             $principal = collect($reales ?: $grupo)->sortByDesc(fn ($l) => $l['suite'])->first();
             $contados = array_filter($grupo, fn ($l) => $l['tesoreria'] !== null);
-            $claveGrupo = $this->clave((string) $metodo, self::CUENTA_PUNTOS);
-            $forma = collect($grupo)->pluck('forma_pago')->first(fn ($f) => $f && $f !== $metodo) ?? $principal['forma_pago'];
+            $claveGrupo = $this->clave('TRFBS', $cuentaGrupo);
+            $esPm = $cuentaGrupo === self::CUENTA_PAGO_MOVIL;
 
             foreach (array_keys($grupo) as $c) {
                 unset($lineas[$c]);
             }
             $lineas[$claveGrupo] = [
                 'clave' => $claveGrupo,
-                'codigo_metodo' => (string) $metodo,
-                'codigo_cuenta' => self::CUENTA_PUNTOS,
-                'forma_pago' => $forma,
-                'cuenta' => $principal['cuenta'],
+                'codigo_metodo' => 'TRFBS',
+                'codigo_cuenta' => $cuentaGrupo,
+                'forma_pago' => $esPm ? 'PAGO MÓVIL' : 'TRANSFERENCIA BS',
+                'cuenta' => $esPm ? 'Todos los pagos móviles' : 'Todas las transferencias BS',
                 'en_dolares' => false,
                 'suite' => array_sum(array_column($grupo, 'suite')),
                 'suite_usd' => array_sum(array_column($grupo, 'suite_usd')),
                 'tesoreria' => $contados ? array_sum(array_column($contados, 'tesoreria')) : null,
                 'tesoreria_usd' => null,
                 'diferencia_usd' => null,
-                'punto_venta' => true,
+                'punto_venta' => false,
                 'regla' => null,
                 'agrupada' => true,
-                'origenes' => array_values(array_map(fn ($l) => $l['codigo_cuenta'], $reales)),
-                'orden_clave' => $principal['clave'],
-                'lotes' => array_merge(...array_values(array_map(fn ($l) => $l['lotes'], $grupo))),
+                'origenes' => array_values(array_unique(array_map(fn ($l) => (string) $l['codigo_cuenta'], $reales))),
+                'orden_clave' => $esPm ? 'TRFBS|BNC01' : 'TRFBS|4025',
+                'lotes' => [],
             ];
         }
 
         return $lineas;
+    }
+
+    /**
+     * Suite manda Krece como FLEXPLAY (05) o como KRECE (04). En el arqueo es una sola línea KRECE,
+     * para que no se vea Flexplay dos veces junto a Flexpay.
+     *
+     * @param  array<string, array<string, mixed>>  $lineas
+     * @return array<string, array<string, mixed>>
+     */
+    private function agruparKrece(array $lineas): array
+    {
+        $grupo = [];
+        foreach ($lineas as $clave => $l) {
+            if ($this->esLineaKrece($l)) {
+                $grupo[$clave] = $l;
+            }
+        }
+        if ($grupo === []) {
+            return $lineas;
+        }
+
+        $conPlata = array_filter($grupo, fn ($l) => abs((float) $l['suite']) > 0.009 || $l['tesoreria'] !== null);
+        $base = $conPlata !== [] ? collect($conPlata)->sortByDesc(fn ($l) => abs((float) $l['suite_usd']))->first() : ($grupo['05|'] ?? reset($grupo));
+        $monedas = array_values(array_unique(array_map(fn ($l) => ! empty($l['en_dolares']) ? 'usd' : 'bs', $conPlata ?: [$base])));
+        $enDolares = count($monedas) === 1 ? ($monedas[0] === 'usd') : true;
+        $suiteUsd = array_sum(array_column($grupo, 'suite_usd'));
+        $suite = $enDolares ? $suiteUsd : array_sum(array_map(fn ($l) => ! empty($l['en_dolares']) ? (float) $l['suite_usd'] : (float) $l['suite'], $grupo));
+        $contados = array_filter($grupo, fn ($l) => $l['tesoreria'] !== null);
+        $tesoreria = null;
+        if ($contados !== []) {
+            $tesoreria = $enDolares
+                ? array_sum(array_map(fn ($l) => ! empty($l['en_dolares']) ? (float) $l['tesoreria'] : (float) ($l['tesoreria_usd'] ?? 0), $contados))
+                : array_sum(array_map(fn ($l) => ! empty($l['en_dolares']) ? (float) ($l['tesoreria_usd'] ?? 0) : (float) $l['tesoreria'], $contados));
+        }
+
+        foreach (array_keys($grupo) as $clave) {
+            unset($lineas[$clave]);
+        }
+        $lineas['05|'] = [
+            'clave' => '05|',
+            'codigo_metodo' => '05',
+            'codigo_cuenta' => '',
+            'forma_pago' => 'KRECE',
+            'cuenta' => null,
+            'en_dolares' => $enDolares,
+            'suite' => $suite,
+            'suite_usd' => $suiteUsd,
+            'tesoreria' => $tesoreria,
+            'tesoreria_usd' => null,
+            'diferencia_usd' => null,
+            'punto_venta' => false,
+            'regla' => null,
+            'agrupada' => count($grupo) > 1,
+            'origenes' => [],
+            'metodos_origen' => array_values(array_unique(array_map(fn ($l) => (string) $l['codigo_metodo'], $grupo))),
+            'orden_clave' => '05|',
+            'lotes' => [],
+        ];
+
+        return $lineas;
+    }
+
+    /** @param  array<string, mixed>  $linea */
+    private function esLineaKrece(array $linea): bool
+    {
+        $metodo = strtoupper(trim((string) ($linea['codigo_metodo'] ?? '')));
+        $forma = mb_strtoupper(trim((string) ($linea['forma_pago'] ?? '')), 'UTF-8');
+
+        return in_array($metodo, ['04', '05'], true) || $forma === 'KRECE' || $forma === 'FLEXPLAY';
+    }
+
+    /** La cuenta o el código dicen pago móvil (PAGO MOVIL JRZ, TESORO (PAGO MÓVIL), BANESCOPM). */
+    public function esPagoMovil(?string $cuenta, ?string $codigoCuenta = null): bool
+    {
+        $texto = mb_strtoupper(trim((string) $cuenta.' '.(string) $codigoCuenta), 'UTF-8');
+        $texto = strtr($texto, ['Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U']);
+        if (str_contains($texto, 'PAGO MOVIL') || str_contains($texto, 'PAGOMOVIL') || str_contains($texto, 'PAGO-MOVIL')) {
+            return true;
+        }
+        $codigo = strtoupper(trim((string) $codigoCuenta));
+
+        return $codigo !== '' && str_ends_with($codigo, 'PM');
     }
 
     /**
@@ -1475,23 +1686,26 @@ class CuadreCajaService
                 continue;
             }
 
-            $transfDash = $this->cuentaTransferenciaDashboard($metodo);
+            $transfDash = $this->cuentaTransferenciaDashboard($metodo, $f);
             if ($transfDash !== null) {
-                if (isset($transfHecho[$metodo])) {
+                if (isset($transfHecho[$transfDash])) {
                     continue;
                 }
-                $transfHecho[$metodo] = true;
+                $transfHecho[$transfDash] = true;
                 $clave = $this->clave($metodo, $transfDash);
+                $formaFila = $transfDash === self::CUENTA_PAGO_MOVIL ? 'PAGO MÓVIL' : $formaVisible;
                 $filas[$clave] = [
                     'clave' => $clave,
-                    'orden_clave' => (string) $f['clave'],
+                    'orden_clave' => $transfDash === self::CUENTA_PAGO_MOVIL ? 'TRFBS|BNC01' : (string) $f['clave'],
                     'codigo_metodo' => $metodo,
                     'codigo_cuenta' => $transfDash,
-                    'forma_pago' => $formaVisible,
-                    'forma' => $formaVisible,
-                    'cuenta' => $transfDash === self::CUENTA_TRANSF_BS
-                        ? 'Todas las transferencias BS'
-                        : 'Todas las transferencias $',
+                    'forma_pago' => $formaFila,
+                    'forma' => $formaFila,
+                    'cuenta' => match ($transfDash) {
+                        self::CUENTA_PAGO_MOVIL => 'Todos los pagos móviles',
+                        self::CUENTA_TRANSF_BS => 'Todas las transferencias BS',
+                        default => 'Todas las transferencias $',
+                    },
                     'por_columna' => [],
                     'suite' => 0.0,
                     'tesoreria' => 0.0,
@@ -1519,11 +1733,20 @@ class CuadreCajaService
         return $filas;
     }
 
-    /** Código de cuenta agrupada en el dashboard para transferencias BS o en divisas. */
-    private function cuentaTransferenciaDashboard(string $metodo): ?string
+    /**
+     * Código de cuenta agrupada para transferencias BS, pago móvil o transferencias en divisas.
+     *
+     * @param  array<string, mixed>  $linea
+     */
+    private function cuentaTransferenciaDashboard(string $metodo, array $linea = []): ?string
     {
         $m = strtoupper(trim($metodo));
         if ($m === 'TRFBS') {
+            $codigo = (string) ($linea['codigo_cuenta'] ?? '');
+            if ($codigo === self::CUENTA_PAGO_MOVIL || $this->esPagoMovil($linea['cuenta'] ?? null, $codigo)) {
+                return self::CUENTA_PAGO_MOVIL;
+            }
+
             return self::CUENTA_TRANSF_BS;
         }
         if ($m === 'TRF') {
@@ -1536,7 +1759,7 @@ class CuadreCajaService
     /**
      * Orden obligatorio del cuadre (todas las sedes):
      * EFECTIVO BS → EFECTIVO $ → Puntos de venta (TDD) → TRANSFERENCIA BS → TRANSF. $ →
-     * IPHONE → PREVENTA → CASHEA → FLEXPAY → FLEXPLAY → GIFT CARD → NOTA DE CRÉDITO →
+     * IPHONE → PREVENTA → CASHEA → FLEXPAY → KRECE → GIFT CARD → NOTA DE CRÉDITO →
      * EFECTIVO DEVOLUCION → RECARGO FACTURA.
      * Ancla siempre al catálogo DORAL; cuentas propias de otra sede van al final de su mismo método.
      *
@@ -1807,11 +2030,25 @@ class CuadreCajaService
                 'codigo_metodo' => (string) $linea['codigo_metodo'],
                 'codigo_cuenta' => (string) ($linea['codigo_cuenta'] ?? ''),
             ];
-            // La línea que junta los puntos reemplaza lo que se había contado punto por punto.
-            if (! empty($linea['origenes'])) {
+            // La línea que junta los puntos reemplaza lo que se había contado punto por punto,
+            // incluido lo que haya quedado aparte como tarjeta de crédito.
+            if (! empty($linea['origenes']) || (($linea['codigo_cuenta'] ?? '') === self::CUENTA_PUNTOS && ! empty($linea['agrupada']))) {
+                $cuentasPunto = array_values(array_unique(array_merge($linea['origenes'] ?? [], [self::CUENTA_PUNTOS])));
                 CuadreCajaConteo::query()->where('cuadre_caja_id', $cuadre->id)
                     ->where('codigo_metodo', (string) $linea['codigo_metodo'])
-                    ->whereIn('codigo_cuenta', $linea['origenes'])->delete();
+                    ->whereIn('codigo_cuenta', $linea['origenes'] ?? [])->delete();
+                if (($linea['codigo_cuenta'] ?? '') === self::CUENTA_PUNTOS) {
+                    CuadreCajaConteo::query()->where('cuadre_caja_id', $cuadre->id)
+                        ->where('codigo_metodo', 'TDC')
+                        ->whereIn('codigo_cuenta', $cuentasPunto)
+                        ->delete();
+                }
+            }
+            if (! empty($linea['metodos_origen'])) {
+                CuadreCajaConteo::query()->where('cuadre_caja_id', $cuadre->id)
+                    ->whereIn('codigo_metodo', $linea['metodos_origen'])
+                    ->where('codigo_metodo', '!=', (string) $linea['codigo_metodo'])
+                    ->delete();
             }
             if ($monto === null || trim((string) $monto) === '') {
                 CuadreCajaConteo::query()->where($buscar)->delete();
@@ -1820,7 +2057,7 @@ class CuadreCajaService
             }
             CuadreCajaConteo::query()->updateOrCreate($buscar, [
                 'forma_pago' => $linea['forma_pago'],
-                'cuenta' => ($linea['agrupada'] ?? false) ? 'PUNTOS DE VENTA' : $linea['cuenta'],
+                'cuenta' => ! empty($linea['punto_venta']) && ($linea['agrupada'] ?? false) ? 'PUNTOS DE VENTA' : $linea['cuenta'],
                 'en_dolares' => (bool) $linea['en_dolares'],
                 'monto' => round((float) $monto, 2),
                 'user_id' => $user->id,
@@ -1889,10 +2126,14 @@ class CuadreCajaService
             .' · '.($cuadre->usuario_nombre ?: $cuadre->usuario));
 
         $cuentas = array_values(array_unique(array_merge([(string) ($linea['codigo_cuenta'] ?? '')], $linea['origenes'] ?? [])));
+        $metodosLote = [(string) $linea['codigo_metodo']];
+        if (($linea['codigo_cuenta'] ?? '') === self::CUENTA_PUNTOS && ! empty($linea['agrupada'])) {
+            $metodosLote[] = 'TDC';
+        }
         $existentes = CuadreCajaLote::query()
             ->with('ingreso')
             ->where('cuadre_caja_id', $cuadre->id)
-            ->where('codigo_metodo', (string) $linea['codigo_metodo'])
+            ->whereIn('codigo_metodo', array_values(array_unique($metodosLote)))
             ->whereIn('codigo_cuenta', $cuentas)
             ->get()
             ->keyBy(fn (CuadreCajaLote $l) => ($l->banco ?: $bancoCuenta).'|'.($l->titular ?: $titularCuenta).'|'.mb_strtoupper($l->lote, 'UTF-8'));
@@ -1939,6 +2180,7 @@ class CuadreCajaService
             }
 
             $registro->fill([
+                'codigo_metodo' => (string) $linea['codigo_metodo'],
                 'codigo_cuenta' => (string) ($linea['codigo_cuenta'] ?? ''),
                 'banco' => $banco,
                 'titular' => $titular,

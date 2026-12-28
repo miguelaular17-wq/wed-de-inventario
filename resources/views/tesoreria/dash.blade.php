@@ -212,8 +212,7 @@
 .td-legend .pos i { background: #15803d; }
 .td-legend .ok i { background: #94a3b8; }
 
-.td-wrap { overflow-x: hidden; overflow-y: visible; scrollbar-width: none; }
-.td-wrap::-webkit-scrollbar { display: none; }
+.td-wrap { overflow-x: auto; overflow-y: visible; }
 .td-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .72rem; min-width: 0; }
 .td-table th, .td-table td {
     padding: 8px 5px;
@@ -271,7 +270,13 @@
 .td-cuenta { margin-top: 2px; font-size: .68rem; font-weight: 500; color: #64748b; line-height: 1.25; }
 .td-num { text-align: right; font-variant-numeric: tabular-nums; color: #334155; }
 .td-muted { color: #cbd5e1 !important; font-weight: 500; }
-.td-sede { background: #fcfdff; }
+.td-sede { background: #fcfdff; font-size: .86rem; font-weight: 650; }
+.td-table thead th.td-sede-h {
+    font-size: .84rem;
+    letter-spacing: .02em;
+    color: #334155;
+}
+.td-table tfoot td.td-sede { font-size: .86rem; }
 .td-suite-tot {
     background: #eef2ff;
     font-weight: 800;
@@ -403,7 +408,7 @@
                     <tr class="td-cols">
                         <th class="sticky">Forma de pago</th>
                         @foreach($columnas as $col)
-                            <th class="td-num">{{ $col['etiqueta'] }}</th>
+                            <th class="td-num {{ $modo === 'sedes' ? 'td-sede-h' : '' }}">{{ $modo === 'sedes' ? mb_strtoupper($col['etiqueta'], 'UTF-8') : $col['etiqueta'] }}</th>
                         @endforeach
                         <th class="td-num td-suite-tot-h">Total</th>
                         <th class="td-num td-teso-h">{{ $modo === 'sedes' ? 'Global' : 'Total' }}</th>
@@ -456,7 +461,7 @@
                         <tr>
                             <td class="sticky">Total</td>
                             @foreach($columnas as $col)
-                                <td class="td-num">{{ $usd($totales['por_columna'][$col['clave']] ?? 0) }}</td>
+                                <td class="td-num td-sede">{{ $usd($totales['por_columna'][$col['clave']] ?? 0) }}</td>
                             @endforeach
                             <td class="td-num td-suite-tot">{{ $usd($totales['suite']) }}</td>
                             <td class="td-num td-teso">{{ $usd($totales['tesoreria']) }}</td>
