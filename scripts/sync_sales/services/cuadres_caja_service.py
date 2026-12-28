@@ -80,6 +80,16 @@ FROM cierres_cajas WITH (NOLOCK)
 WHERE id IN ({ids})
 """
 
+# Suite calcula EFECTIVO DEVOLUCION en el cierre. No sale de cajas_movimientos:
+# una devolución por nota de crédito no entra aquí aunque la nota todavía no se haya cobrado.
+NDC1_QUERY = """
+SELECT id_cierre_caja, SUM(total), SUM(total_moneda2)
+FROM cierre_metodos_pago WITH (NOLOCK)
+WHERE id_cierre_caja IN ({ids})
+  AND LTRIM(RTRIM(codigo_metodo)) = 'NDC1'
+GROUP BY id_cierre_caja
+"""
+
 
 def totales_cierre(detalle_json):
     """(documentos, total $) de las ventas del cierre según Suite, o (None, None) si no se puede leer."""
@@ -106,7 +116,7 @@ def _ensure_cuadres_columnas(wc):
         SELECT COUNT(*) FROM information_schema.columns
         WHERE table_schema = 'inventario_v2'
           AND table_name = 'cuadres_caja'
-          AND column_name = 'total_venta_usd';
+          AND column_name = 'efectivo_devolucion_bs';
         """
     )
     row = wc.fetchone()
@@ -121,7 +131,9 @@ ALTER TABLE inventario_v2.cuadres_caja
     ADD COLUMN IF NOT EXISTS diferencia_suite_bs NUMERIC(18,2),
     ADD COLUMN IF NOT EXISTS diferencia_suite_usd NUMERIC(18,2),
     ADD COLUMN IF NOT EXISTS facturas_suite INTEGER,
-    ADD COLUMN IF NOT EXISTS total_venta_usd NUMERIC(18,2);
+    ADD COLUMN IF NOT EXISTS total_venta_usd NUMERIC(18,2),
+    ADD COLUMN IF NOT EXISTS efectivo_devolucion_bs NUMERIC(18,2),
+    ADD COLUMN IF NOT EXISTS efectivo_devolucion_usd NUMERIC(18,2);
 """
 
 INSERT_PAGOS = """
@@ -330,6 +342,22 @@ class CuadresCajaService:
                 "WHERE c.sede = v.sede AND c.id_cierre = v.id",
                 cierres,
                 template="(%s::text, %s::numeric, %s::numeric, %s::int, %s::numeric, %s::bigint, %s::text)",
+            )
+
+        devoluciones = []
+        for i in range(0, len(ids_cierre), 500):
+            lote = ids_cierre[i:i + 500]
+            cur.execute(NDC1_QUERY.format(ids=",".join("?" * len(lote))), lote)
+            for r in cur.fetchall():
+                devoluciones.append((round(_num(r[1]), 2), round(_num(r[2]), 2), int(r[0]), sede))
+        if devoluciones:
+            execute_values(
+                wc,
+                "UPDATE inventario_v2.cuadres_caja c SET efectivo_devolucion_bs = v.b, efectivo_devolucion_usd = v.u "
+                "FROM (VALUES %s) AS v(b, u, id, sede) "
+                "WHERE c.sede = v.sede AND c.id_cierre = v.id",
+                devoluciones,
+                template="(%s::numeric, %s::numeric, %s::bigint, %s::text)",
             )
         web_conn.commit()
 

@@ -911,15 +911,25 @@ class CuadreCajaService
             return $lineas;
         }
         $clave = $this->clave($metodoDevolucion, '');
-        $devueltoBs = $this->devolucionesBs($cuadre);
-        if ($devueltoBs !== null && ! isset($lineas[$clave]) && $devueltoBs - $notaCreditoBs > 0.009) {
+        $devueltoSuite = $this->efectivoDevolucionSuite($cuadre);
+        $devueltoBs = $devueltoSuite === null ? $this->devolucionesBs($cuadre) : null;
+        $estimadoBs = $devueltoBs !== null ? $devueltoBs - $notaCreditoBs : 0.0;
+        if (! isset($lineas[$clave]) && (
+            ($devueltoSuite !== null && abs($devueltoSuite) > 0.009)
+            || ($devueltoSuite === null && $estimadoBs > 0.009)
+        )) {
             $lineas[$clave] = $this->lineaVacia($clave, $metodoDevolucion, '', 'EFECTIVO DEVOLUCION', null, false);
         }
         if (isset($lineas[$clave])) {
             $linea = &$lineas[$clave];
             $linea['regla'] = 'devolucion';
-            // Si Suite no lo mandó como cobro: devoluciones del día − lo que se pagó con nota de crédito.
-            if (abs($linea['suite']) < 0.009 && $devueltoBs !== null) {
+            if ($devueltoSuite !== null) {
+                // El cierre de Suite ya separó lo devuelto en efectivo de lo que salió por nota de crédito.
+                $bs = round($devueltoSuite, 2);
+                $linea['suite'] = $bs;
+                $linea['suite_usd'] = $factor ? round($bs / $factor, 2) : 0.0;
+            } elseif (abs($linea['suite']) < 0.009 && $devueltoBs !== null) {
+                // Sin el monto del cierre: devoluciones del día − lo que se pagó con nota de crédito.
                 $bs = max(0.0, round($devueltoBs - $notaCreditoBs, 2));
                 $linea['suite'] = $bs;
                 $linea['suite_usd'] = $factor ? round($bs / $factor, 2) : 0.0;
@@ -975,6 +985,23 @@ class CuadreCajaService
                 );
             }
         }
+    }
+
+    /**
+     * EFECTIVO DEVOLUCIÓN que Suite guardó en el cierre. Null si todavía no se subió:
+     * en ese caso el arqueo lo estima con las devoluciones de la cajera.
+     */
+    private function efectivoDevolucionSuite(CuadreCaja $cuadre): ?float
+    {
+        if (! $this->tieneColumna('cuadres_caja', 'efectivo_devolucion_bs')) {
+            return null;
+        }
+        $monto = $cuadre->efectivo_devolucion_bs;
+        if ($monto === null || $monto === '') {
+            return null;
+        }
+
+        return (float) $monto;
     }
 
     /**

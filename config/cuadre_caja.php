@@ -65,8 +65,9 @@ return [
      * Como en la configuración de las formas de pago de Suite:
      * - «No tomar en cuenta para totalizar» (Nota de crédito): se ve, pero no suma al cuadre ni a la diferencia.
      * - «Procesar en negativo (diferencia)» (Efectivo devolución): el efectivo que se le devolvió al cliente; Suite
-     *   no lo manda como cobro, sale de las devoluciones de la cajera ese día menos lo que se pagó con nota de crédito,
-     *   y se carga solo en lo contado: compensa el efectivo que falta en la caja.
+     *   no lo manda como cobro. Si el cierre ya trae ese monto, se usa tal cual (deja fuera la devolución que salió
+     *   por nota de crédito aunque esa nota todavía no se haya cobrado). Si no, sale de las devoluciones de la cajera
+     *   ese día menos lo que se pagó con nota de crédito. Se carga solo en lo contado: compensa el efectivo que falta.
      */
     'metodos_no_suman' => ['NDC'],
     'metodo_devolucion_efectivo' => 'NDC1',

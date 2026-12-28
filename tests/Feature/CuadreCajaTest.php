@@ -31,6 +31,7 @@ class CuadreCajaTest extends TestCase
         (require database_path('migrations/2026_11_06_120000_create_cuadre_caja_lotes_table.php'))->up();
         (require database_path('migrations/2026_11_06_140000_add_banco_to_cuadre_caja_lotes.php'))->up();
         (require database_path('migrations/2026_11_07_100000_add_titular_to_cuadre_caja_lotes.php'))->up();
+        (require database_path('migrations/2026_12_28_160000_add_efectivo_devolucion_suite_to_cuadres_caja.php'))->up();
         if (! Schema::hasTable('tesoreria_ingresos')) {
             Schema::create('tesoreria_ingresos', function (Blueprint $t) {
                 $t->id();
@@ -537,6 +538,41 @@ class CuadreCajaTest extends TestCase
 
         $this->get(route('cuadre_caja.show', $caja))->assertOk()
             ->assertSee('No suma al cuadre')->assertSee('Devuelto en efectivo')->assertSee('-$2,75', false);
+    }
+
+    public function test_efectivo_devolucion_del_cierre_deja_fuera_la_devolucion_por_nota_de_credito(): void
+    {
+        if (! Schema::hasColumn('ventas_documentos', 'usuario')) {
+            Schema::table('ventas_documentos', fn (Blueprint $t) => $t->string('usuario')->nullable());
+        }
+        // Sambil CAJA 01, Oscar, 22/12: Suite dejó en efectivo solo la DEV 200.
+        // La DEV 199 salió por nota de crédito y ese día la nota todavía no se cobró.
+        $caja = CuadreCaja::create([
+            'sede' => 'SAMBIL', 'id_cierre' => 434, 'fecha_cierre' => '2026-12-22', 'codigo_caja' => 'CJA01',
+            'descripcion_caja' => 'CAJA 01', 'usuario' => 'V27420921', 'usuario_nombre' => 'OSCAR PALOMO',
+            'factor_cambio' => 948.46, 'efectivo_devolucion_bs' => 75167.15, 'efectivo_devolucion_usd' => 79.25,
+        ]);
+        CuadreCajaPago::create([
+            'cuadre_caja_id' => $caja->id, 'codigo_metodo' => '02', 'forma_pago' => 'EFECTIVO $',
+            'en_dolares' => true, 'ingresos' => 2524.91, 'ingresos_usd' => 2524.91,
+        ]);
+        foreach ([['199', 151585.60], ['200', 75167.15]] as [$doc, $bs]) {
+            \Illuminate\Support\Facades\DB::table('ventas_documentos')->insert([
+                'sede' => 'SAMBIL', 'tipo_documento' => 'DEV', 'numero_documento' => $doc, 'fecha' => '2026-12-22',
+                'estado' => 'registrado', 'total_neto_bs' => $bs, 'total_neto_usd' => 0, 'usuario' => 'V27420921',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        $lineas = collect(app(CuadreCajaService::class)->lineas($caja->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+        $this->assertSame('devolucion', $lineas['NDC1|']['regla']);
+        $this->assertEqualsWithDelta(75167.15, $lineas['NDC1|']['suite'], 0.01);
+        $this->assertEqualsWithDelta(79.25, $lineas['NDC1|']['suite_usd'], 0.01);
+
+        $caja->efectivo_devolucion_bs = 0;
+        $caja->save();
+        $lineasCero = collect(app(CuadreCajaService::class)->lineas($caja->fresh()->load(['pagos', 'conteos', 'lotes'])))->keyBy('clave');
+        $this->assertEqualsWithDelta(0.0, $lineasCero['NDC1|']['suite'], 0.01);
     }
 
     public function test_efectivo_devolucion_solo_en_la_caja_de_la_estacion_no_en_admon_de_la_misma_cajera(): void
