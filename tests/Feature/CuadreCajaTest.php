@@ -576,6 +576,74 @@ class CuadreCajaTest extends TestCase
         $this->assertEqualsWithDelta(0.0, $lineasCero['NDC1|']['suite'], 0.01);
     }
 
+    public function test_devolucion_autorizada_resta_en_las_formas_de_pago_de_su_factura(): void
+    {
+        (require database_path('migrations/2026_11_07_120000_reportes_suite_ventas_pagos.php'))->up();
+        if (! Schema::hasColumn('ventas_documentos', 'factura_origen')) {
+            Schema::table('ventas_documentos', fn (Blueprint $t) => $t->string('factura_origen')->nullable());
+        }
+        $db = \Illuminate\Support\Facades\DB::class;
+        $caja = CuadreCaja::create([
+            'sede' => 'SAMBIL', 'id_cierre' => 434, 'fecha_cierre' => '2026-12-22', 'codigo_caja' => 'CJA01',
+            'descripcion_caja' => 'CAJA 01', 'usuario' => 'V27420921', 'usuario_nombre' => 'OSCAR PALOMO',
+            'factor_cambio' => 948.46, 'efectivo_devolucion_bs' => 75167.15, 'efectivo_devolucion_usd' => 79.25,
+        ]);
+        CuadreCajaPago::create(['cuadre_caja_id' => $caja->id, 'codigo_metodo' => 'CASHEA', 'forma_pago' => 'CASHEA', 'en_dolares' => true, 'ingresos' => 1000, 'ingresos_usd' => 1000]);
+        CuadreCajaPago::create(['cuadre_caja_id' => $caja->id, 'codigo_metodo' => 'TRFBS', 'forma_pago' => 'TRANSFERENCIA BS', 'codigo_cuenta' => 'BAN01', 'cuenta' => 'BANESCO P.V. JRZ', 'en_dolares' => false, 'ingresos' => 94846, 'ingresos_usd' => 100]);
+        foreach ([['199', '8918', 151585.60, 160], ['200', '8582', 75167.15, 80], ['201', '8600', 9484.60, 10]] as [$doc, $fac, $bs, $usd]) {
+            $db::table('ventas_documentos')->insert([
+                'sede' => 'SAMBIL', 'tipo_documento' => 'DEV', 'numero_documento' => $doc, 'factura_origen' => $fac, 'fecha' => '2026-12-22',
+                'estado' => 'registrado', 'total_neto_bs' => $bs, 'total_neto_usd' => $usd, 'usuario' => 'V27420921',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        $pago = fn (array $extra) => $db::table('ventas_pagos')->insert($extra + [
+            'sede' => 'SAMBIL', 'fecha' => '2026-12-21 23:02:07', 'origen' => 'FACVEN', 'numero_documento' => '8918',
+            'codigo_caja' => 'CJA01', 'usuario' => 'V27420921', 'tipo_movimiento' => 'INGRESO',
+        ]);
+        $pago(['id_movimiento' => 1, 'relacion_pago' => 1, 'codigo_metodo' => 'CASHEA', 'forma_pago' => 'CASHEA', 'en_dolares' => true, 'monto_bs' => 128, 'monto_usd' => 128, 'referencia' => '272324220']);
+        $pago(['id_movimiento' => 2, 'relacion_pago' => 2, 'codigo_metodo' => 'TRFBS', 'forma_pago' => 'TRANSFERENCIA BS', 'codigo_cuenta' => 'BAN01', 'cuenta' => 'BANESCO P.V. JRZ', 'en_dolares' => false, 'monto_bs' => 30317.12, 'monto_usd' => 32, 'referencia' => '122040']);
+        // Otra devolución fuera de la lista: no se reparte.
+        $pago(['id_movimiento' => 3, 'numero_documento' => '8600', 'codigo_metodo' => 'TRF', 'forma_pago' => 'TRANSF. $', 'codigo_cuenta' => 'BINANCE', 'en_dolares' => true, 'monto_bs' => 10, 'monto_usd' => 10]);
+
+        $this->actingAs($this->usuario('tesoreria'))->post(route('cuadre_caja.conciliar', $caja), [
+            'accion' => 'procesar', 'montos' => ['CASHEA|' => '1000', 'TRFBS|TODAS_TRFBS' => '94846'], 'observacion' => 'rev',
+        ])->assertSessionHasNoErrors();
+
+        $svc = app(CuadreCajaService::class);
+        $caja = $caja->fresh()->load(['pagos', 'conteos', 'lotes']);
+        $resumen = $svc->resumen($caja);
+        $lineas = collect($resumen['lineas'])->keyBy('clave');
+        $this->assertSame(872.0, $lineas['CASHEA|']['suite']);
+        $this->assertSame(1000.0, $lineas['CASHEA|']['tesoreria_usd']);
+        $this->assertSame(128.0, $lineas['CASHEA|']['diferencia_usd']);
+        $this->assertSame(64528.88, $lineas['TRFBS|TODAS_TRFBS']['suite']);
+        $this->assertSame(68.04, $lineas['TRFBS|TODAS_TRFBS']['suite_usd']);
+        $this->assertSame(31.96, $lineas['TRFBS|TODAS_TRFBS']['diferencia_usd']);
+        $this->assertSame(0.0, $lineas['TRF|BINANCE']['suite_usd']);
+        $this->assertSame(940.04, $resumen['ingresos_usd']);
+        $this->assertSame(1179.25, $resumen['tesoreria_usd']);
+        $this->assertSame(239.21, $resumen['diferencia_usd']);
+
+        $dash = $svc->montosComoDashboard($caja);
+        $this->assertSame(860.79, $dash['ingresos_usd']);
+        $this->assertSame(1100.0, $dash['tesoreria_usd']);
+        $this->assertSame(239.21, $dash['diferencia_usd']);
+
+        $this->get(route('cuadre_caja.show', $caja))->assertOk()
+            ->assertSee('$872,00', false)
+            ->assertDontSee('DEV 199');
+
+        // Si Suite ya la incluyó en el efectivo devuelto, no se cuenta dos veces.
+        $caja->efectivo_devolucion_bs = 236237.35;
+        $this->assertSame(1000.0, collect($svc->lineas($caja))->keyBy('clave')['CASHEA|']['suite_usd']);
+        $caja->efectivo_devolucion_bs = 75167.15;
+
+        // Si después se usa la nota de crédito, tampoco.
+        $pago(['id_movimiento' => 4, 'fecha' => '2026-12-23 10:00:00', 'numero_documento' => '9000', 'codigo_metodo' => 'NDC', 'forma_pago' => 'NOTA DE CRÉDITO', 'monto_bs' => 151585.60, 'monto_usd' => 160, 'referencia' => '8918']);
+        $this->assertSame(1000.0, collect($svc->lineas($caja))->keyBy('clave')['CASHEA|']['suite_usd']);
+    }
+
     public function test_devolucion_con_nota_pendiente_no_entra_al_efectivo_devuelto(): void
     {
         if (! Schema::hasColumn('ventas_documentos', 'usuario')) {

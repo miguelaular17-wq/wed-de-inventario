@@ -862,6 +862,7 @@ class CuadreCajaService
         $lineas = $this->agruparTransferenciasBs($lineas);
         $lineas = $this->agruparKrece($lineas);
         $lineas = $this->aplicarReglasSuite($lineas, $cuadre, $factor);
+        $lineas = $this->aplicarDevolucionesPorMetodo($lineas, $cuadre, $factor);
 
         foreach ($lineas as &$linea) {
             $linea['suite'] = round($linea['suite'], 2);
@@ -946,6 +947,116 @@ class CuadreCajaService
                 $linea['suite_usd'] = $factor ? round($bs / $factor, 2) : 0.0;
             }
             unset($linea);
+        }
+
+        return $lineas;
+    }
+
+    /**
+     * Reparte las devoluciones de config cuadre_caja.devoluciones_por_metodo entre las formas de pago
+     * de su factura original, restándolas de lo declarado en Suite. Lo pagado en Bs se convierte con la tasa del cierre.
+     *
+     * @param  array<string, array<string, mixed>>  $lineas
+     * @return array<string, array<string, mixed>>
+     */
+    private function aplicarDevolucionesPorMetodo(array $lineas, CuadreCaja $cuadre, ?float $factor): array
+    {
+        $sede = strtoupper(trim((string) $cuadre->sede));
+        $fecha = $cuadre->fecha_cierre?->toDateString();
+        $caja = strtoupper(trim((string) $cuadre->codigo_caja));
+        $numeros = [];
+        foreach (config('cuadre_caja.devoluciones_por_metodo', []) as $d) {
+            if (strtoupper((string) $d['sede']) === $sede && $d['fecha'] === $fecha && strtoupper((string) $d['caja']) === $caja) {
+                $numeros[] = (string) $d['devolucion'];
+            }
+        }
+        if ($numeros === []) {
+            return $lineas;
+        }
+
+        // Sin el monto del cierre de Suite, la estimación ya incluye estas devoluciones.
+        $devueltoSuite = $this->efectivoDevolucionSuite($cuadre);
+        if ($devueltoSuite === null
+            || ! $this->tieneTabla('ventas_pagos')
+            || ! $this->tieneColumna('ventas_documentos', 'usuario')
+            || ! $this->tieneColumna('ventas_documentos', 'factura_origen')) {
+            return $lineas;
+        }
+
+        $ced = $this->cedula((string) $cuadre->usuario);
+        $devs = DB::table('ventas_documentos')
+            ->where('sede', $cuadre->sede)
+            ->whereBetween('fecha', [$fecha, $fecha.' 23:59:59'])
+            ->where('tipo_documento', 'DEV')
+            ->where(fn ($q) => $q->whereNull('estado')->orWhereRaw("LOWER(estado) = 'registrado'"))
+            ->get(['numero_documento', 'factura_origen', 'usuario', 'total_neto_bs', 'total_neto_usd'])
+            ->filter(fn ($d) => $ced !== '' && $this->cedula((string) $d->usuario) === $ced);
+        $fueraBs = (float) $devs->sum('total_neto_bs') - $devueltoSuite;
+        $noSuman = array_map('strtoupper', config('cuadre_caja.metodos_no_suman', []));
+
+        foreach ($devs as $dev) {
+            $numero = trim((string) $dev->numero_documento);
+            $factura = trim((string) $dev->factura_origen);
+            if (! in_array($numero, $numeros, true) || $factura === '' || $fueraBs < (float) $dev->total_neto_bs - 1) {
+                continue;
+            }
+            $notaUsada = $noSuman !== [] && DB::table('ventas_pagos')
+                ->where('sede', $cuadre->sede)
+                ->where('fecha', '>=', $fecha)
+                ->whereIn('codigo_metodo', $noSuman)
+                ->where('referencia', $factura)
+                ->exists();
+            if ($notaUsada) {
+                continue;
+            }
+
+            $pagos = DB::table('ventas_pagos')
+                ->where('sede', $cuadre->sede)
+                ->where('numero_documento', $factura)
+                ->where(fn ($q) => $q->whereNull('origen')->orWhere('origen', 'FACVEN'))
+                ->orderBy('id')
+                ->get();
+            $clones = array_flip(app(VentasPagosClones::class)->idsClon($pagos));
+            $pagos = $pagos->reject(fn ($p) => isset($clones[(int) $p->id]));
+            $pagadoUsd = (float) $pagos->sum('monto_usd');
+            if ($pagadoUsd <= 0) {
+                continue;
+            }
+            $devueltoUsd = (float) $dev->total_neto_usd;
+            $proporcion = $devueltoUsd > 0 && $devueltoUsd < $pagadoUsd - 0.05 ? $devueltoUsd / $pagadoUsd : 1.0;
+            $fueraBs -= (float) $dev->total_neto_bs;
+
+            foreach ($pagos as $p) {
+                [$metodo, $forma] = $this->corregirCasheaMalCodificado($p->codigo_metodo, $p->forma_pago);
+                $metodo = strtoupper(trim($metodo));
+                if ($this->esFormaOculta($forma, $metodo) || in_array($metodo, $noSuman, true)) {
+                    continue;
+                }
+                $enDolares = (bool) $p->en_dolares;
+                $clave = $this->clave($metodo, $p->codigo_cuenta);
+                $nueva = $this->lineaVacia($clave, $metodo, $p->codigo_cuenta, $forma, $p->cuenta, $enDolares);
+                if ($nueva['punto_venta'] && ! $enDolares) {
+                    $clave = $this->clave('TDD', self::CUENTA_PUNTOS);
+                } elseif ($metodo === 'TRFBS' && ! $enDolares) {
+                    $clave = $this->clave('TRFBS', $this->esPagoMovil($p->cuenta, $p->codigo_cuenta) ? self::CUENTA_PAGO_MOVIL : self::CUENTA_TRANSF_BS);
+                } elseif ($this->esLineaKrece($nueva)) {
+                    $clave = '05|';
+                }
+                if (! isset($lineas[$clave])) {
+                    if ($clave !== $nueva['clave']) {
+                        continue;
+                    }
+                    $lineas[$clave] = $nueva;
+                }
+
+                $monto = round((float) ($enDolares ? $p->monto_usd : $p->monto_bs) * $proporcion, 2);
+                $usd = $enDolares ? $monto : ($factor ? round($monto / $factor, 2) : 0.0);
+                if ($usd <= 0) {
+                    continue;
+                }
+                $lineas[$clave]['suite'] -= $monto;
+                $lineas[$clave]['suite_usd'] -= $usd;
+            }
         }
 
         return $lineas;
