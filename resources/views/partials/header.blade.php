@@ -175,6 +175,13 @@
     $ventasDiariasLink = fn () => $link('Cobros diarios', route('ventas_diarias.index'), request()->routeIs('ventas_diarias.*'));
     $cuadreCajaLink = fn () => $link('Arqueo de caja', route('cuadre_caja.index'), request()->routeIs('cuadre_caja.*'));
     $reportesSuiteLink = fn () => $link('Reportes de Suite', route('reportes_suite', 'facturas'), request()->routeIs('reportes_suite*'));
+    $reportesMenu = $group('Reportes', [
+        $link('Todos los reportes', route('reportes.index'), request()->routeIs('reportes.index')),
+        $link('Existencias por sede', route('reportes.existencias_sede'), request()->routeIs('reportes.existencias_sede*')),
+        $link('Ventas por proveedor', route('reportes.proveedor'), request()->routeIs('reportes.proveedor*')),
+        $link('Análisis de categorías', route('analisis_categorias.index'), request()->routeIs('analisis_categorias.*')),
+    ]) + ['plegable' => true];
+    $stockJrzLink = null;
     $tesoreriaItems = [$tesoreriaDashLink(), $tesoreriaLink(), $tesoreriaCajaLink(), $ventasDiariasLink(), $cuadreCajaLink(), $reportesSuiteLink()];
     $cobranzaItems = [
         $link('Cobranza', route('cobranza.index'), request()->routeIs('cobranza.*') && ! request()->routeIs('cobranza.flujo.*', 'cobranza.archivero.*', 'cobranza.facturas_cerradas*')),
@@ -196,10 +203,13 @@
         $nav[] = $link('Mensajería', route('mensajeria.index'), request()->routeIs('mensajeria.*'));
         $nav[] = $link('Tarjetas NFC', route('nfc.index'), request()->routeIs('nfc.*'));
         $nav[] = $drop('Sistema', [
-            $link('Movimientos', route('admin.movimientos.index'), request()->routeIs('admin.movimientos.*'), 'admin-movimientos'),
-            $link('Productos', route('admin.productos.index'), request()->routeIs('admin.productos.*')),
-            $link('Sync Logs', route('admin.sync_logs.index'), request()->routeIs('admin.sync_logs.*')),
             $link('Sincronizadores', route('admin.sync.index'), request()->routeIs('admin.sync.*')),
+            $link('Ficha de productos', route('admin.productos.index'), request()->routeIs('admin.productos.*')),
+            $link('Cashea · Stock', route('cashea.stock.index'), request()->routeIs('cashea.stock.*')),
+            $link('Stock JRZ', route('vendedor.jrz', ['dias' => 30]), request()->routeIs('vendedor.jrz')),
+            $reportesMenu,
+            $link('Movimientos', route('admin.movimientos.index'), request()->routeIs('admin.movimientos.*'), 'admin-movimientos'),
+            $link('Sync Logs', route('admin.sync_logs.index'), request()->routeIs('admin.sync_logs.*')),
             $link('Ajuste de facturas', route('admin.facturas.index'), request()->routeIs('admin.facturas.*')),
             $link('Usuarios', route('admin.users.index'), request()->routeIs('admin.users.*')),
             $link('Accesos y funciones', route('admin.accesos.index'), request()->routeIs('admin.accesos.*')),
@@ -208,12 +218,6 @@
         if ($comprasAdmin) {
             $nav[] = count($comprasAdmin) === 1 ? $comprasAdmin[0] : $drop('Compras', $comprasAdmin);
         }
-        $nav[] = $drop('Reportes', [
-            $link('Todos los reportes', route('reportes.index'), request()->routeIs('reportes.index')),
-            $link('Existencias por sede', route('reportes.existencias_sede'), request()->routeIs('reportes.existencias_sede*')),
-            $link('Ventas por proveedor', route('reportes.proveedor'), request()->routeIs('reportes.proveedor*')),
-            $link('Análisis de categorías', route('analisis_categorias.index'), request()->routeIs('analisis_categorias.*')),
-        ]);
         $nav[] = $drop('Finanzas', $finanzasItems);
         $nav[] = $drop('Contabilidad', $conciliacionItems());
         $nav[] = $drop('Tesorería', $tesoreriaItems);
@@ -229,7 +233,7 @@
         if ($incentivoItems) {
             $nav[] = $drop('Indicadores de incentivo', $incentivoItems);
         }
-        $nav[] = $link(
+        $stockJrzLink = $link(
             'Stock JRZ',
             route('vendedor.jrz', ['dias' => 30]),
             request()->routeIs('vendedor.jrz')
@@ -246,11 +250,11 @@
     if ($u->isVendedor()) {
         $esVendedorJrz = strtoupper(trim((string) $u->sede)) === 'JRZ';
         if ($esVendedorJrz && $u->canAccess('vendedor.jrz')) {
-            $nav[] = $link('Stock JRZ', route('vendedor.jrz'), request()->routeIs('vendedor.*'));
+            $stockJrzLink = $link('Stock JRZ', route('vendedor.jrz'), request()->routeIs('vendedor.*'));
         } else {
             $nav[] = $link('Stock tienda', route('vendedor.dashboard'), request()->routeIs('vendedor.dashboard') && ! request()->routeIs('vendedor.jrz'));
             if ($u->canAccess('vendedor.jrz')) {
-                $nav[] = $link('Stock JRZ', route('vendedor.jrz'), request()->routeIs('vendedor.jrz'));
+                $stockJrzLink = $link('Stock JRZ', route('vendedor.jrz'), request()->routeIs('vendedor.jrz'));
             }
         }
         $nav[] = $link('Sacar etiquetas', route('etiquetas.index'), request()->routeIs('etiquetas.*'));
@@ -291,12 +295,6 @@
         $nav[] = count($comprasItems) === 1
             ? $comprasItems[0]
             : $drop('Compras', $comprasItems);
-        $nav[] = $drop('Reportes', [
-            $link('Todos los reportes', route('reportes.index'), request()->routeIs('reportes.index')),
-            $link('Existencias por sede', route('reportes.existencias_sede'), request()->routeIs('reportes.existencias_sede*')),
-            $link('Ventas por proveedor', route('reportes.proveedor'), request()->routeIs('reportes.proveedor*')),
-            $link('Análisis de categorías', route('analisis_categorias.index'), request()->routeIs('analisis_categorias.*')),
-        ]);
         $nav[] = $drop('Finanzas', $finanzasItems);
         $nav[] = $drop('Contabilidad', $conciliacionItems());
         $nav[] = $drop('Tesorería', $tesoreriaItems);
@@ -309,14 +307,6 @@
                     ? $comprasItems[0]
                     : $drop($u->isMarketing() ? 'Marketing' : 'Compras', $comprasItems);
             }
-        }
-        if ($u->puedeVerReportes()) {
-            $nav[] = $drop('Reportes', [
-                $link('Todos los reportes', route('reportes.index'), request()->routeIs('reportes.index')),
-                $link('Existencias por sede', route('reportes.existencias_sede'), request()->routeIs('reportes.existencias_sede*')),
-                $link('Ventas por proveedor', route('reportes.proveedor'), request()->routeIs('reportes.proveedor*')),
-                $link('Análisis de categorías', route('analisis_categorias.index'), request()->routeIs('analisis_categorias.*')),
-            ]);
         }
         if ($u->soloAvances()) {
             $nav[] = $link('Avances y cambios', route('finanzas.flujo_caja'), request()->routeIs('finanzas.flujo_caja*'));
@@ -454,16 +444,26 @@
         $nav[] = $drop('Ventas al mayor', $mayorItems);
     }
 
-    if ($u->role !== 'admin' && $u->canAccess('sincronizadores')) {
-        $nav[] = $link('Sincronizadores', route('admin.sync.index'), request()->routeIs('admin.sync.*'));
-    }
-
-    if ($u->role !== 'admin' && $u->canAccess('productos.ocultar')) {
-        $nav[] = $link('Ficha de productos', route('admin.productos.index'), request()->routeIs('admin.productos.*'));
-    }
-
-    if ($u->canAccess('cashea.stock')) {
-        $nav[] = $link('Cashea · Stock', route('cashea.stock.index'), request()->routeIs('cashea.stock.*'));
+    if ($u->role !== 'admin') {
+        $sistemaItems = [];
+        if ($u->canAccess('sincronizadores')) {
+            $sistemaItems[] = $link('Sincronizadores', route('admin.sync.index'), request()->routeIs('admin.sync.*'));
+        }
+        if ($u->canAccess('productos.ocultar')) {
+            $sistemaItems[] = $link('Ficha de productos', route('admin.productos.index'), request()->routeIs('admin.productos.*'));
+        }
+        if ($u->canAccess('cashea.stock')) {
+            $sistemaItems[] = $link('Cashea · Stock', route('cashea.stock.index'), request()->routeIs('cashea.stock.*'));
+        }
+        if ($stockJrzLink) {
+            $sistemaItems[] = $stockJrzLink;
+        }
+        if ($u->isGerente() || $u->puedeVerReportes()) {
+            $sistemaItems[] = $reportesMenu;
+        }
+        if ($sistemaItems) {
+            $nav[] = $drop('Sistema', $sistemaItems);
+        }
     }
 
     // Insumos: disponible para todos los usuarios autenticados.
