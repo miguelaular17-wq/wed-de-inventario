@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
 /** Resumen de facturas por pagar (Finanzas + Suite JRZ), agrupadas por el mes de la factura. */
 class CuentasPorPagarDashboardService
 {
-    public const ORIGENES = ['todas' => 'Todas', 'cpp' => 'Solo CPP', 'transito' => 'En tránsito', 'suite' => 'Suite JRZ', 'finanzas' => 'Finanzas'];
+    public const ORIGENES = ['todas' => 'Todas', 'cpp' => 'Solo CXP', 'transito' => 'En tránsito', 'suite' => 'Suite JRZ', 'finanzas' => 'Finanzas'];
 
     private const MESES = [1 => 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 

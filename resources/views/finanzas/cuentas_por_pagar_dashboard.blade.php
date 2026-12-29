@@ -143,7 +143,7 @@
     </div>
 
     @if($enTransito['n'] > 0)
-        <div class="cxd-nota">Estos totales incluyen {{ $enTransito['n'] }} {{ $enTransito['n'] === 1 ? 'factura' : 'facturas' }} de JRZ en tránsito por {{ $m($enTransito['saldo']) }}. <a href="{{ route('finanzas.cuentas_por_pagar.transito') }}">Revisar y aceptar</a>@if($origen !== 'cpp') · <a href="{{ $url(['origen' => 'cpp']) }}">Ver solo CPP</a>@endif</div>
+        <div class="cxd-nota">Estos totales incluyen {{ $enTransito['n'] }} {{ $enTransito['n'] === 1 ? 'factura' : 'facturas' }} de JRZ en tránsito por {{ $m($enTransito['saldo']) }}. <a href="{{ route('finanzas.cuentas_por_pagar.transito') }}">Revisar y aceptar</a>@if($origen !== 'cpp') · <a href="{{ $url(['origen' => 'cpp']) }}">Ver solo CXP</a>@endif</div>
     @endif
 
     @if($haySuite)

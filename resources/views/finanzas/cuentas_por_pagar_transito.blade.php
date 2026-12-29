@@ -27,7 +27,7 @@
 <div class="panel" style="margin-bottom:16px;">
     <h1 style="margin:0 0 6px; color:#9a3412;">Cuentas por Pagar</h1>
     @if(session('success'))
-        <div class="cxt-msg" style="background:#ecfdf5; color:#166534; border-color:#a7f3d0;">{{ session('success') }} <a href="{{ route('finanzas.cuentas_por_pagar') }}">Ver en CPP</a></div>
+        <div class="cxt-msg" style="background:#ecfdf5; color:#166534; border-color:#a7f3d0;">{{ session('success') }} <a href="{{ route('finanzas.cuentas_por_pagar') }}">Ver en CXP</a></div>
     @endif
     @if(session('error') || $errors->any())
         <div class="cxt-msg" style="background:#fef2f2; color:#991b1b; border-color:#fecaca;">{{ session('error') ?: implode(' ', $errors->all()) }}</div>
@@ -38,7 +38,7 @@
     <div style="padding:12px 16px; border-bottom:1px solid #bfdbfe; background:#eff6ff; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:flex-end;">
         <div>
             <h2 style="margin:0; font-size:1rem; color:#1e40af;">Cuentas en tránsito — JRZ</h2>
-            <p style="margin:4px 0 0; color:#1e40af; font-size:.85rem;">Facturas de compra que vienen de Suite JRZ. Acepta cada una para pasarla a CPP y poder pagarla.</p>
+            <p style="margin:4px 0 0; color:#1e40af; font-size:.85rem;">Facturas de compra que vienen de Suite JRZ. Acepta cada una para pasarla a CXP y poder pagarla.</p>
         </div>
         <div style="color:#64748b; font-size:.8rem; text-align:right;">
             {{ $syncedAt ? 'Última sincronización: '.\Illuminate\Support\Carbon::parse($syncedAt)->timezone(config('app.timezone'))->format('Y-m-d H:i') : 'Aún sin sincronizar desde JRZ' }}
@@ -118,7 +118,7 @@
     }
     function aceptar(f) {
         $('cxtDet').style.display = 'none';
-        abrirCondicionesCxp({ url: urlDet + f.id + '/aceptar', titulo: 'Aceptar FAC ' + f.fac, info: f.prov, base: f.saldo, boton: 'Aceptar y pasar a CPP' });
+        abrirCondicionesCxp({ url: urlDet + f.id + '/aceptar', titulo: 'Aceptar FAC ' + f.fac, info: f.prov, base: f.saldo, boton: 'Aceptar y pasar a CXP' });
     }
     const tabla = (titulo, cols, rows, fmt, vacio) => `<h4 style="margin:12px 0 8px;font-size:.95rem;color:#1e40af;">${titulo}</h4>` + (rows.length
         ? `<div class="table-wrap"><table class="data-table" style="width:100%;"><thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((v, i) => fmt[i] ? n(fmt[i](v)) : `<td>${esc(v || '-')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`

@@ -8,7 +8,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
-/** Reportes de vencimiento y de cuentas por pagar sobre las cuentas de CPP. */
+/** Reportes de vencimiento y de cuentas por pagar sobre las cuentas de CXP. */
 class CuentasPorPagarReporteService
 {
     public const TRAMOS = [

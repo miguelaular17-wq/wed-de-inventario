@@ -150,7 +150,7 @@
         $link('Flujo de Caja', route('finanzas.flujo_caja'), request()->routeIs('finanzas.flujo_caja*')),
         $group('Cuentas por Pagar', [
             $cxpSub('Dashboard', 'finanzas.cuentas_por_pagar.dashboard', 'dashboard'),
-            $cxpSub('CPP', 'finanzas.cuentas_por_pagar', 'facturas'),
+            $cxpSub('CXP', 'finanzas.cuentas_por_pagar', 'facturas'),
             $cxpSub('Cuentas en tránsito'.($nCxpTransito ? ' ('.number_format($nCxpTransito).')' : ''), 'finanzas.cuentas_por_pagar.transito', 'horas extras'),
             $cxpSub('Reporte de vencimiento', 'finanzas.cuentas_por_pagar.reporte_vencimiento', 'calendario conciliaciones'),
             $cxpSub('Reporte de cuentas por pagar', 'finanzas.cuentas_por_pagar.reporte', 'reportes'),

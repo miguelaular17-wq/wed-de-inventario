@@ -78,7 +78,7 @@ class CuentaPorPagar extends Model
         return $this->esSuiteJrz() && empty($this->aceptada_at) && array_key_exists('aceptada_at', $this->getAttributes());
     }
 
-    /** Cuentas que ya forman parte de CPP. */
+    /** Cuentas que ya forman parte de CXP. */
     public function scopeEnCpp($query)
     {
         if (self::conAceptacion()) {

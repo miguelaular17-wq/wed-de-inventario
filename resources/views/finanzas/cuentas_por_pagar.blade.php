@@ -36,7 +36,7 @@
 <div class="dashboard-container" style="display:flex; flex-direction:column; gap:18px;">
     <div class="panel" style="padding: 0; overflow: hidden; border: 1.5px solid #fed7aa;">
         <div style="padding:12px 16px; border-bottom:1px solid #fed7aa; background:#fff7ed;">
-            <h2 style="margin:0; font-size:1rem; color:#9a3412;">CPP</h2>
+            <h2 style="margin:0; font-size:1rem; color:#9a3412;">CXP</h2>
             <p style="margin:4px 0 0; color:#9a3412; font-size:0.85rem; opacity:0.85;">Cuentas registradas en la web y facturas de JRZ ya aceptadas.</p>
         </div>
         @php $conCondiciones = !empty($puedeEditar) && \App\Models\CuentaPorPagar::conAceptacion(); @endphp

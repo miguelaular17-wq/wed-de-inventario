@@ -233,7 +233,7 @@ class CuentaPorPagarController extends Controller
         ]);
     }
 
-    /** Pasa una factura en tránsito a CPP. */
+    /** Pasa una factura en tránsito a CXP. */
     public function aceptar(Request $request, int $id): RedirectResponse
     {
         abort_unless($this->puedeEditar(), 403);
@@ -251,7 +251,7 @@ class CuentaPorPagarController extends Controller
             }
 
             return [$cuenta, null];
-        }, 'aceptada y pasada a CPP');
+        }, 'aceptada y pasada a CXP');
     }
 
     public function condiciones(Request $request, int $id): RedirectResponse
@@ -263,7 +263,7 @@ class CuentaPorPagarController extends Controller
             $cuenta = CuentaPorPagar::query()->lockForUpdate()->findOrFail($id);
 
             return $cuenta->enTransito() || ! $cuenta->estaAbierta()
-                ? [null, 'Solo se pueden cambiar las condiciones de una cuenta abierta en CPP.']
+                ? [null, 'Solo se pueden cambiar las condiciones de una cuenta abierta en CXP.']
                 : [$cuenta, null];
         }, 'actualizada');
     }

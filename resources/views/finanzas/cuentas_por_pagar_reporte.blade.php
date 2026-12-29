@@ -37,7 +37,7 @@
         <div style="display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:flex-start;">
             <div>
                 <h1 style="margin:0 0 4px; color:#9a3412;">{{ $titulo }}</h1>
-                <p class="nota" style="margin:0;">{{ $venc ? 'Saldos abiertos de CPP según la fecha de pago asignada.' : 'Cuentas de CPP: registradas en la web y facturas de JRZ aceptadas.' }}</p>
+                <p class="nota" style="margin:0;">{{ $venc ? 'Saldos abiertos de CXP según la fecha de pago asignada.' : 'Cuentas de CXP: registradas en la web y facturas de JRZ aceptadas.' }}</p>
             </div>
             <div style="display:flex; gap:8px;">
                 <a class="cxr-b" style="background:#15803d;" href="{{ $url(['formato' => 'excel']) }}">Descargar Excel</a>
@@ -86,7 +86,7 @@
     </div>
 
     @if($venc && end($kpis)['n'] > 0)
-        <div class="nota">Para asignar la fecha de pago a una cuenta sin fecha, usa el botón <strong>Editar</strong> en <a href="{{ route('finanzas.cuentas_por_pagar') }}">CPP</a>.</div>
+        <div class="nota">Para asignar la fecha de pago a una cuenta sin fecha, usa el botón <strong>Editar</strong> en <a href="{{ route('finanzas.cuentas_por_pagar') }}">CXP</a>.</div>
     @endif
 
     @foreach($tablas as $t)
