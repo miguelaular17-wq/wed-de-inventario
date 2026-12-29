@@ -55,7 +55,7 @@
     </div>
 
     <div class="cb-tabs" style="margin-top:0;">
-        <a class="cb-tab" href="{{ route('finanzas.configuracion') }}">Tipos de gasto y beneficiarios</a>
+        <a class="cb-tab" href="{{ route('finanzas.configuracion') }}">Tipos de gasto, beneficiarios y vehículos</a>
         <a class="cb-tab activa" href="{{ route('finanzas.cuentas') }}">Cuentas bancarias</a>
     </div>
 

@@ -305,6 +305,28 @@ body {
 .app-sidebar .nav-subgroup a {
     padding-left: 16px;
 }
+.app-sidebar .nav-subdrop > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    color: rgba(255,255,255,.92);
+    font-size: .82rem;
+    font-weight: 500;
+    cursor: pointer;
+    list-style: none;
+}
+.app-sidebar .nav-subdrop > summary::-webkit-details-marker { display: none; }
+.app-sidebar .nav-subdrop > summary .nav-item-icon { width: 15px; height: 15px; }
+.app-sidebar .nav-subdrop > summary:hover { background: rgba(255,255,255,.14); color: #fff; }
+.app-sidebar .nav-subdrop.is-current > summary { color: #fff; font-weight: 700; }
+.app-sidebar .nav-subdrop[open] > summary .nav-chevron { transform: rotate(180deg); }
+.app-sidebar .nav-subdrop-menu {
+    margin: 2px 0 4px 16px;
+    padding-left: 4px;
+    border-left: 1px solid rgba(255,255,255,.2);
+}
 
 .nav-drop-menu {
     display: none;

@@ -564,7 +564,12 @@
                 </div>
                 <div id="tc-col-placa" style="flex:1;">
                     <label class="tc-lbl">Placa del vehículo</label>
-                    <input type="text" name="placa_vehiculo" id="tc-placa" value="{{ old('placa_vehiculo') }}" maxlength="40" class="tc-inp" placeholder="Ej. ABC-123">
+                    <select name="placa_vehiculo" id="tc-placa" class="tc-inp" aria-label="Placa del vehículo">
+                        <option value="">-- Sin vehículo --</option>
+                        @foreach($vehiculos ?? [] as $placa => $etiqueta)
+                            <option value="{{ $placa }}" @selected((string) old('placa_vehiculo') === (string) $placa)>{{ $etiqueta }}</option>
+                        @endforeach
+                    </select>
                 </div>
             </div>
 

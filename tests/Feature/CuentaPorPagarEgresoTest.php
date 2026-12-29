@@ -28,6 +28,82 @@ class CuentaPorPagarEgresoTest extends TestCase
         $this->setUpNominaSchema();
         $this->ensureFlujoCajaColumns();
         $this->ensureFinanzasResumenTable();
+        (require database_path('migrations/2026_12_29_114500_add_aceptacion_to_cuentas_por_pagar.php'))->up();
+    }
+
+    public function test_reportes_de_vencimiento_y_de_cuentas_por_pagar(): void
+    {
+        $this->actingAs($this->finanzasUser());
+        $crear = fn ($prov, $total, $pagado, $dias, $extra = []) => CuentaPorPagar::create($extra + [
+            'fecha' => '2026-11-03', 'beneficiario' => $prov, 'tipo_gasto' => '087 - PAGO PROVEEDORES', 'moneda' => 'USD',
+            'monto_total' => $total, 'monto_pagado' => $pagado, 'saldo' => $total - $pagado, 'estado' => $pagado >= $total ? 'pagada' : 'abierta',
+            'fecha_pago' => $dias === null ? null : today()->addDays($dias)->toDateString(),
+        ]);
+        $crear('ALFA', 500, 100, -40);
+        $crear('ALFA', 200, 0, 5);
+        $crear('BETA', 50, 0, null);
+        $crear('GAMMA', 300, 300, -10);
+        $crear('TRANSITO', 999, 0, null, ['origen' => 'suite_jrz']);
+
+        $s = app(\App\Services\Finanzas\CuentasPorPagarReporteService::class);
+        $v = $s->vencimiento([]);
+        $k = collect($v['kpis'])->pluck('monto', 'tramo');
+        $this->assertEquals([400, 200, 50, 0], [$k['v31'], $k['p7'], $k['sin'], $k['v1']]);
+        $this->assertSame('Vencida hace 40 días', $v['tablas'][1]['filas'][0][1]);
+        $this->assertCount(1, $s->vencimiento(['tramo' => 'p7'])['tablas'][1]['filas']);
+
+        $g = $s->general([]);
+        $this->assertEquals([750, 0, 100, 650, 400], array_column($g['kpis'], 'monto'));
+        $this->assertCount(4, $s->general(['estado' => 'todas'])['tablas'][1]['filas']);
+        $this->assertCount(0, $s->general(['desde' => '2026-12-01'])['tablas'][1]['filas']);
+
+        foreach (['reporte_vencimiento', 'reporte'] as $r) {
+            $this->get(route('finanzas.cuentas_por_pagar.'.$r))->assertOk()->assertSee('ALFA')->assertDontSee('TRANSITO');
+            $this->get(route('finanzas.cuentas_por_pagar.'.$r, ['desde' => '2099-01-01']))->assertOk()->assertSee('No hay cuentas con este filtro.');
+            $this->assertStringStartsWith('%PDF', $this->get(route('finanzas.cuentas_por_pagar.'.$r, ['formato' => 'pdf']))->assertOk()->getContent());
+            $this->assertStringStartsWith('PK', $this->get(route('finanzas.cuentas_por_pagar.'.$r, ['formato' => 'excel']))->assertOk()->getContent());
+        }
+    }
+
+    public function test_factura_en_transito_pasa_a_cpp_al_aceptarla(): void
+    {
+        $this->actingAs($this->finanzasUser());
+        $fac = CuentaPorPagarSuite::create(['sede' => 'JRZ', 'tipo_documento' => 'FAC', 'numero_documento' => '9001', 'fecha' => '2026-11-15',
+            'proveedor' => 'PROV TRANSITO', 'total_usd' => 1000, 'saldo_usd' => 1000, 'synced_at' => now()]);
+        $cuenta = $fac->ensureCuentaPorPagar();
+        $pagar = fn ($m) => $this->post(route('finanzas.store_egreso'), $this->egresoPayload(['cuenta_por_pagar_id' => $cuenta->id, 'monto_usd' => $m]));
+        $url = route('finanzas.cuentas_por_pagar.aceptar', $fac->id);
+        $no = ['tiene_descuento' => '0', 'tiene_fecha' => '0'];
+        $si = ['tiene_descuento' => '1', 'descuento' => '100', 'descuento_motivo' => 'Pronto pago', 'tiene_fecha' => '1', 'fecha_pago' => '2026-01-15'];
+
+        $this->get(route('finanzas.cuentas_por_pagar'))->assertOk()->assertDontSee('PROV TRANSITO')->assertSee('Cuentas en tránsito (1)')->assertSee('class="nav-subdrop is-current" open', false);
+        $this->get(route('finanzas.cuentas_por_pagar.dashboard'))->assertOk()->assertSee('Revisar y aceptar');
+        $s = app(\App\Services\Finanzas\CuentasPorPagarDashboardService::class);
+        $this->assertSame([0, 1], [$s->armar('todos', 'cpp')['resumen']['n'], $s->armar('todos', 'transito')['resumen']['n']]);
+        $pagar(100)->assertSessionHas('error');
+        $this->post(route('finanzas.cuentas_por_pagar.condiciones', $cuenta->id), $no)->assertSessionHas('error');
+
+        $this->post($url, [])->assertSessionHasErrors(['tiene_descuento', 'tiene_fecha']);
+        $this->post($url, ['tiene_descuento' => '1', 'tiene_fecha' => '1'])->assertSessionHasErrors(['descuento', 'descuento_motivo', 'fecha_pago']);
+        $this->post($url, ['descuento' => '1000'] + $si)->assertSessionHas('error');
+
+        $this->post($url, $si)->assertSessionHas('success');
+        $this->post($url, $si)->assertSessionHas('error');
+        $cuenta->refresh();
+        $this->assertEquals([900, 100, '2026-01-15', 900], [$cuenta->saldo, $cuenta->descuentoAplicado(), $cuenta->fecha_pago->toDateString(), $fac->fresh()->saldo_usd]);
+        $this->get(route('finanzas.cuentas_por_pagar'))->assertOk()->assertSee('PROV TRANSITO')->assertSee('2026-01-15')->assertSee('Vencida');
+        $this->get(route('finanzas.cuentas_por_pagar.transito'))->assertOk()->assertDontSee('PROV TRANSITO');
+
+        $this->post(route('finanzas.cuentas_por_pagar.condiciones', $cuenta->id), $no)->assertSessionHas('success');
+        $this->assertEquals([1000, null], [$cuenta->fresh()->saldo, $cuenta->fresh()->fecha_pago]);
+        $this->post(route('finanzas.cuentas_por_pagar.devolver', $cuenta->id))->assertSessionHas('success');
+        $this->assertTrue($cuenta->fresh()->enTransito());
+
+        $this->post($url, $si)->assertSessionHas('success');
+        $pagar(950)->assertSessionHas('error');
+        $pagar(900)->assertSessionMissing('error');
+        $this->assertSame('pagada', $cuenta->fresh()->estado);
+        $this->post(route('finanzas.cuentas_por_pagar.devolver', $cuenta->id))->assertSessionHas('error');
     }
 
     public function test_egreso_marcado_crea_cuenta_por_pagar_con_saldo(): void
@@ -246,6 +322,93 @@ class CuentaPorPagarEgresoTest extends TestCase
         $this->assertArrayNotHasKey('borrador', $mov->asiento ?? []);
     }
 
+    public function test_descuento_en_pago_a_proveedor_se_guarda_edita_y_quita(): void
+    {
+        (require database_path('migrations/2026_12_29_110000_add_descuento_proveedor_to_flujo_cajas.php'))->up();
+        $user = $this->finanzasUser();
+        $base = ['tipo_gasto' => '087 - PAGO PROVEEDORES', 'dp_form' => 1];
+        $dp = $base + ['dp_activo' => 1, 'dp_moneda' => 'USD', 'dp_total' => '1.200', 'dp_descuento' => '150,50', 'dp_motivo' => 'Pronto pago'];
+
+        foreach ([['dp_motivo' => ''], ['dp_total' => '0'], ['dp_descuento' => '0'], ['dp_descuento' => '2000']] as $malo) {
+            $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload($malo + $dp))->assertSessionHas('error');
+        }
+        $this->assertDatabaseCount('flujo_cajas', 0);
+
+        // Pagar más de lo que queda con descuento no se permite.
+        $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload(['monto_usd' => 1100] + $dp))->assertSessionHas('error');
+
+        $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload($dp))->assertSessionMissing('error');
+        $mov = FlujoCaja::query()->firstOrFail();
+        $this->assertEquals(['moneda' => 'USD', 'total_factura' => 1200, 'descuento' => 150.5, 'restante' => 1049.5, 'motivo' => 'Pronto pago', 'aplicado' => true, 'pendiente' => 949.5], $mov->descuento_proveedor);
+        $this->assertEquals(100, (float) $mov->monto_usd);
+        $this->assertStringContainsString('$1.049,50', view('finanzas.partials.descuento_proveedor_badge', ['mov' => $mov])->render());
+
+        // Lo no pagado hoy queda como cuenta por pagar.
+        $cuenta = CuentaPorPagar::query()->sole();
+        $this->assertEquals([1200, 100, 949.5, 150.5], [$cuenta->monto_total, $cuenta->monto_pagado, $cuenta->saldo, $cuenta->descuentoAplicado()]);
+
+        $url = route('finanzas.update_egreso', $mov->id);
+        $this->actingAs($user)->post($url, $this->egresoPayload(['dp_descuento' => '200'] + $dp))->assertSessionMissing('error');
+        $this->assertEquals(1000, $mov->fresh()->descuento_proveedor['restante']);
+        $this->assertEquals(900, $cuenta->fresh()->saldo);
+
+        // Una edición desde otro formulario conserva el descuento.
+        $this->actingAs($user)->post($url, $this->egresoPayload(['tipo_gasto' => $base['tipo_gasto']]))->assertSessionMissing('error');
+        $this->assertNotNull($mov->fresh()->descuento_proveedor);
+
+        $this->actingAs($user)->post($url, $this->egresoPayload($base))->assertSessionMissing('error');
+        $this->assertNull($mov->fresh()->descuento_proveedor);
+        $this->assertEquals(1100, $cuenta->fresh()->saldo);
+
+        // Sobre una cuenta existente la base es el saldo pendiente; pagar todo lo descontado la salda.
+        $abono = ['cuenta_por_pagar_id' => $cuenta->id, 'dp_descuento' => '100', 'dp_total' => '5'] + $dp;
+        $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload(['monto_usd' => 1050] + $abono))->assertSessionHas('error');
+        $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload(['monto_usd' => 1000] + $abono))->assertSessionMissing('error');
+        $this->assertSame('pagada', $cuenta->fresh()->estado);
+        $ultimo = FlujoCaja::query()->latest('id')->first();
+        $this->assertEquals(1100, $ultimo->descuento_proveedor['total_factura']);
+        $this->actingAs($user)->delete(route('finanzas.destroy_egreso', $ultimo->id));
+        $this->assertEquals(1100, $cuenta->fresh()->saldo);
+
+        // Pagando hoy todo lo descontado no se abre cuenta.
+        $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload(['dp_moneda' => 'BS', 'monto_bs' => 1049.5] + $dp))->assertSessionMissing('error');
+        $this->assertDatabaseCount('cuentas_por_pagar', 1);
+
+        // Otros tipos de gasto lo ignoran.
+        $this->actingAs($user)->post(route('finanzas.store_egreso'), $this->egresoPayload(['tipo_gasto' => '003 - ALQUILERES'] + $dp))->assertSessionMissing('error');
+        $this->assertNull(FlujoCaja::query()->latest('id')->first()->descuento_proveedor);
+    }
+
+    public function test_dashboard_resume_facturas_y_participacion_por_proveedor(): void
+    {
+        $user = $this->finanzasUser();
+        $crear = fn ($prov, $fecha, $total, $pagado) => CuentaPorPagar::create([
+            'fecha' => $fecha, 'beneficiario' => $prov, 'tipo_gasto' => '087 - PAGO PROVEEDORES', 'moneda' => 'USD',
+            'monto_total' => $total, 'monto_pagado' => $pagado, 'saldo' => $total - $pagado, 'estado' => $pagado >= $total ? 'pagada' : 'abierta',
+        ]);
+        $crear('ALFA, C.A.', '2026-11-03', 500, 0);
+        $crear('Alfa CA', '2026-11-10', 100, 100);
+        $crear('BETA', '2026-10-10', 900, 0);
+        $fac = CuentaPorPagarSuite::create(['sede' => 'JRZ', 'tipo_documento' => 'FAC', 'numero_documento' => '77', 'fecha' => '2026-11-15',
+            'proveedor' => 'BETA', 'total_usd' => 400, 'saldo_usd' => 300, 'synced_at' => now()]);
+        $fac->ensureCuentaPorPagar();
+
+        $s = app(\App\Services\Finanzas\CuentasPorPagarDashboardService::class);
+        $d = $s->armar('2026-11');
+        $this->assertEquals(1000, $d['resumen']['total']);
+        $this->assertEquals([3, 2, 1, 1, 1], [$d['resumen']['n'], $d['estados']['abierta']['n'], $d['estados']['pendiente']['n'], $d['estados']['parcial']['n'], $d['estados']['pagada']['n']]);
+        $this->assertEquals([200, 800], [$d['resumen']['pagado'], $d['resumen']['saldo']]);
+        $this->assertEquals([60, 40], $d['proveedores']->pluck('pct')->all());
+        $this->assertEquals(1700, $d['cartera']['saldo']);
+        $this->assertEquals(1900, $s->armar('todos')['resumen']['total']);
+        $this->assertEquals(400, $s->armar('2026-11', 'suite')['resumen']['total']);
+
+        $this->actingAs($user)->get(route('finanzas.cuentas_por_pagar.dashboard', ['mes' => '2026-11']))
+            ->assertOk()->assertSee('Monto por proveedor')->assertSee('60.0%');
+        $this->actingAs($user)->get(route('finanzas.cuentas_por_pagar.dashboard', ['mes' => '2020-01']))
+            ->assertOk()->assertSee('No hay facturas en este período.');
+    }
+
     public function test_sede_deposito_se_guarda_como_jrz(): void
     {
         $user = $this->finanzasUser();
@@ -393,14 +556,13 @@ class CuentaPorPagarEgresoTest extends TestCase
         ]);
 
         $this->actingAs($user)
-            ->get(route('finanzas.cuentas_por_pagar'))
+            ->get(route('finanzas.cuentas_por_pagar.transito'))
             ->assertOk()
-            ->assertSee('Facturas de compra Suite — JRZ')
+            ->assertSee('Cuentas en tránsito — JRZ')
             ->assertSee('BEBESITOS')
             ->assertSee('SULIMAR')
             ->assertSee('4766')
-            ->assertSee('Pagar')
-            ->assertSee('Historial')
+            ->assertSee('Aceptar')
             ->assertDontSee('NO DEBE SALIR')
             ->assertDontSee('YA PAGADA');
     }
@@ -443,6 +605,10 @@ class CuentaPorPagarEgresoTest extends TestCase
             'referencia' => 'OW00007686293607',
         ]);
 
+        $this->actingAs($user)->getJson(route('finanzas.cuentas_por_pagar.transito.detalle', $fac->id))
+            ->assertOk()->assertJsonPath('items.0.0', 'EML-1073')->assertJsonPath('pagos.0.1', 'P2321');
+        $this->actingAs($user)->post(route('finanzas.cuentas_por_pagar.aceptar', $fac->id), ['tiene_descuento' => '0', 'tiene_fecha' => '0']);
+
         $html = $this->actingAs($user)
             ->get(route('finanzas.cuentas_por_pagar'))
             ->assertOk()
@@ -472,7 +638,8 @@ class CuentaPorPagarEgresoTest extends TestCase
 
         $this->actingAs($user)
             ->get(route('finanzas.cuentas_por_pagar.suite.pagar', $fac->id))
-            ->assertRedirect();
+            ->assertRedirect(route('finanzas.cuentas_por_pagar.transito'));
+        $this->actingAs($user)->post(route('finanzas.cuentas_por_pagar.aceptar', $fac->id), ['tiene_descuento' => '0', 'tiene_fecha' => '0']);
 
         $fac->refresh();
         $this->assertNotNull($fac->cuenta_por_pagar_id);

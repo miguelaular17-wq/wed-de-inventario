@@ -125,6 +125,7 @@ class TesoreriaCajaController extends Controller
             'totalesIngreso' => $ingresos->groupBy('caja_id')->map(fn ($g) => round($g->sum('monto'), 2)),
             'tiposGasto' => FinanzasCatalogo::tiposGasto(),
             'beneficiarios' => FinanzasCatalogo::beneficiarios([]),
+            'vehiculos' => FinanzasCatalogo::vehiculos(),
             'sedes' => array_values(array_unique(array_merge(
                 config('inventario.sedes_locales', []),
                 config('inventario.sedes_finanzas_extra', [])

@@ -516,9 +516,6 @@
                     Limpiar Día
                 </button>
             </form>
-            <a href="{{ route('finanzas.estado_resultados') }}" class="btn btn-secondary" style="background-color: #ecfdf5; color: #065f46; padding: 10px 20px; border: 1px solid #a7f3d0; border-radius: 8px; font-weight: 500; display: flex; align-items: center; gap: 8px; text-decoration: none; transition: all 0.2s;" onmouseover="this.style.background='#d1fae5';" onmouseout="this.style.background='#ecfdf5';">
-                Estado de Resultados
-            </a>
             <a href="{{ route('finanzas.reporte_consolidado') }}" class="btn btn-secondary" style="background-color: #f1f5f9; color: #334155; padding: 10px 20px; border: 1px solid #cbd5e1; border-radius: 8px; font-weight: 500; display: flex; align-items: center; gap: 8px; text-decoration: none; transition: all 0.2s;" onmouseover="this.style.background='#e2e8f0';" onmouseout="this.style.background='#f1f5f9';">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
                 Generar Reporte Consolidado
@@ -811,6 +808,7 @@
                                 @if($mov->es_todoticket)
                                     <span style="display:inline-block;margin-left:4px;background:#d1fae5;color:#065f46;font-size:0.7rem;padding:1px 6px;border-radius:999px;">TodoTicket</span>
                                 @endif
+                                @include('finanzas.partials.descuento_proveedor_badge')
                                 @if(!empty($mov->es_factura_fiscal))
                                     <span style="display:inline-block;margin-left:4px;background:#ede9fe;color:#5b21b6;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Factura fiscal</span>
                                 @endif
@@ -999,6 +997,7 @@
                             </td>
                             <td>
                                 {{ $mov->tipo_gasto ?: '-' }}
+                                @include('finanzas.partials.descuento_proveedor_badge')
                                 @if(!empty($mov->es_factura_fiscal))
                                     <span style="display:inline-block;margin-left:4px;background:#ede9fe;color:#5b21b6;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Factura fiscal</span>
                                 @endif
@@ -1206,7 +1205,8 @@
                                 </td>
                                 <td>
                                     {{ $mov->tipo_gasto ?: '-' }}
-                                    @if(!empty($mov->es_factura_fiscal))
+                                    @include('finanzas.partials.descuento_proveedor_badge')
+                                @if(!empty($mov->es_factura_fiscal))
                                         <span style="display:inline-block;margin-left:4px;background:#ede9fe;color:#5b21b6;font-size:0.7rem;padding:1px 6px;border-radius:999px;">Factura fiscal</span>
                                     @endif
                                     @if(!empty($mov->en_transito))
@@ -1639,6 +1639,7 @@
                     @endforeach
                     <option value="VARIOS">VARIOS</option>
                 </select>
+                        @include('finanzas.partials.descuento_proveedor', ['sufijo' => ''])
             </div>
             
                     <div class="ne-row">
@@ -1656,8 +1657,16 @@
                     </select>
                 </div>
                         <div id="col_placa">
-                            <label class="ne-lbl">Placa del vehículo</label>
-                            <input type="text" name="placa_vehiculo" class="ne-inp" placeholder="Ej. ABC-123">
+                            <label class="ne-lbl" for="placa_vehiculo">Placa del vehículo</label>
+                            <select name="placa_vehiculo" id="placa_vehiculo" class="ne-inp">
+                                <option value="">-- Sin vehículo --</option>
+                                @foreach($vehiculos ?? [] as $placa => $etiqueta)
+                                    <option value="{{ $placa }}">{{ $etiqueta }}</option>
+                                @endforeach
+                            </select>
+                            @if(empty($vehiculos) && auth()->user()?->canAccess('finanzas.ver'))
+                                <small style="display:block; margin-top:4px; color:#64748b;">Registra vehículos en <a href="{{ route('finanzas.configuracion') }}#panel-vehiculo" target="_blank" rel="noopener">Configuración</a>.</small>
+                            @endif
                 </div>
             </div>
 
@@ -1877,11 +1886,15 @@
             'sede' => $cuenta->sede,
             'moneda' => $cuenta->moneda,
             'monto_total' => (float) $cuenta->monto_total,
+            'descuento_inicial' => (float) $cuenta->descuento,
             'monto_pagado' => (float) $cuenta->monto_pagado,
             'saldo' => (float) $cuenta->saldo,
+            'descuento' => $cuenta->descuentoAplicado(),
             'abierta' => $cuenta->estaAbierta(),
             'pagos' => $cuenta->pagos->map(function ($mov) {
                 return [
+                    'id' => $mov->id,
+                    'descuento' => \App\Support\DescuentoProveedor::aplicado($mov),
                     'fecha' => $mov->fecha,
                     'banco' => $mov->banco,
                     'titular' => $mov->titular,
@@ -2042,6 +2055,7 @@ function toggleTraslados() {
     
     document.getElementById('tipo_gasto').required = !isTraslado && !isCompraDivisas && !isIngreso && !document.getElementById('chk_todoticket')?.checked;
     aplicarModoIngreso(isIngreso);
+    dpSync('');
 }
 
 // Ingreso: dinero que entra a la cuenta. Sin diferencial, comisión, desglose ni cuenta por pagar.
@@ -2438,7 +2452,182 @@ function esTipoPagoProveedores(tipo) {
     return String(tipo || '').toUpperCase().includes('PAGO PROVEEDOR');
 }
 
+// ── Descuento en pagos a proveedores ──
+function dpEl(campo, s) { return document.getElementById('dp_' + campo + s); }
+function dpNum(campo, s) { return Math.round((window.parseLocalNumber(dpEl(campo, s).value) || 0) * 100) / 100; }
+function dpLeer(mov) {
+    let d = mov?.descuento_proveedor;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
+    return d && d.total_factura !== undefined ? d : null;
+}
+function dpPct(total, descuento) {
+    return total > 0 && descuento > 0 && descuento <= total
+        ? '(' + (descuento / total * 100).toLocaleString('es-VE', { maximumFractionDigits: 2 }) + '%)' : '';
+}
+
+function dpR(n) { return Math.round(n * 100) / 100; }
+function dpFmt(n, moneda) { return (moneda === 'BS' ? 'Bs. ' : '$') + formatBsVe(Number(n) || 0); }
+
+// Cuenta por pagar ligada al formulario y saldo disponible antes de este pago.
+function dpCuenta(s) {
+    const mov = s ? window.dpMovEdit : null;
+    const id = s ? mov?.cuenta_por_pagar_id : document.getElementById('cuenta_por_pagar_id')?.value;
+    const c = id ? (window.CUENTAS_POR_PAGAR || []).find(x => Number(x.id) === Number(id)) : null;
+    if (!c) return null;
+    const moneda = String(c.moneda).toUpperCase() === 'BS' ? 'BS' : 'USD';
+    const usado = (c.pagos || []).filter(p => !mov || Number(p.id) !== Number(mov.id))
+        .reduce((t, p) => t + Number(moneda === 'BS' ? p.monto_bs : p.monto_usd) + Number(p.descuento || 0), 0);
+    return { moneda, disponible: dpR(Math.max(0, Number(c.monto_total) - Number(c.descuento_inicial || 0) - usado)) };
+}
+function dpInformativo(s) {
+    const d = s ? dpLeer(window.dpMovEdit) : null;
+    return !!d && !d.aplicado;
+}
+function dpPago(s) {
+    const f = document.getElementById(s ? 'formEditarEgreso' : 'formNuevoEgreso');
+    const n = name => window.parseLocalNumber(f.querySelector('[name="' + name + '"]')?.value) || 0;
+    const bs = n('monto_bs'), usd = n('monto_usd'), tasa = n('tasa_cambio');
+    if (dpEl('moneda', s).value === 'BS') return dpR(bs);
+    return dpR(usd > 0 ? usd : (tasa > 0 ? bs / tasa : 0));
+}
+function dpEstado(s) {
+    const total = dpNum('total', s), descuento = dpNum('descuento', s), pago = dpPago(s);
+    const c = dpCuenta(s);
+    const tope = dpR((c ? c.disponible : total) - descuento);
+    return { total, descuento, pago, tope, valido: total > 0 && descuento > 0 && descuento < total };
+}
+
+function dpResumen(s) {
+    const box = dpEl('resumen', s);
+    if (!box) return;
+    const bs = dpEl('moneda', s).value === 'BS';
+    const campo = bs ? 'Monto BS' : 'Monto USD';
+    const info = dpInformativo(s);
+    dpEl('ayuda', s).textContent = info
+        ? 'Este descuento se registró como informativo.'
+        : 'Escribe el descuento o lo que hay que pagar. En «' + campo + '» pon lo que pagas hoy; el resto queda en Cuentas por pagar.';
+    const e = dpEstado(s);
+    box.style.display = !info && e.valido ? 'block' : 'none';
+    if (info || !e.valido) return;
+    const m = n => dpFmt(n, bs ? 'BS' : 'USD');
+    const falta = dpR(e.tope - e.pago);
+    const fila = (a, b, color) => `<div style="display:flex;justify-content:space-between;gap:8px;${color ? 'color:' + color + ';font-weight:700;' : ''}"><span>${a}</span><strong>${b}</strong></div>`;
+    box.innerHTML = fila('Total a pagar', m(Math.max(0, e.tope)))
+        + fila('Pagas hoy (' + campo + ')', m(e.pago))
+        + (falta < -0.01 ? fila('El pago de hoy excede por', m(-falta), '#b91c1c')
+            : falta > 0.01 ? fila('Queda pendiente (cuenta por pagar)', m(falta), '#c2410c')
+            : fila('La factura queda saldada', m(0), '#047857'));
+}
+
+function dpSync(s, manual) {
+    const box = dpEl('box', s);
+    if (!box) return;
+    const edit = s === '_edit';
+    const ts = edit ? window.tsEditTipoGasto : window.tsTipoGasto;
+    const tipo = ts?.getValue?.() || document.getElementById(edit ? 'edit_tipo_gasto' : 'tipo_gasto')?.value || '';
+    const sel = document.getElementById(edit ? 'categoria_egreso_edit' : 'categoria_egreso');
+    const cat = (sel && !sel.disabled && sel.value) || sel?.dataset.original || '';
+    const visible = esTipoPagoProveedores(tipo) && !['traslados', 'compra_divisas', 'ingresos'].includes(cat);
+    const chk = dpEl('activo', s);
+    box.style.display = visible ? 'block' : 'none';
+    chk.disabled = !visible;
+    const on = visible && chk.checked;
+    dpEl('campos', s).style.display = on ? 'block' : 'none';
+    ['motivo', 'moneda', 'total', 'descuento', 'restante'].forEach(c => dpEl(c, s).disabled = !on);
+
+    const cuenta = dpInformativo(s) ? null : dpCuenta(s);
+    const total = dpEl('total', s), moneda = dpEl('moneda', s);
+    total.readOnly = !!cuenta;
+    total.style.background = moneda.style.background = cuenta ? '#f1f5f9' : '#fff';
+    moneda.style.pointerEvents = cuenta ? 'none' : '';
+    moneda.tabIndex = cuenta ? -1 : 0;
+    dpEl('lbl_total', s).textContent = cuenta ? 'Saldo pendiente de la factura' : 'Total de la factura';
+    if (cuenta) {
+        moneda.value = cuenta.moneda;
+        const previo = edit ? dpLeer(window.dpMovEdit) : null;
+        const base = formatBsVe(previo ? Number(previo.total_factura) : cuenta.disponible);
+        if (total.value !== base) { total.value = base; dpCalcular(s, 'total'); }
+    }
+    if (!edit) {
+        const totalGasto = document.getElementById('monto_total_gasto');
+        if (manual && on && !cuenta && !total.value && window.parseLocalNumber(totalGasto?.value) > 0) {
+            total.value = totalGasto.value;
+            dpCalcular(s, 'total');
+        }
+        const enPagoCuenta = !!document.getElementById('cuenta_por_pagar_id')?.value;
+        const rowTotal = document.getElementById('row_monto_total_gasto');
+        const rowChk = document.getElementById('row_cuenta_por_pagar');
+        if (rowTotal) rowTotal.style.display = (on || enPagoCuenta || cat === 'ingresos') ? 'none' : '';
+        if (rowChk) rowChk.style.display = (on || enPagoCuenta) ? 'none' : 'flex';
+    }
+    dpResumen(s);
+}
+
+function dpCalcular(s, origen) {
+    const box = dpEl('box', s);
+    if (origen !== 'total') box.dataset.origen = origen;
+    const desde = box.dataset.origen === 'restante' ? 'restante' : 'descuento';
+    const hacia = desde === 'descuento' ? 'restante' : 'descuento';
+    const total = dpNum('total', s);
+    const escrito = dpEl(desde, s).value.trim() !== '';
+    dpEl(hacia, s).value = total > 0 && escrito ? formatBsVe(Math.round((total - dpNum(desde, s)) * 100) / 100) : '';
+    dpEl('pct', s).textContent = dpPct(total, dpNum('descuento', s));
+    dpResumen(s);
+}
+
+function dpCargar(s, mov) {
+    const box = dpEl('box', s);
+    if (!box) return;
+    if (s) window.dpMovEdit = mov;
+    const d = dpLeer(mov);
+    dpEl('activo', s).checked = !!d;
+    dpEl('motivo', s).value = d?.motivo || '';
+    dpEl('moneda', s).value = d?.moneda === 'BS' ? 'BS' : 'USD';
+    dpEl('total', s).value = d ? formatBsVe(Number(d.total_factura)) : '';
+    dpEl('descuento', s).value = d ? formatBsVe(Number(d.descuento)) : '';
+    dpCalcular(s, 'descuento');
+    dpSync(s);
+}
+
+function dpValidar(s, event) {
+    dpSync(s);
+    const chk = dpEl('activo', s);
+    if (!chk || chk.disabled || !chk.checked) return true;
+    const { total, descuento, pago, tope } = dpEstado(s);
+    const info = dpInformativo(s);
+    const moneda = dpEl('moneda', s).value;
+    const campo = moneda === 'BS' ? 'Monto BS' : 'Monto USD';
+    const error = !dpEl('motivo', s).value.trim() ? ['motivo', 'Indica por qué se aplicó el descuento.']
+        : total <= 0 ? ['total', 'Indica el total de la factura antes del descuento.']
+        : descuento <= 0 ? ['descuento', 'El descuento debe ser mayor a cero.']
+        : (info ? descuento > total : descuento >= total) ? ['descuento', 'El descuento debe ser menor que el total de la factura.']
+        : !info && pago <= 0 ? [null, 'Indica en ' + campo + ' cuánto vas a pagar hoy de la factura.']
+        : !info && pago - tope > 0.01 ? [null, 'El pago de hoy (' + dpFmt(pago, moneda) + ') supera lo que hay que pagar después del descuento (' + dpFmt(Math.max(0, tope), moneda) + ').']
+        : null;
+    if (!error) return true;
+    alert(error[1]);
+    event?.preventDefault();
+    const f = document.getElementById(s ? 'formEditarEgreso' : 'formNuevoEgreso');
+    (error[0] ? dpEl(error[0], s) : f.querySelector('[name="' + (moneda === 'BS' ? 'monto_bs' : 'monto_usd') + '"]'))?.focus();
+    return false;
+}
+
+function dpVer(mov) {
+    const d = dpLeer(mov);
+    document.getElementById('ver_descuento_container').style.display = d ? 'block' : 'none';
+    if (!d) return;
+    const fmt = n => (d.moneda === 'BS' ? 'Bs. ' : '$') + formatBsVe(Number(n));
+    document.getElementById('ver_dp_total').textContent = fmt(d.total_factura);
+    document.getElementById('ver_dp_descuento').textContent = (fmt(d.descuento) + ' ' + dpPct(Number(d.total_factura), Number(d.descuento))).trim();
+    document.getElementById('ver_dp_restante').textContent = fmt(d.restante);
+    document.getElementById('ver_dp_motivo').textContent = d.motivo || '-';
+    const pend = document.getElementById('ver_dp_pendiente');
+    pend.style.display = Number(d.pendiente) > 0.01 ? 'block' : 'none';
+    pend.textContent = 'Quedó pendiente después de este pago: ' + fmt(d.pendiente);
+}
+
 function toggleFacturaFiscalOpcion() {
+    dpSync('');
     const wrap = document.getElementById('wrap_factura_fiscal');
     const chk = document.getElementById('chk_factura_fiscal');
     if (!wrap || !chk) return;
@@ -2488,6 +2677,7 @@ function actualizarBeneficiariosPorTipoGasto() {
 }
 
 function actualizarTecnicoEdit(selected = null) {
+    dpSync('_edit');
     const tipo = document.getElementById('edit_tipo_gasto')?.value;
     const row = document.getElementById('row_tecnico_edit');
     const select = document.getElementById('edit_nomina_empleado_id');
@@ -2606,6 +2796,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     window.resetNuevoEgresoCuenta = function() {
+        dpCargar('', null);
         const chkGf = document.getElementById('chk_gasto_fijo');
         if (chkGf) chkGf.checked = false;
         if (typeof limpiarGastosFijosEgreso === 'function') limpiarGastosFijosEgreso();
@@ -2665,7 +2856,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const sim = String(cuenta.moneda).toUpperCase() === 'BS' ? 'Bs. ' : '$';
         document.getElementById('historialCuentaTitulo').textContent = 'Historial — ' + (cuenta.beneficiario || cuenta.motivo || ('Cuenta #' + cuenta.id));
         document.getElementById('historialCuentaResumen').textContent =
-            'Total ' + sim + fmtNum(cuenta.monto_total) + ' · Pagado ' + sim + fmtNum(cuenta.monto_pagado) + ' · Saldo ' + sim + fmtNum(cuenta.saldo);
+            'Total ' + sim + fmtNum(cuenta.monto_total) + (cuenta.descuento > 0 ? ' · Descuento ' + sim + fmtNum(cuenta.descuento) : '') + ' · Pagado ' + sim + fmtNum(cuenta.monto_pagado) + ' · Saldo ' + sim + fmtNum(cuenta.saldo);
         const body = document.getElementById('historialCuentaBody');
         body.innerHTML = (cuenta.pagos || []).map(mov => {
             const destino = mov.banco_receptor || mov.titular_receptor
@@ -2973,6 +3164,9 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     
     tasaInput.addEventListener('input', calcular);
+    document.getElementById('formNuevoEgreso').addEventListener('input', e => {
+        if (['monto_usd', 'monto_bs', 'tasa_cambio'].includes(e.target.name)) dpResumen('');
+    });
 
     // Auto-calcular USD del traslado cuando cambia monto_bs
     bsInput.addEventListener('input', function() {
@@ -3251,9 +3445,11 @@ function handleOcrSaldosUpload(event) {
 }
 
 function validarDesglose(event) {
+    if (!dpValidar('', event)) return false;
     const chkCuenta = document.getElementById('chk_cuenta_por_pagar');
     const cuentaId = document.getElementById('cuenta_por_pagar_id')?.value;
-    if (chkCuenta && chkCuenta.checked && !cuentaId) {
+    const conDescuento = dpEl('activo', '')?.checked && !dpEl('activo', '').disabled;
+    if (chkCuenta && chkCuenta.checked && !cuentaId && !conDescuento) {
         const total = window.parseLocalNumber(document.getElementById('monto_total_gasto')?.value) || 0;
         if (total <= 0) {
             alert('Indica el monto total del gasto para marcar esta cuenta por pagar.');
@@ -3802,6 +3998,7 @@ function aplicarCategoriaEdit(categoria, cambioManual) {
         sel.value = 'egreso_divisas';
         categoria = 'egreso_divisas';
     }
+    dpSync('_edit');
     const aviso = document.getElementById('aviso_categoria_edit');
     if (!aviso || !sel) return;
     const original = sel.dataset.original || '';
@@ -3814,6 +4011,20 @@ function aplicarCategoriaEdit(categoria, cambioManual) {
     } else {
         aviso.style.display = 'none';
     }
+}
+
+// Una placa vieja o desactivada se conserva al editar el egreso.
+function setPlacaEdit(placa) {
+    const sel = document.getElementById('placa_vehiculo_edit');
+    sel.querySelector('option[data-anterior]')?.remove();
+    const clave = v => String(v).toUpperCase().replace(/[\s-]+/g, '');
+    let opcion = placa ? [...sel.options].find(o => o.value && clave(o.value) === clave(placa)) : sel.options[0];
+    if (!opcion) {
+        opcion = new Option(placa + ' (no está en la lista)', placa);
+        opcion.dataset.anterior = '1';
+        sel.add(opcion);
+    }
+    sel.value = opcion.value;
 }
 
 function abrirEditarEgreso(mov) {
@@ -3833,7 +4044,7 @@ function abrirEditarEgreso(mov) {
     f.querySelector('[name="comision"]').value       = mov.comision || '';
     f.querySelector('[name="motivo"]').value         = mov.motivo || '';
     f.querySelector('[name="sede"]').value           = sedeGastoVisible(mov.sede);
-    f.querySelector('[name="placa_vehiculo"]').value = mov.placa_vehiculo || '';
+    setPlacaEdit(mov.placa_vehiculo || '');
     
     // Set value for TomSelect
     if (window.tsEditTipoGasto) {
@@ -3923,6 +4134,7 @@ function abrirEditarEgreso(mov) {
         compSection.innerHTML = '<p style="color:#94a3b8;font-size:0.85rem;">Sin comprobantes adjuntos</p>';
     }
 
+    dpCargar('_edit', mov);
     faCargarAsiento('_edit', mov.asiento);
     const chkTransito = document.getElementById('chk_transito_edit');
     if (chkTransito) chkTransito.checked = !!mov.en_transito;
@@ -3935,6 +4147,7 @@ function cerrarEditarEgreso() {
 }
 
 function validarDesgloseEdit(event) {
+    if (!dpValidar('_edit', event)) return false;
     return faValidarAsiento('_edit', event);
 }
 
@@ -3964,6 +4177,8 @@ function abrirVerEgreso(mov) {
     document.getElementById('ver_motivo').innerText = mov.motivo || '-';
     document.getElementById('ver_sede').innerText = sedeGastoVisible(mov.sede) || '-';
     document.getElementById('ver_placa').innerText = mov.placa_vehiculo || '-';
+
+    dpVer(mov);
 
     // Desglose
     const dgCont = document.getElementById('ver_desglose_container');
@@ -4183,6 +4398,17 @@ function limpiarFiltros() {
             <div><span style="color:#64748b; font-size: 0.85rem; font-weight: 600;">Placa Veh.:</span> <div id="ver_placa" style="font-weight: 500; color: #0f172a;"></div></div>
         </div>
 
+        <div id="ver_descuento_container" style="display:none; background:#ecfdf5; padding:15px; border-radius:8px; border:1px solid #a7f3d0; margin-bottom:20px; color:#065f46;">
+            <h4 style="margin:0 0 10px; color:#047857; font-size:0.95rem;">Descuento del proveedor</h4>
+            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; font-size:0.85rem;">
+                <div>Total de la factura<div id="ver_dp_total" style="font-weight:600; font-size:0.95rem;"></div></div>
+                <div>Descuento<div id="ver_dp_descuento" style="font-weight:600; font-size:0.95rem;"></div></div>
+                <div>A pagar después del descuento<div id="ver_dp_restante" style="font-weight:700; font-size:0.95rem;"></div></div>
+                <div id="ver_dp_pendiente" style="display:none; grid-column:span 3; color:#c2410c; font-weight:600;"></div>
+                <div style="grid-column:span 3;">Motivo del descuento<div id="ver_dp_motivo" style="font-weight:500; font-size:0.95rem; overflow-wrap:anywhere;"></div></div>
+            </div>
+        </div>
+
         <div id="ver_desglose_container" style="display: none; background: #f0f9ff; padding: 15px; border-radius: 8px; border: 1px solid #bae6fd; margin-bottom: 20px;">
             <h4 style="margin: 0 0 10px 0; color: #0284c7; font-size: 0.95rem;">Desglose por Beneficiarios</h4>
             <div id="ver_desglose_lista"></div>
@@ -4209,7 +4435,7 @@ function limpiarFiltros() {
         <button type="button" onclick="cerrarEditarEgreso()" style="position: absolute; right: 15px; top: 15px; background: none; border: none; font-size: 22px; cursor: pointer;">&times;</button>
         <h3 id="titulo_editar_egreso" style="margin-top: 0; color: var(--blue);">✏️ Editar Egreso</h3>
 
-        <form id="formEditarEgreso" method="POST" action="" enctype="multipart/form-data" onsubmit="return validarDesgloseEdit(event)">
+        <form id="formEditarEgreso" method="POST" action="" enctype="multipart/form-data" onsubmit="return validarDesgloseEdit(event)" oninput="if (['monto_usd', 'monto_bs', 'tasa_cambio'].includes(event.target.name)) dpResumen('_edit')">
             @csrf
 
             <!-- Tipo de egreso -->
@@ -4296,7 +4522,12 @@ function limpiarFiltros() {
                 </div>
                 <div style="flex: 1;">
                     <label style="display: block; margin-bottom: 3px; font-weight: 500; font-size: 0.9rem;">Placa Veh.</label>
-                    <input type="text" name="placa_vehiculo" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px;">
+                    <select name="placa_vehiculo" id="placa_vehiculo_edit" aria-label="Placa del vehículo" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; background: white;">
+                        <option value="">-- Sin vehículo --</option>
+                        @foreach($vehiculos ?? [] as $placa => $etiqueta)
+                            <option value="{{ $placa }}">{{ $etiqueta }}</option>
+                        @endforeach
+                    </select>
                 </div>
             </div>
 
@@ -4306,6 +4537,7 @@ function limpiarFiltros() {
                 <select id="edit_tipo_gasto" name="tipo_gasto" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px; background: white;">
                     <option value="">-- Seleccione --</option>
                 </select>
+                @include('finanzas.partials.descuento_proveedor', ['sufijo' => '_edit'])
             </div>
 
             <div id="row_tecnico_edit" style="display:none; margin-bottom:10px;">

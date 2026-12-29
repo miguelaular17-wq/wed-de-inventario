@@ -18,6 +18,9 @@ class FinanzasCatalogo extends Model
 
     public const CUENTA = 'cuenta';
 
+    /** nombre = placa; categoria = descripción opcional (marca, modelo…). */
+    public const VEHICULO = 'vehiculo';
+
     public const CATEGORIAS_CUENTA = [
         'BANCA NACIONAL - ALTO Y MEDIANO MOVIMIENTO',
         'BANCA NACIONAL - BAJO MOVIMIENTO',
@@ -183,6 +186,24 @@ class FinanzasCatalogo extends Model
     public static function clave(?string ...$partes): string
     {
         return mb_strtoupper(preg_replace('/\s+/u', '', implode('|', array_map('strval', $partes))) ?? '', 'UTF-8');
+    }
+
+    /** «abc-123» = «ABC 123». */
+    public static function clavePlaca(?string $placa): string
+    {
+        return str_replace('-', '', self::clave($placa));
+    }
+
+    /** Vehículos activos: placa => texto del selector. @return array<string, string> */
+    public static function vehiculos(): array
+    {
+        $out = [];
+        foreach (self::registros(self::VEHICULO)->where('activo', true) as $v) {
+            $out[$v->nombre] = $v->categoria ? $v->nombre.' · '.$v->categoria : $v->nombre;
+        }
+        uksort($out, 'strnatcasecmp');
+
+        return $out;
     }
 
     /** @return list<string> */

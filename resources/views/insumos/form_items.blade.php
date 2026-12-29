@@ -23,6 +23,8 @@
     .ins-table input, .ins-table select { width:100%; padding:7px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:.85rem; background:#fff; }
     .ins-btn { padding:6px 10px; border-radius:6px; border:1px solid #cbd5e1; background:#f8fafc; cursor:pointer; font-weight:700; font-size:.8rem; }
     .ins-btn.peligro { color:#b91c1c; border-color:#fecaca; background:#fef2f2; }
+    .ins-table input.ins-bloq { border-color:#dc2626; background:#fef2f2; }
+    .ins-error { color:#b91c1c; font-size:.78rem; font-weight:600; margin-top:4px; white-space:normal; }
     .ins-hint { font-size:.72rem; color:#94a3b8; margin-top:6px; }
 </style>
 
@@ -63,7 +65,31 @@
 <script>
 window.insumoCatalogoData = @json($catalogoJs);
 
+window.insumoBloqueados = new Set(@json($bloqueados ?? []));
+
+function insClave(s) {
+    return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function insRevisarBloqueo(input) {
+    const malo = window.insumoBloqueados.has(insClave(input.value));
+    const msg = malo ? '«' + input.value.trim() + '» está marcado como «No aplica» y no se puede pedir.' : '';
+    input.setCustomValidity(msg);
+    input.classList.toggle('ins-bloq', malo);
+    let aviso = input.parentNode.querySelector('.ins-error');
+    if (malo && !aviso) {
+        aviso = document.createElement('div');
+        aviso.className = 'ins-error';
+        aviso.setAttribute('role', 'alert');
+        input.after(aviso);
+    }
+    if (aviso) { if (malo) aviso.textContent = msg; else aviso.remove(); }
+}
+
+document.querySelectorAll('[data-ins-nombre]').forEach(insRevisarBloqueo);
+
 function insNombreInput(input) {
+    insRevisarBloqueo(input);
     const tr = input.closest('tr');
     const nombre = (input.value || '').trim().toLowerCase();
     const hit = (window.insumoCatalogoData || []).find(p => (p.nombre || '').toLowerCase() === nombre);
@@ -80,7 +106,8 @@ function insNombreInput(input) {
 
 function insAgregarFila() {
     const tbody = document.querySelector('#insItems tbody');
-    const i = tbody.rows.length;
+    // Índice único aunque se hayan quitado filas.
+    const i = window.insSiguiente = Math.max(window.insSiguiente || 0, {{ max(array_map('intval', array_keys($filas))) }}) + 1;
     const tr = document.createElement('tr');
     tr.innerHTML = `
         <td>

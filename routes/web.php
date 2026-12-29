@@ -220,6 +220,12 @@ Route::middleware(['auth'])->prefix('gerencial')->group(function () {
     Route::get('/compras', [GerencialController::class, 'compras'])
         ->middleware('permission:gerencial')
         ->name('gerencial.compras');
+    Route::get('/compradores', [\App\Http\Controllers\EvaluacionCompradorController::class, 'index'])
+        ->middleware('permission:gerencial')
+        ->name('gerencial.compradores');
+    Route::get('/compradores/exportar', [\App\Http\Controllers\EvaluacionCompradorController::class, 'export'])
+        ->middleware('permission:gerencial')
+        ->name('gerencial.compradores.export');
     Route::get('/cajas', [GerencialController::class, 'cajas'])
         ->middleware('permission:incentivos,gerencial')
         ->name('gerencial.cajas');
@@ -792,6 +798,11 @@ Route::middleware('auth')->prefix('finanzas')->group(function () {
 // Finanzas routes
 Route::middleware(['auth', 'permission:finanzas.ver'])->prefix('finanzas')->group(function () {
     Route::get('/cuentas-por-pagar', [\App\Http\Controllers\CuentaPorPagarController::class, 'index'])->name('finanzas.cuentas_por_pagar');
+    Route::get('/cuentas-por-pagar/dashboard', [\App\Http\Controllers\CuentaPorPagarController::class, 'dashboard'])->name('finanzas.cuentas_por_pagar.dashboard');
+    Route::get('/cuentas-por-pagar/reporte-vencimiento', [\App\Http\Controllers\CuentaPorPagarController::class, 'reporteVencimiento'])->name('finanzas.cuentas_por_pagar.reporte_vencimiento');
+    Route::get('/cuentas-por-pagar/reporte', [\App\Http\Controllers\CuentaPorPagarController::class, 'reporteGeneral'])->name('finanzas.cuentas_por_pagar.reporte');
+    Route::get('/cuentas-por-pagar/transito', [\App\Http\Controllers\CuentaPorPagarController::class, 'transito'])->name('finanzas.cuentas_por_pagar.transito');
+    Route::get('/cuentas-por-pagar/transito/{id}', [\App\Http\Controllers\CuentaPorPagarController::class, 'detalleTransito'])->whereNumber('id')->name('finanzas.cuentas_por_pagar.transito.detalle');
     Route::get('/my-delivery', [\App\Http\Controllers\MyDeliveryController::class, 'index'])->name('finanzas.my_delivery');
     Route::get('/gasto-directivos', [\App\Http\Controllers\GastoDirectivosController::class, 'index'])->name('finanzas.gasto_directivos');
     Route::get('/gasto-directivos/reporte', [\App\Http\Controllers\GastoDirectivosController::class, 'reporte'])->name('finanzas.gasto_directivos.reporte');
@@ -809,12 +820,16 @@ Route::middleware(['auth', 'permission:finanzas.ver'])->prefix('finanzas')->grou
     Route::middleware(['permission:finanzas.editar'])->group(function () {
         Route::post('/configuracion', [\App\Http\Controllers\FinanzasConfiguracionController::class, 'store'])->name('finanzas.configuracion.store');
         Route::post('/configuracion/{catalogo}/activo', [\App\Http\Controllers\FinanzasConfiguracionController::class, 'toggle'])->name('finanzas.configuracion.toggle');
+        Route::post('/configuracion/{catalogo}/vehiculo', [\App\Http\Controllers\FinanzasConfiguracionController::class, 'vehiculo'])->name('finanzas.configuracion.vehiculo');
         Route::post('/configuracion/{catalogo}/reporte', [\App\Http\Controllers\FinanzasConfiguracionController::class, 'reporte'])->name('finanzas.configuracion.reporte');
         Route::post('/cuentas', [\App\Http\Controllers\FinanzasCuentasController::class, 'crear'])->name('finanzas.cuentas.crear');
         Route::post('/cuentas/grupos', [\App\Http\Controllers\FinanzasCuentasController::class, 'grupos'])->name('finanzas.cuentas.grupos');
         Route::post('/cuentas/{cuenta}', [\App\Http\Controllers\FinanzasCuentasController::class, 'guardar'])->whereNumber('cuenta')->name('finanzas.cuentas.guardar');
         Route::post('/cuentas/{cuenta}/quitar', [\App\Http\Controllers\FinanzasCuentasController::class, 'ocultar'])->whereNumber('cuenta')->name('finanzas.cuentas.quitar');
         Route::post('/cuentas-por-pagar', [\App\Http\Controllers\CuentaPorPagarController::class, 'store'])->name('finanzas.cuentas_por_pagar.store');
+        Route::post('/cuentas-por-pagar/transito/{id}/aceptar', [\App\Http\Controllers\CuentaPorPagarController::class, 'aceptar'])->whereNumber('id')->name('finanzas.cuentas_por_pagar.aceptar');
+        Route::post('/cuentas-por-pagar/{id}/condiciones', [\App\Http\Controllers\CuentaPorPagarController::class, 'condiciones'])->whereNumber('id')->name('finanzas.cuentas_por_pagar.condiciones');
+        Route::post('/cuentas-por-pagar/{id}/devolver', [\App\Http\Controllers\CuentaPorPagarController::class, 'devolver'])->whereNumber('id')->name('finanzas.cuentas_por_pagar.devolver');
         Route::get('/cuentas-por-pagar/suite/{id}/pagar', [\App\Http\Controllers\CuentaPorPagarController::class, 'pagarSuite'])
             ->whereNumber('id')
             ->name('finanzas.cuentas_por_pagar.suite.pagar');

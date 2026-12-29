@@ -570,6 +570,7 @@ class FinanzasController extends Controller
         $cuentas_por_pagar = collect();
         if (\Illuminate\Support\Facades\Schema::hasTable('cuentas_por_pagar')) {
             $cuentas_por_pagar = CuentaPorPagar::query()
+                ->enCpp()
                 ->with(['pagos' => function ($query) {
                     $query->orderBy('fecha')->orderBy('id');
                 }])
@@ -624,7 +625,9 @@ class FinanzasController extends Controller
             ->values();
         
         Profiler::start('FinanzasController::flujoCaja Blade render');
+        $vehiculos = \App\Models\FinanzasCatalogo::vehiculos();
         $result = view('finanzas.flujo_caja', compact(
+            'vehiculos',
             'movimientos', 
             'ingresos',
             'egresos_realizados', 
@@ -987,6 +990,19 @@ class FinanzasController extends Controller
             }
             $data['tipo_gasto'] = $this->tipoGastoSegunAsiento($asiento, $data['tipo_gasto'] ?? null);
             $data['sede'] = $this->sedeSegunAsiento($asiento, $data['sede'] ?? null);
+            $cuentaDescuento = $request->boolean('dp_activo') && (int) ($data['cuenta_por_pagar_id'] ?? 0) > 0
+                && \Illuminate\Support\Facades\Schema::hasTable('cuentas_por_pagar')
+                ? CuentaPorPagar::query()->find((int) $data['cuenta_por_pagar_id']) : null;
+            [$descuentoProveedor, $errorDescuento] = \App\Support\DescuentoProveedor::desdeRequest(
+                $request, $data['tipo_gasto'], $data['categoria_egreso'], (float) ($calc_usd ?? 0), (float) ($monto_bs ?? 0), $cuentaDescuento
+            );
+            if ($errorDescuento) {
+                return redirect()->back()->withInput()->with('error', $errorDescuento);
+            }
+            if ($descuentoProveedor) {
+                // La deuda sale de la factura con descuento.
+                $data['monto_total_gasto'] = null;
+            }
 
             $cuentaPorPagarId = null;
             if (\Illuminate\Support\Facades\Schema::hasTable('cuentas_por_pagar')) {
@@ -995,7 +1011,8 @@ class FinanzasController extends Controller
                     $data,
                     (float) ($calc_usd ?? 0),
                     (float) ($monto_bs ?? 0),
-                    $titular_receptor
+                    $titular_receptor,
+                    $descuentoProveedor
                 );
                 if ($errorCuenta) {
                     return redirect()->back()->withInput()->with('error', $errorCuenta);
@@ -1006,10 +1023,10 @@ class FinanzasController extends Controller
                 $request, $data, $banco, $titular, $categoria_cuenta, $banco_receptor, $titular_receptor,
                 $calc_usd, $tasa_cambio, $diferencial_cambiario, $monto_bs, $comision,
                 $empleadoServicioTecnico, $esTodoticket, $esFacturaFiscal, $detalleTodoticket,
-                $comprobante_url, $comprobantes_arr, $asiento, &$cuentaPorPagarId
+                $comprobante_url, $comprobantes_arr, $asiento, $descuentoProveedor, &$cuentaPorPagarId
             ) {
                 if ($cuentaPorPagarId === 0) {
-                    $nueva = $this->crearCuentaPorPagar($data, (float) ($calc_usd ?? 0), (float) ($monto_bs ?? 0), $titular_receptor);
+                    $nueva = $this->crearCuentaPorPagar($data, (float) ($calc_usd ?? 0), (float) ($monto_bs ?? 0), $titular_receptor, $descuentoProveedor);
                     $cuentaPorPagarId = $nueva->id;
                 }
 
@@ -1043,6 +1060,9 @@ class FinanzasController extends Controller
                 }
                 if (\Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'en_transito')) {
                     $payload['en_transito'] = $request->boolean('en_transito');
+                }
+                if ($descuentoProveedor) {
+                    $payload['descuento_proveedor'] = $descuentoProveedor;
                 }
                 if ($asiento && \Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'asiento')) {
                     $payload['asiento'] = $asiento;
@@ -1124,6 +1144,10 @@ class FinanzasController extends Controller
                 return redirect()
                     ->route('finanzas.cuentas_por_pagar')
                     ->with('success', 'Pago de cuenta por pagar registrado correctamente.');
+            }
+
+            if ($descuentoProveedor && $cuentaPorPagarId) {
+                return redirect()->back()->with('success', 'Egreso registrado. Quedan '.\App\Support\DescuentoProveedor::formato($descuentoProveedor, 'pendiente').' pendientes en Cuentas por pagar.');
             }
 
             return redirect()->back()->with('success', 'Egreso registrado correctamente.');
@@ -1424,10 +1448,15 @@ class FinanzasController extends Controller
     /**
      * @return array{0: int|null, 1: string|null}  id 0 = crear en transacción, null = no aplica
      */
-    private function prepararCuentaPorPagar(Request $request, array $data, float $calcUsd, float $montoBs, ?string $beneficiario): array
+    private function prepararCuentaPorPagar(Request $request, array $data, float $calcUsd, float $montoBs, ?string $beneficiario, ?array $descuento = null): array
     {
         $cuentaId = (int) ($data['cuenta_por_pagar_id'] ?? 0);
         $marcar = $request->boolean('es_cuenta_por_pagar');
+
+        // Con descuento, lo que no se paga hoy queda como cuenta por pagar.
+        if ($descuento && $cuentaId <= 0) {
+            return [$descuento['pendiente'] > 0.01 ? 0 : null, null];
+        }
 
         if ($cuentaId <= 0 && ! $marcar) {
             return [null, null];
@@ -1437,6 +1466,9 @@ class FinanzasController extends Controller
             $cuenta = CuentaPorPagar::query()->find($cuentaId);
             if (! $cuenta) {
                 return [null, 'La cuenta por pagar no existe.'];
+            }
+            if ($cuenta->enTransito()) {
+                return [null, 'Esa factura está en tránsito. Acéptala en Cuentas por Pagar antes de pagarla.'];
             }
             if (! $cuenta->estaAbierta()) {
                 return [null, 'Esa cuenta por pagar ya está saldada.'];
@@ -1472,10 +1504,10 @@ class FinanzasController extends Controller
         return [0, null];
     }
 
-    private function crearCuentaPorPagar(array $data, float $calcUsd, float $montoBs, ?string $beneficiario): CuentaPorPagar
+    private function crearCuentaPorPagar(array $data, float $calcUsd, float $montoBs, ?string $beneficiario, ?array $descuento = null): CuentaPorPagar
     {
-        $moneda = $calcUsd > 0 ? 'USD' : 'BS';
-        $total = (float) ($data['monto_total_gasto'] ?? 0);
+        $moneda = $descuento['moneda'] ?? ($calcUsd > 0 ? 'USD' : 'BS');
+        $total = (float) ($descuento['total_factura'] ?? $data['monto_total_gasto'] ?? 0);
 
         return CuentaPorPagar::query()->create([
             'fecha' => $data['fecha'],
@@ -1714,6 +1746,22 @@ class FinanzasController extends Controller
         $old_fecha = $egreso->fecha;
 
         $cambios = [];
+        // Solo el formulario que trae la casilla puede cambiar o quitar el descuento.
+        if ($request->has('dp_form') && \App\Support\DescuentoProveedor::disponible()) {
+            $cuentaDescuento = ! empty($egreso->cuenta_por_pagar_id) ? CuentaPorPagar::query()->find($egreso->cuenta_por_pagar_id) : null;
+            [$cambios['descuento_proveedor'], $errorDescuento] = \App\Support\DescuentoProveedor::desdeRequest(
+                $request, $data['tipo_gasto'], $categoria, (float) ($calc_usd ?? 0), (float) $monto_bs, $cuentaDescuento, $egreso
+            );
+            if ($errorDescuento) {
+                return back()->withInput()->with('error', $errorDescuento);
+            }
+            $dpEdit = $cambios['descuento_proveedor'];
+            if (! $cuentaDescuento && ($dpEdit['pendiente'] ?? 0) > 0.01
+                && \Illuminate\Support\Facades\Schema::hasTable('cuentas_por_pagar')
+                && \Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'cuenta_por_pagar_id')) {
+                $cambios['cuenta_por_pagar_id'] = $this->crearCuentaPorPagar($data, (float) ($calc_usd ?? 0), (float) $monto_bs, $titular_receptor, $dpEdit)->id;
+            }
+        }
         if (\Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'asiento')) {
             $cambios['asiento'] = $asiento;
         }
@@ -5837,10 +5885,12 @@ class FinanzasController extends Controller
             'TodoTicket recarga', 'TodoTicket comisión', 'TodoTicket IVA', 'TodoTicket total real',
             'Línea', 'Cédula desglose', 'Sede desglose', 'Tipo gasto desglose', 'USD desglose', 'Bs desglose',
             'Cuenta asiento', 'Detalle asiento', 'Debe $', 'Haber $',
+            'Moneda descuento', 'Total factura', 'Descuento proveedor', 'A pagar con descuento', 'Motivo descuento',
         ]];
 
         foreach ($rows as $mov) {
             $tt = is_array($mov->detalle_todoticket ?? null) ? $mov->detalle_todoticket : [];
+            $dp = \App\Support\DescuentoProveedor::de($mov);
             $cuerpo[] = [
                 $this->fechaExcel($mov->fecha ?? null),
                 $mov->banco ?: '',
@@ -5863,6 +5913,7 @@ class FinanzasController extends Controller
                 'Movimiento',
                 '', '', '', '', '',
                 '', '', '', '',
+                ...($dp ? [$dp['moneda'] ?? 'USD', (float) $dp['total_factura'], (float) $dp['descuento'], (float) $dp['restante'], (string) $dp['motivo']] : ['', '', '', '', '']),
             ];
 
             $asiento = is_array($mov->asiento ?? null) ? $mov->asiento : (is_string($mov->asiento ?? null) ? json_decode($mov->asiento, true) : null);

@@ -9,6 +9,7 @@
     $paneles = [
         \App\Models\FinanzasCatalogo::TIPO_GASTO => ['Tipos de gasto', '#1a4273', 'Se suman a los ' . count($tiposSistema) . ' tipos del sistema en Flujo de Caja (egresos e ingresos) y en Cuentas por pagar.'],
         \App\Models\FinanzasCatalogo::BENEFICIARIO => ['Beneficiarios', '#0f766e', 'Aparecen en el selector de beneficiario de los egresos, junto a los proveedores del inventario.'],
+        \App\Models\FinanzasCatalogo::VEHICULO => ['Vehículos', '#b45309', 'Aparecen en la lista «Placa del vehículo» de los egresos de Flujo de Caja y de Tesorería.'],
     ];
 @endphp
 <div style="max-width: 1200px; margin: 0 auto;">
@@ -16,7 +17,7 @@
     <p class="muted" style="margin: 0 0 14px;">Agrega opciones a los formularios sin tocar el sistema. Lo desactivado deja de aparecer en los formularios, pero los movimientos que ya lo usan no cambian.</p>
 
     <div style="display:flex; gap:6px; border-bottom:1px solid #e2e8f0; margin:0 0 18px;">
-        <a href="{{ route('finanzas.configuracion') }}" style="padding:9px 16px; border-radius:8px 8px 0 0; font-weight:700; font-size:.88rem; text-decoration:none; border:1px solid #e2e8f0; border-bottom-color:white; margin-bottom:-1px; background:white; color:#1d4ed8;">Tipos de gasto y beneficiarios</a>
+        <a href="{{ route('finanzas.configuracion') }}" style="padding:9px 16px; border-radius:8px 8px 0 0; font-weight:700; font-size:.88rem; text-decoration:none; border:1px solid #e2e8f0; border-bottom-color:white; margin-bottom:-1px; background:white; color:#1d4ed8;">Tipos de gasto, beneficiarios y vehículos</a>
         <a href="{{ route('finanzas.cuentas') }}" style="padding:9px 16px; border-radius:8px 8px 0 0; font-weight:700; font-size:.88rem; text-decoration:none; border:1px solid transparent; margin-bottom:-1px; color:#475569;">Cuentas bancarias</a>
     </div>
 
@@ -34,7 +35,7 @@
     <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start;">
         @foreach($paneles as $tipo => [$titulo, $color, $ayuda])
             @php $lista = $items->get($tipo, collect()); @endphp
-            <div class="panel" style="padding: 16px; border-top: 4px solid {{ $color }};">
+            <div class="panel" id="panel-{{ $tipo }}" style="padding: 16px; border-top: 4px solid {{ $color }};">
                 <h3 style="margin: 0 0 4px; color: {{ $color }};">{{ $titulo }}</h3>
                 <p class="muted" style="margin: 0 0 12px; font-size: .82rem;">{{ $ayuda }}</p>
 
@@ -50,6 +51,9 @@
                         <small class="muted">Queda como «102 - GASTOS DE VIGILANCIA». El último código del sistema es {{ \Illuminate\Support\Str::before(last($tiposSistema), ' ') }}.</small>
                     @elseif($tipo === \App\Models\FinanzasCatalogo::BENEFICIARIO)
                         <input type="text" name="nombre" required maxlength="200" placeholder="Nombre o razón social" value="{{ old('tipo') === $tipo ? old('nombre') : '' }}" style="{{ $campo }}">
+                    @elseif($tipo === \App\Models\FinanzasCatalogo::VEHICULO)
+                        <input type="text" name="nombre" required maxlength="40" aria-label="Placa" placeholder="Placa (ej. AB123CD)" value="{{ old('tipo') === $tipo ? old('nombre') : '' }}" style="{{ $campo }}">
+                        <input type="text" name="descripcion" maxlength="120" aria-label="Descripción del vehículo" placeholder="Descripción opcional (ej. Toyota Hilux blanca)" value="{{ old('tipo') === $tipo ? old('descripcion') : '' }}" style="{{ $campo }}">
                     @else
                         <input type="text" name="banco" required list="bancosSistema" maxlength="120" placeholder="Banco (ej. Banesco, BNC, Binance)" value="{{ old('tipo') === $tipo ? old('banco') : '' }}" style="{{ $campo }}">
                         <datalist id="bancosSistema">@foreach($bancos as $b)<option value="{{ $b }}">@endforeach</datalist>
@@ -105,11 +109,24 @@
                                         <button type="submit" style="font-size:.72rem; padding:2px 6px; border:1px solid #cbd5e1; border-radius:4px; background:#f8fafc; cursor:pointer;">Guardar</button>
                                     </form>
                                 @endif
+                            @elseif($tipo === \App\Models\FinanzasCatalogo::VEHICULO)
+                                <strong>{{ $item->nombre }}</strong>@if($item->categoria) · {{ $item->categoria }}@endif
                             @else
                                 {{ $item->nombre }}
                             @endif
                             @if($item->origen !== 'manual')<span class="muted" style="font-size:.7rem;"> · {{ $item->origen === 'sistema' ? 'del sistema' : 'ya usado en egresos' }}</span>@endif
                             @unless($item->activo)<span style="font-size:.72rem; color:#b91c1c; font-weight:700;"> · desactivado</span>@endunless
+                            @if($tipo === \App\Models\FinanzasCatalogo::VEHICULO && $puedeEditar)
+                                <details style="margin-top:2px;">
+                                    <summary style="cursor:pointer; font-size:.74rem; color:#1d4ed8;">Editar</summary>
+                                    <form method="POST" action="{{ route('finanzas.configuracion.vehiculo', $item) }}" style="display:grid; gap:4px; margin-top:4px;">
+                                        @csrf
+                                        <input type="text" name="nombre" required maxlength="40" aria-label="Editar placa" value="{{ $item->nombre }}" style="{{ $campo }} padding:4px 8px;">
+                                        <input type="text" name="descripcion" maxlength="120" aria-label="Editar descripción" placeholder="Descripción" value="{{ $item->categoria }}" style="{{ $campo }} padding:4px 8px;">
+                                        <button type="submit" style="justify-self:start; font-size:.74rem; padding:3px 10px; border:1px solid #cbd5e1; border-radius:4px; background:#f8fafc; cursor:pointer;">Guardar</button>
+                                    </form>
+                                </details>
+                            @endif
                         </div>
                         @if($puedeEditar)
                             <form method="POST" action="{{ route('finanzas.configuracion.toggle', $item) }}">

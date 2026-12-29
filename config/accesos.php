@@ -37,6 +37,7 @@ return [
             'gerencial_dashboard' => ['label' => 'Dashboard gerencial (ventas por sede)', 'rutas' => ['gerencial.dashboard']],
             'metas_tienda' => ['label' => 'Metas de tienda', 'rutas' => ['metas_tienda.*']],
             'equipo_compra' => ['label' => 'Equipo de compra', 'rutas' => ['gerencial.compras']],
+            'evaluacion_compradores' => ['label' => 'Evaluación de compradores', 'rutas' => ['gerencial.compradores*']],
             'rentabilidad' => ['label' => 'Rentabilidad', 'rutas' => ['gerencial.rentabilidad']],
             'clientes_sede' => ['label' => 'Clientes por sede', 'rutas' => ['gerencial.clientes']],
             'devoluciones' => ['label' => 'Devoluciones', 'rutas' => ['gerencial.devoluciones']],

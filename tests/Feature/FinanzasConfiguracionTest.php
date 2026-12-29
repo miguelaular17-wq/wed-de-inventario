@@ -48,6 +48,31 @@ class FinanzasConfiguracionTest extends TestCase
         $this->assertSame(config('finanzas_tipos_gasto.tipos_gasto')[0], $tipos[0]);
     }
 
+    public function test_vehiculos_se_registran_editan_y_desactivan(): void
+    {
+        $store = route('finanzas.configuracion.store');
+        $this->actingAs($this->user)->post($store, ['tipo' => 'vehiculo', 'nombre' => 'ab123cd', 'descripcion' => 'Hilux'])->assertSessionHas('success');
+        $this->actingAs($this->user)->post($store, ['tipo' => 'vehiculo', 'nombre' => 'AB-123 CD'])->assertSessionHas('error');
+        $this->assertSame(['AB123CD' => 'AB123CD · Hilux'], FinanzasCatalogo::vehiculos());
+
+        $v = FinanzasCatalogo::query()->where('tipo', 'vehiculo')->sole();
+        $this->actingAs($this->user)->post(route('finanzas.configuracion.vehiculo', $v), ['nombre' => 'ab123cd', 'descripcion' => 'Hilux blanca'])->assertSessionHas('success');
+        $this->assertSame(['AB123CD' => 'AB123CD · Hilux blanca'], FinanzasCatalogo::vehiculos());
+        $this->actingAs($this->user)->get(route('finanzas.configuracion'))->assertOk()->assertSee('Vehículos')->assertSee('Hilux blanca');
+
+        $this->actingAs($this->user)->post(route('finanzas.configuracion.toggle', $v));
+        $this->assertSame([], FinanzasCatalogo::vehiculos());
+
+        if (! \Illuminate\Support\Facades\Schema::hasColumn('flujo_cajas', 'placa_vehiculo')) {
+            \Illuminate\Support\Facades\Schema::table('flujo_cajas', fn ($t) => $t->string('placa_vehiculo')->nullable());
+        }
+        foreach (['ab123cd', 'xy999zz', 'XY999ZZ', ' '] as $p) {
+            \Illuminate\Support\Facades\DB::table('flujo_cajas')->insert(['fecha' => '2026-12-01', 'placa_vehiculo' => $p]);
+        }
+        (require database_path('migrations/2026_12_29_111500_add_vehiculos_to_finanzas_catalogos.php'))->up();
+        $this->assertSame(['XY999ZZ' => 'XY999ZZ'], FinanzasCatalogo::vehiculos());
+    }
+
     public function test_no_repite_lo_que_ya_esta_en_el_sistema(): void
     {
         $this->actingAs($this->user)->post(route('finanzas.configuracion.store'), ['tipo' => 'tipo_gasto', 'nombre' => '003 - alquileres'])

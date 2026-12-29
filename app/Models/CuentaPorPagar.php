@@ -24,10 +24,18 @@ class CuentaPorPagar extends Model
         'origen',
         'referencia',
         'created_by',
+        'aceptada_at',
+        'aceptada_por',
+        'descuento',
+        'descuento_motivo',
+        'fecha_pago',
     ];
 
     protected $casts = [
         'fecha' => 'date',
+        'fecha_pago' => 'date',
+        'aceptada_at' => 'datetime',
+        'descuento' => 'float',
         'monto_total' => 'float',
         'monto_pagado' => 'float',
         'saldo' => 'float',
@@ -58,6 +66,35 @@ class CuentaPorPagar extends Model
         return ($this->origen ?? 'manual') === CuentaPorPagarSuite::ORIGEN_CUENTA;
     }
 
+    public static function conAceptacion(): bool
+    {
+        return \Illuminate\Support\Facades\Schema::hasColumn('cuentas_por_pagar', 'aceptada_at')
+            && \Illuminate\Support\Facades\Schema::hasColumn('cuentas_por_pagar', 'origen');
+    }
+
+    /** Factura de Suite JRZ que todavía nadie aceptó. */
+    public function enTransito(): bool
+    {
+        return $this->esSuiteJrz() && empty($this->aceptada_at) && array_key_exists('aceptada_at', $this->getAttributes());
+    }
+
+    /** Cuentas que ya forman parte de CPP. */
+    public function scopeEnCpp($query)
+    {
+        if (self::conAceptacion()) {
+            $query->where(fn ($q) => $q->whereNull('origen')
+                ->orWhere('origen', '!=', CuentaPorPagarSuite::ORIGEN_CUENTA)
+                ->orWhereNotNull('aceptada_at'));
+        }
+
+        return $query;
+    }
+
+    public function vencida(): bool
+    {
+        return $this->fecha_pago && $this->estaAbierta() && $this->fecha_pago->lt(today());
+    }
+
     public function montoDelPago(FlujoCaja $mov): float
     {
         return strtoupper((string) $this->moneda) === 'BS'
@@ -65,12 +102,31 @@ class CuentaPorPagar extends Model
             : (float) $mov->monto_usd;
     }
 
+    /** Descuentos del proveedor aplicados a esta cuenta. */
+    public function descuentoAplicado(): float
+    {
+        $d = round((float) $this->monto_total - (float) $this->monto_pagado - (float) $this->saldo, 2);
+
+        return $d > 0.01 ? $d : 0.0;
+    }
+
+    /** Saldo antes de contar un pago (y su descuento). */
+    public function disponibleSin(?FlujoCaja $excepto = null): float
+    {
+        $usado = $this->pagos()->get()
+            ->reject(fn (FlujoCaja $mov) => $excepto && (int) $mov->id === (int) $excepto->id)
+            ->sum(fn (FlujoCaja $mov) => $this->montoDelPago($mov) + \App\Support\DescuentoProveedor::aplicado($mov));
+
+        return round(max(0, (float) $this->monto_total - (float) $this->descuento - $usado), 2);
+    }
+
     public function recalcular(): self
     {
         $this->load('pagos');
         $pagado = round($this->pagos->sum(fn (FlujoCaja $mov) => $this->montoDelPago($mov)), 2);
+        $descuento = round($this->pagos->sum(fn (FlujoCaja $mov) => \App\Support\DescuentoProveedor::aplicado($mov)) + (float) $this->descuento, 2);
         $this->monto_pagado = $pagado;
-        $this->saldo = round(max(0, (float) $this->monto_total - $pagado), 2);
+        $this->saldo = round(max(0, (float) $this->monto_total - $pagado - $descuento), 2);
         $this->estado = $this->saldo <= 0.01 ? 'pagada' : 'abierta';
         $this->save();
 

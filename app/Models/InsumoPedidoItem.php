@@ -73,6 +73,50 @@ class InsumoPedidoItem extends Model
         ]);
     }
 
+    /** «  CAFÉ » = «cafe». Debe coincidir con insClave() del formulario. */
+    public static function clave(?string $nombre): string
+    {
+        $s = mb_strtolower((string) $nombre, 'UTF-8');
+        $s = class_exists(\Normalizer::class)
+            ? preg_replace('/[\x{0300}-\x{036f}]/u', '', \Normalizer::normalize($s, \Normalizer::FORM_D) ?: $s)
+            : strtr($s, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n']);
+
+        return trim(preg_replace('/\s+/u', ' ', $s));
+    }
+
+    /**
+     * Productos marcados «No aplica» en despacho: no se pueden volver a pedir.
+     *
+     * @return array{nombres: array<string, string>, ids: array<int, string>}
+     */
+    public static function bloqueados(): array
+    {
+        $out = ['nombres' => [], 'ids' => []];
+        $items = self::query()->with('producto')
+            ->where('estado_envio', self::NO_ENVIADO)->where('nota', 'no_aplica')
+            ->whereHas('pedido', fn ($p) => $p->whereNotIn('estado', [InsumoPedido::ANULADO, InsumoPedido::BORRADOR]))
+            ->get();
+        foreach ($items as $i) {
+            $out['nombres'][self::clave($i->nombre)] = trim($i->nombre);
+            if ($i->producto) {
+                $out['ids'][(int) $i->producto_id] = $i->producto->nombre;
+                $out['nombres'][self::clave($i->producto->nombre)] = $i->producto->nombre;
+            }
+        }
+
+        return $out;
+    }
+
+    public static function estaBloqueado(array $bloqueados, ?string $nombre, mixed $id = null): bool
+    {
+        return isset($bloqueados['nombres'][self::clave($nombre)]) || ($id && isset($bloqueados['ids'][(int) $id]));
+    }
+
+    public static function mensajeBloqueado(string $nombre): string
+    {
+        return '«'.trim($nombre).'» está marcado como «No aplica» y no se puede pedir.';
+    }
+
     public static function etiquetaEstado(string $estado): string
     {
         return match ($estado) {

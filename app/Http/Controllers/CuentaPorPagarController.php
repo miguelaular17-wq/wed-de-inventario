@@ -12,6 +12,42 @@ use Illuminate\View\View;
 
 class CuentaPorPagarController extends Controller
 {
+    public function dashboard(Request $request, \App\Services\Finanzas\CuentasPorPagarDashboardService $servicio): View
+    {
+        $q = fn (string $k, string $def = '') => is_string($request->query($k)) ? $request->query($k) : $def;
+
+        return view('finanzas.cuentas_por_pagar_dashboard', $servicio->armar($q('mes'), $q('origen', 'todas'), $q('moneda', 'USD')) + [
+            'puedeEditar' => auth()->user()?->canAccess('finanzas.editar') && ! auth()->user()?->isAuditor(),
+        ]);
+    }
+
+    public function reporteVencimiento(Request $request, \App\Services\Finanzas\CuentasPorPagarReporteService $s)
+    {
+        return $this->reporte($request, $s, 'vencimiento', 'reporte_vencimiento');
+    }
+
+    public function reporteGeneral(Request $request, \App\Services\Finanzas\CuentasPorPagarReporteService $s)
+    {
+        return $this->reporte($request, $s, 'general', 'reporte_cuentas_por_pagar');
+    }
+
+    private function reporte(Request $request, \App\Services\Finanzas\CuentasPorPagarReporteService $s, string $tipo, string $archivo)
+    {
+        $q = array_filter($request->query(), 'is_string');
+        $r = $s->{$tipo}($q);
+        $archivo .= '_'.now()->format('Y-m-d');
+
+        return match ($q['formato'] ?? '') {
+            'excel' => response($s->excel($r), 200, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition' => 'attachment; filename="'.$archivo.'.xlsx"',
+            ]),
+            'pdf' => \Barryvdh\DomPDF\Facade\Pdf::loadView('finanzas.pdf.cuentas_por_pagar_reporte', $r)
+                ->setPaper('a4', 'landscape')->download($archivo.'.pdf'),
+            default => view('finanzas.cuentas_por_pagar_reporte', $r + ['puedeEditar' => $this->puedeEditar()]),
+        };
+    }
+
     public function index(): View
     {
         $cuentas_por_pagar = collect();
@@ -20,8 +56,8 @@ class CuentaPorPagarController extends Controller
                 ->with(['pagos' => function ($query) {
                     $query->orderBy('fecha')->orderBy('id');
                 }])
-                ->when(Schema::hasColumn('cuentas_por_pagar', 'origen'), function ($q) {
-                    // Las FAC Suite se listan en el bloque JRZ (con botón Pagar).
+                ->enCpp()
+                ->when(! CuentaPorPagar::conAceptacion() && Schema::hasColumn('cuentas_por_pagar', 'origen'), function ($q) {
                     $q->where(function ($inner) {
                         $inner->whereNull('origen')
                             ->orWhere('origen', '!=', CuentaPorPagarSuite::ORIGEN_CUENTA);
@@ -32,9 +68,11 @@ class CuentaPorPagarController extends Controller
                 ->get();
         }
 
+        // Solo el detalle de las facturas de JRZ ya aceptadas.
         $cuentas_suite = collect();
         $suite_synced_at = null;
-        if (Schema::hasTable('cuentas_por_pagar_suite')) {
+        $aceptadas = $cuentas_por_pagar->filter->esSuiteJrz()->pluck('id');
+        if ($aceptadas->isNotEmpty() && Schema::hasTable('cuentas_por_pagar_suite')) {
             $cuentas_suite = CuentaPorPagarSuite::query()
                 ->with([
                     'items',
@@ -43,19 +81,8 @@ class CuentaPorPagarController extends Controller
                         $query->orderBy('fecha')->orderBy('id');
                     },
                 ])
-                ->where('sede', 'JRZ')
-                ->where(function ($q) {
-                    $q->where('saldo_usd', '>', 0.01)
-                        ->orWhere('saldo_bs', '>', 0.01)
-                        ->orWhereHas('cuentaPorPagar', function ($c) {
-                            $c->where('estado', 'abierta')->where('saldo', '>', 0.01);
-                        });
-                })
-                ->orderByDesc('saldo_usd')
-                ->orderByDesc('fecha')
-                ->orderByDesc('numero_documento')
+                ->whereIn('cuenta_por_pagar_id', $aceptadas)
                 ->get();
-            $suite_synced_at = $cuentas_suite->max('synced_at');
         }
 
         $proveedores = collect();
@@ -163,7 +190,12 @@ class CuentaPorPagarController extends Controller
         }
 
         $fac = CuentaPorPagarSuite::query()->findOrFail($id);
-        $cuenta = $fac->ensureCuentaPorPagar(auth()->id());
+        $cuenta = $fac->ensureCuentaPorPagar(auth()->id())->fresh();
+
+        if ($cuenta->enTransito()) {
+            return redirect()->route('finanzas.cuentas_por_pagar.transito')
+                ->with('error', 'Acepta primero la factura '.$fac->numero_documento.' para poder pagarla.');
+        }
 
         if (! $cuenta->estaAbierta()) {
             return redirect()
@@ -172,6 +204,131 @@ class CuentaPorPagarController extends Controller
         }
 
         return redirect()->route('finanzas.flujo_caja', ['pagar_cuenta' => $cuenta->id]);
+    }
+
+    /** Facturas de Suite JRZ pendientes de aceptar. */
+    public function transito(): View
+    {
+        $listo = CuentaPorPagar::conAceptacion() && Schema::hasTable('cuentas_por_pagar_suite');
+        $facturas = $listo
+            ? CuentaPorPagarSuite::query()->enTransito()->with('cuentaPorPagar')->withSum(['pagosSuite' => fn ($q) => $q->reorder()], 'monto_usd')
+                ->orderByDesc('fecha')->orderByDesc('id')->get()
+            : collect();
+
+        return view('finanzas.cuentas_por_pagar_transito', [
+            'listo' => $listo,
+            'facturas' => $facturas,
+            'syncedAt' => $listo ? CuentaPorPagarSuite::query()->where('sede', 'JRZ')->max('synced_at') : null,
+            'puedeEditar' => $this->puedeEditar(),
+        ]);
+    }
+
+    public function detalleTransito(int $id)
+    {
+        $fac = CuentaPorPagarSuite::query()->where('sede', 'JRZ')->with(['items', 'pagosSuite'])->findOrFail($id);
+
+        return response()->json([
+            'items' => $fac->items->map(fn ($i) => [$i->articulo, $i->descripcion, (float) $i->cantidad, (float) $i->costo_usd, (float) $i->total_usd]),
+            'pagos' => $fac->pagosSuite->map(fn ($p) => [$p->fecha?->format('Y-m-d'), $p->numero_pago, $p->metodo_pago ?: $p->codigo_metodo, $p->referencia, (float) $p->monto_usd]),
+        ]);
+    }
+
+    /** Pasa una factura en tránsito a CPP. */
+    public function aceptar(Request $request, int $id): RedirectResponse
+    {
+        abort_unless($this->puedeEditar(), 403);
+        abort_unless(CuentaPorPagar::conAceptacion(), 404);
+        $data = $this->validarCondiciones($request);
+
+        return $this->guardarCondiciones($data, function () use ($id) {
+            $fac = CuentaPorPagarSuite::query()->where('sede', 'JRZ')->lockForUpdate()->findOrFail($id);
+            if (! $fac->estaAbierta() || $fac->saldoPorPagarUsd() <= 0.01) {
+                return [null, 'La factura '.$fac->numero_documento.' no tiene saldo pendiente.'];
+            }
+            $cuenta = CuentaPorPagar::query()->lockForUpdate()->findOrFail($fac->ensureCuentaPorPagar(auth()->id())->id);
+            if (! $cuenta->enTransito()) {
+                return [null, 'La factura '.$fac->numero_documento.' ya fue aceptada.'];
+            }
+
+            return [$cuenta, null];
+        }, 'aceptada y pasada a CPP');
+    }
+
+    public function condiciones(Request $request, int $id): RedirectResponse
+    {
+        abort_unless($this->puedeEditar(), 403);
+        abort_unless(CuentaPorPagar::conAceptacion(), 404);
+
+        return $this->guardarCondiciones($this->validarCondiciones($request), function () use ($id) {
+            $cuenta = CuentaPorPagar::query()->lockForUpdate()->findOrFail($id);
+
+            return $cuenta->enTransito() || ! $cuenta->estaAbierta()
+                ? [null, 'Solo se pueden cambiar las condiciones de una cuenta abierta en CPP.']
+                : [$cuenta, null];
+        }, 'actualizada');
+    }
+
+    public function devolver(int $id): RedirectResponse
+    {
+        abort_unless($this->puedeEditar(), 403);
+        abort_unless(CuentaPorPagar::conAceptacion(), 404);
+
+        return DB::transaction(function () use ($id) {
+            $cuenta = CuentaPorPagar::query()->lockForUpdate()->findOrFail($id);
+            if (! $cuenta->esSuiteJrz() || $cuenta->pagos()->exists() || ! $cuenta->facturaSuite()->exists()) {
+                return back()->with('error', 'Solo se pueden devolver a tránsito las facturas de JRZ que no tienen pagos en la web.');
+            }
+            $cuenta->forceFill(['aceptada_at' => null, 'aceptada_por' => null, 'descuento' => 0, 'descuento_motivo' => null, 'fecha_pago' => null])->recalcular();
+
+            return back()->with('success', ($cuenta->motivo ?: 'La factura').' volvió a Cuentas en tránsito.');
+        });
+    }
+
+    private function puedeEditar(): bool
+    {
+        return (bool) auth()->user()?->canAccess('finanzas.editar') && ! auth()->user()?->isAuditor();
+    }
+
+    private function validarCondiciones(Request $request): array
+    {
+        return $request->validate([
+            'tiene_descuento' => ['required', 'in:0,1'],
+            'descuento' => ['exclude_unless:tiene_descuento,1', 'required', 'numeric', 'min:0.01'],
+            'descuento_motivo' => ['exclude_unless:tiene_descuento,1', 'required', 'string', 'max:255'],
+            'tiene_fecha' => ['required', 'in:0,1'],
+            'fecha_pago' => ['exclude_unless:tiene_fecha,1', 'required', 'date_format:Y-m-d'],
+        ], [
+            'tiene_descuento.required' => 'Indica si la factura tiene descuento.',
+            'descuento.required' => 'Indica el monto del descuento.',
+            'descuento.min' => 'El descuento debe ser mayor a cero.',
+            'descuento_motivo.required' => 'Indica el motivo del descuento.',
+            'tiene_fecha.required' => 'Indica si hay una fecha para el pago.',
+            'fecha_pago.required' => 'Elige la fecha de pago.',
+        ]);
+    }
+
+    private function guardarCondiciones(array $data, \Closure $buscar, string $accion): RedirectResponse
+    {
+        return DB::transaction(function () use ($data, $buscar, $accion) {
+            [$cuenta, $error] = $buscar();
+            if ($error) {
+                return back()->with('error', $error);
+            }
+            $descuento = round((float) ($data['descuento'] ?? 0), 2);
+            $anterior = (float) $cuenta->descuento;
+            $cuenta->descuento = $descuento;
+            if ($descuento > 0 && abs($descuento - $anterior) > 0.001 && $cuenta->disponibleSin() <= 0.01) {
+                return back()->with('error', 'El descuento debe ser menor que el saldo de la factura.');
+            }
+            $cuenta->forceFill([
+                'aceptada_at' => $cuenta->aceptada_at ?? now(),
+                'aceptada_por' => $cuenta->aceptada_por ?? auth()->id(),
+                'descuento_motivo' => $descuento > 0 ? trim($data['descuento_motivo']) : null,
+                'fecha_pago' => $data['fecha_pago'] ?? null,
+            ])->recalcular();
+
+            return back()->with('success', ($cuenta->motivo ?: $cuenta->beneficiario).': cuenta '.$accion.'.');
+        });
     }
 
     /** El depósito de JRZ se guarda como JRZ. */

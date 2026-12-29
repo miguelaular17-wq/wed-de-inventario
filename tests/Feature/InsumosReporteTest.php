@@ -81,6 +81,34 @@ class InsumosReporteTest extends TestCase
         $this->assertSame('por_comprar', $item->fresh()->nota);
     }
 
+    public function test_producto_no_aplica_no_se_puede_pedir(): void
+    {
+        $prod = \App\Models\InsumoProducto::create(['nombre' => 'Café molido', 'activo' => true]);
+        \App\Models\InsumoProducto::create(['nombre' => 'Vasos', 'activo' => true]);
+        $this->item($this->pedido(InsumoPedido::ANULADO, 'JRZ'), 'Vasos', 'no_aplica');
+        $user = $this->usuario(User::ROLE_COMPRADOR);
+        $this->actingAs($user);
+        $lista = fn ($n, $id = null) => ['sede' => 'JRZ', 'items' => [['producto_id' => $id, 'nombre' => $n, 'cantidad' => 1]]];
+
+        $this->post(route('insumos.store'), $lista('Café molido'))->assertSessionHasNoErrors();
+        $borrador = InsumoPedido::where('user_id', $user->id)->sole();
+
+        $marca = $this->item($this->pedido(InsumoPedido::COMPLETADO, 'DORAL'), 'Café molido', 'no_aplica');
+        $marca->update(['producto_id' => $prod->id]);
+
+        $this->get(route('insumos.create'))->assertOk()->assertDontSee('value="Café molido"', false)->assertSee('value="Vasos"', false);
+        $this->get(route('insumos.catalogo'));
+        $this->post(route('insumos.store'), $lista('  CAFE   Molido'))->assertSessionHasErrors('items.0.nombre');
+        $this->post(route('insumos.store'), $lista('Otro', $prod->id))->assertSessionHasErrors('items.0.nombre');
+        $this->post(route('insumos.update', $borrador), $lista('café molido'))->assertSessionHasErrors('items.0.nombre');
+        $this->post(route('insumos.enviar', $borrador))->assertRedirect(route('insumos.edit', $borrador));
+        $this->get(route('insumos.edit', $borrador))->assertOk();
+        $this->assertSame(InsumoPedido::BORRADOR, $borrador->fresh()->estado);
+
+        $this->post(route('insumos.reporte.motivo', $marca), ['motivo' => 'por_comprar']);
+        $this->post(route('insumos.enviar', $borrador))->assertRedirect(route('insumos.show', $borrador));
+    }
+
     private function usuario(string $role): User
     {
         return User::create([

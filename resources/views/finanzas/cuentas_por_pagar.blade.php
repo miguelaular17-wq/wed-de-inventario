@@ -36,9 +36,22 @@
 <div class="dashboard-container" style="display:flex; flex-direction:column; gap:18px;">
     <div class="panel" style="padding: 0; overflow: hidden; border: 1.5px solid #fed7aa;">
         <div style="padding:12px 16px; border-bottom:1px solid #fed7aa; background:#fff7ed;">
-            <h2 style="margin:0; font-size:1rem; color:#9a3412;">Cuentas abiertas en Finanzas</h2>
-            <p style="margin:4px 0 0; color:#9a3412; font-size:0.85rem; opacity:0.85;">Gastos pendientes registrados aquí o desde Flujo de Caja.</p>
+            <h2 style="margin:0; font-size:1rem; color:#9a3412;">CPP</h2>
+            <p style="margin:4px 0 0; color:#9a3412; font-size:0.85rem; opacity:0.85;">Cuentas registradas en la web y facturas de JRZ ya aceptadas.</p>
         </div>
+        @php $conCondiciones = !empty($puedeEditar) && \App\Models\CuentaPorPagar::conAceptacion(); @endphp
+        @if($cuentas_por_pagar->isNotEmpty())
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; padding:12px 16px; border-bottom:1px solid #e2e8f0;">
+            <input type="search" id="cppQ" placeholder="Buscar por beneficiario o motivo" aria-label="Buscar" style="flex:1 1 240px; padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px;">
+            <select id="cppEstado" aria-label="Estado" style="padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
+                <option value="">Todas</option><option value="abierta">Abiertas</option><option value="vencida">Vencidas</option><option value="pagada">Pagadas</option>
+            </select>
+            <select id="cppOrden" aria-label="Orden" style="padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
+                <option value="">Más recientes</option><option value="fecha">Próximas a pagar</option>
+            </select>
+            <span id="cppConteo" style="font-weight:600; color:#9a3412; font-size:.85rem;"></span>
+        </div>
+        @endif
         <div class="table-wrap">
             <table class="data-table" style="width: 100%;">
                 <thead>
@@ -47,6 +60,7 @@
                         <th>Beneficiario</th>
                         <th>Tipo Gasto</th>
                         <th>Motivo</th>
+                        <th>Fecha de pago</th>
                         <th class="col-number" style="text-align: right;">Monto total</th>
                         <th class="col-number" style="text-align: right;">Pagado</th>
                         <th class="col-number" style="text-align: right;">Saldo</th>
@@ -54,17 +68,18 @@
                         <th style="text-align: center; width: 160px;">Acciones</th>
                     </tr>
                 </thead>
-                <tbody>
-                    @forelse($cuentas_por_pagar as $cuentaPp)
+                <tbody id="cppCuerpo">
+                    @forelse($cuentas_por_pagar as $iCpp => $cuentaPp)
                         @php
                             $simbolo = strtoupper((string) $cuentaPp->moneda) === 'BS' ? 'Bs. ' : '$';
                         @endphp
-                        <tr style="cursor: pointer;" onclick="openHistorialCuentaPorPagar({{ (int) $cuentaPp->id }})">
+                        <tr style="cursor: pointer;" data-i="{{ $iCpp }}" data-estado="{{ $cuentaPp->estaAbierta() ? 'abierta' : 'pagada' }}" data-vencida="{{ $cuentaPp->vencida() ? 1 : 0 }}" data-fecha="{{ $cuentaPp->fecha_pago?->format('Y-m-d') }}" data-sim="{{ $simbolo }}" data-saldo="{{ (float) $cuentaPp->saldo }}" onclick="openHistorialCuentaPorPagar({{ (int) $cuentaPp->id }})">
                             <td>{{ optional($cuentaPp->fecha)->format('Y-m-d') ?? $cuentaPp->fecha }}</td>
                             <td>{{ $cuentaPp->beneficiario ?: '-' }}</td>
                             <td>{{ $cuentaPp->tipo_gasto ?: '-' }}</td>
                             <td>{{ $cuentaPp->motivo ?: '-' }}</td>
-                            <td class="col-number" style="text-align: right; font-weight: 500;">{{ $simbolo }}{{ number_format((float) $cuentaPp->monto_total, 2) }}</td>
+                            <td style="white-space:nowrap; {{ $cuentaPp->vencida() ? 'color:#b91c1c; font-weight:600;' : '' }}">{{ $cuentaPp->fecha_pago?->format('Y-m-d') ?? '—' }}@if($cuentaPp->vencida())<div style="font-size:.72rem;">Vencida</div>@endif</td>
+                            <td class="col-number" style="text-align: right; font-weight: 500;">{{ $simbolo }}{{ number_format((float) $cuentaPp->monto_total, 2) }}@if($cuentaPp->descuentoAplicado() > 0)<div style="font-size:.72rem; color:#047857;" title="{{ $cuentaPp->descuento_motivo }}">Descuento {{ $simbolo }}{{ number_format($cuentaPp->descuentoAplicado(), 2) }}</div>@endif</td>
                             <td class="col-number" style="text-align: right;">{{ $simbolo }}{{ number_format((float) $cuentaPp->monto_pagado, 2) }}</td>
                             <td class="col-number" style="text-align: right; font-weight: 600; color: {{ $cuentaPp->estaAbierta() ? '#c2410c' : '#166534' }};">{{ $simbolo }}{{ number_format((float) $cuentaPp->saldo, 2) }}</td>
                             <td>
@@ -74,8 +89,11 @@
                                     <span style="background:#dcfce7;color:#166534;font-size:0.75rem;padding:2px 8px;border-radius:999px;">Pagada</span>
                                 @endif
                             </td>
-                            <td style="text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
+                            <td style="text-align: center; line-height: 2.1;" onclick="event.stopPropagation();">
                                 <button type="button" onclick="openHistorialCuentaPorPagar({{ (int) $cuentaPp->id }})" style="background: #e0f2fe; color: #0284c7; border: 1px solid #bae6fd; border-radius: 4px; padding: 3px 8px; font-size: 0.8rem; cursor: pointer; margin-right: 4px;">Historial</button>
+                                @if($conCondiciones && $cuentaPp->estaAbierta())
+                                    <button type="button" onclick="editarCondicionesCpp({{ (int) $cuentaPp->id }})" title="Descuento y fecha de pago" style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; border-radius:4px; padding:3px 8px; font-size:0.8rem; cursor:pointer; margin-right:4px;">Editar</button>
+                                @endif
                                 @if($cuentaPp->estaAbierta() && !auth()->user()->isAuditor())
                                     <a href="{{ route('finanzas.flujo_caja', ['pagar_cuenta' => $cuentaPp->id]) }}" style="background: #1a4273; color: white; border: none; border-radius: 4px; padding: 3px 8px; font-size: 0.8rem; cursor: pointer; text-decoration:none; display:inline-block;">Pagar</a>
                                 @endif
@@ -83,8 +101,8 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" style="text-align: center; color: #64748b; padding: 16px;">
-                                No hay cuentas por pagar. Puedes abrir una aquí (sin egreso) o marcarla al registrar un egreso en Flujo de Caja.
+                            <td colspan="10" style="text-align: center; color: #64748b; padding: 16px;">
+                                No hay cuentas por pagar. Puedes abrir una aquí (sin egreso), marcarla al registrar un egreso en Flujo de Caja o aceptar una de <a href="{{ route('finanzas.cuentas_por_pagar.transito') }}">Cuentas en tránsito</a>.
                             </td>
                         </tr>
                     @endforelse
@@ -93,94 +111,7 @@
         </div>
     </div>
 
-    <div class="panel" style="padding: 0; overflow: hidden; border: 1.5px solid #bfdbfe;">
-        <div style="padding:12px 16px; border-bottom:1px solid #bfdbfe; background:#eff6ff; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:flex-end;">
-            <div>
-                <h2 style="margin:0; font-size:1rem; color:#1e40af;">Facturas de compra Suite — JRZ</h2>
-                <p style="margin:4px 0 0; color:#1e40af; font-size:0.85rem; opacity:0.9;">
-                    Deuda sincronizada desde Profit (solo JRZ). El pago se registra aquí en Flujo de Caja.
-                </p>
-            </div>
-            <div style="color:#64748b; font-size:0.8rem; text-align:right;">
-                @if(!empty($suite_synced_at))
-                    Última sync: {{ \Illuminate\Support\Carbon::parse($suite_synced_at)->timezone(config('app.timezone'))->format('Y-m-d H:i') }}
-                @else
-                    Aún sin sincronizar desde el WinSync de JRZ
-                @endif
-                <div style="margin-top:2px; font-weight:600; color:#1e40af;">
-                    {{ ($cuentas_suite ?? collect())->count() }} con saldo
-                    · ${{ number_format(($cuentas_suite ?? collect())->sum(fn ($f) => $f->saldoPorPagarUsd()), 2) }}
-                </div>
-            </div>
-        </div>
-        <div class="table-wrap">
-            <table class="data-table" style="width: 100%;">
-                <thead>
-                    <tr style="background: #eff6ff;">
-                        <th style="width: 100px;">Fecha</th>
-                        <th style="width: 90px;">FAC</th>
-                        <th>Proveedor</th>
-                        <th class="col-number" style="text-align: right;">Total factura $</th>
-                        <th class="col-number" style="text-align: right;">Pagado Suite $</th>
-                        <th class="col-number" style="text-align: right;">Pagado web $</th>
-                        <th class="col-number" style="text-align: right;">Saldo por pagar $</th>
-                        <th>Situación</th>
-                        <th style="text-align: center; width: 160px;">Acciones</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse(($cuentas_suite ?? collect()) as $fac)
-                        @php
-                            $situacion = $fac->situacion();
-                            $pagadoSuite = round((float) $fac->pagosSuite->sum('monto_usd'), 2);
-                            $pagadoWeb = $fac->cuentaPorPagar ? (float) $fac->cuentaPorPagar->monto_pagado : 0.0;
-                            $saldoPagar = $fac->saldoPorPagarUsd();
-                            $abierta = $fac->estaAbierta();
-                            $cuentaId = (int) ($fac->cuenta_por_pagar_id ?: 0);
-                        @endphp
-                        <tr @if($cuentaId) style="cursor: pointer;" onclick="openHistorialCuentaPorPagar({{ $cuentaId }})" @endif>
-                            <td>{{ optional($fac->fecha)->format('Y-m-d') ?? '-' }}</td>
-                            <td style="font-variant-numeric: tabular-nums;">{{ $fac->numero_documento }}</td>
-                            <td>
-                                <div>{{ $fac->proveedor ?: '-' }}</div>
-                                @if($fac->codigo_proveedor)
-                                    <div style="color:#94a3b8; font-size:0.78rem;">{{ $fac->codigo_proveedor }}</div>
-                                @endif
-                            </td>
-                            <td class="col-number" style="text-align: right;">${{ number_format((float) $fac->total_usd, 2) }}</td>
-                            <td class="col-number" style="text-align: right; color: {{ $pagadoSuite > 0.01 ? '#1e40af' : '#94a3b8' }};">${{ number_format($pagadoSuite, 2) }}</td>
-                            <td class="col-number" style="text-align: right;">${{ number_format($pagadoWeb, 2) }}</td>
-                            <td class="col-number" style="text-align: right; font-weight: 600; color: {{ $abierta ? '#c2410c' : '#166534' }};">${{ number_format($saldoPagar, 2) }}</td>
-                            <td>
-                                @if($situacion === 'parcial')
-                                    <span style="background:#fef9c3;color:#854d0e;font-size:0.75rem;padding:2px 8px;border-radius:999px;">Parcial</span>
-                                @elseif($situacion === 'debe')
-                                    <span style="background:#ffedd5;color:#9a3412;font-size:0.75rem;padding:2px 8px;border-radius:999px;">Debe</span>
-                                @else
-                                    <span style="background:#dcfce7;color:#166534;font-size:0.75rem;padding:2px 8px;border-radius:999px;">Pagada</span>
-                                @endif
-                                @if($fac->credito)
-                                    <span style="margin-left:4px;background:#e0e7ff;color:#3730a3;font-size:0.7rem;padding:2px 6px;border-radius:999px;">Crédito</span>
-                                @endif
-                            </td>
-                            <td style="text-align: center; white-space: nowrap;" onclick="event.stopPropagation();">
-                                <button type="button" onclick="openHistorialSuite({{ (int) $fac->id }})" style="background: #e0f2fe; color: #0284c7; border: 1px solid #bae6fd; border-radius: 4px; padding: 3px 8px; font-size: 0.8rem; cursor: pointer; margin-right: 4px;">Historial</button>
-                                @if($abierta && !empty($puedeEditar))
-                                    <a href="{{ route('finanzas.cuentas_por_pagar.suite.pagar', $fac->id) }}" style="background: #1a4273; color: white; border: none; border-radius: 4px; padding: 3px 8px; font-size: 0.8rem; cursor: pointer; text-decoration:none; display:inline-block;">Pagar</a>
-                                @endif
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="9" style="text-align: center; color: #64748b; padding: 16px;">
-                                No hay facturas de compra con saldo en JRZ. Cuando el sincronizador de JRZ corra el módulo Compras, aparecerán aquí.
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-    </div>
+
 </div>
 
 <div id="historialCuentaModal" class="modal-overlay" style="display: none; z-index: 1200;">
@@ -325,6 +256,7 @@
         </form>
     </div>
 </div>
+@if($conCondiciones) @include('finanzas.partials.cxp_condiciones') @endif
 @endif
 @endsection
 
@@ -347,6 +279,10 @@
             'monto_total' => (float) $cuenta->monto_total,
             'monto_pagado' => (float) $cuenta->monto_pagado,
             'saldo' => (float) $cuenta->saldo,
+            'descuento' => $cuenta->descuentoAplicado(),
+            'descuento_inicial' => (float) $cuenta->descuento,
+            'descuento_motivo' => $cuenta->descuento_motivo,
+            'fecha_pago' => $cuenta->fecha_pago?->format('Y-m-d'),
             'abierta' => $cuenta->estaAbierta(),
             'pagar_url' => null,
             'pagos' => $cuenta->pagos->map(function ($mov) {
@@ -399,6 +335,7 @@
             'total_usd' => (float) $fac->total_usd,
             'pagado_web' => $cuenta ? (float) $cuenta->monto_pagado : 0.0,
             'pagado_suite' => $pagadoSuite,
+            'descuento' => $cuenta ? $cuenta->descuentoAplicado() : 0.0,
             'saldo' => $fac->saldoPorPagarUsd(),
             'abierta' => $fac->estaAbierta(),
             'pagar_url' => !empty($puedeEditar) && $fac->estaAbierta()
@@ -507,6 +444,9 @@ function renderHistorialCuenta(cuenta) {
             + ' · Pagado web $' + fmtNum(cuenta.monto_pagado)
             + ' · Saldo $' + fmtNum(cuenta.saldo);
     }
+    const propia = (window.CUENTAS_POR_PAGAR || []).find(c => Number(c.id) === Number(cuenta.id)) || {};
+    if (cuenta.descuento > 0) resumen += ' · Descuento ' + sim + fmtNum(cuenta.descuento) + (propia.descuento_motivo ? ' (' + propia.descuento_motivo + ')' : '');
+    if (propia.fecha_pago) resumen += ' · Fecha de pago ' + propia.fecha_pago;
     document.getElementById('historialCuentaResumen').textContent = resumen;
     setHistorialDetalleSuite(cuenta.items || [], cuenta.pagos_suite || []);
     const body = document.getElementById('historialCuentaBody');
@@ -567,6 +507,7 @@ window.openHistorialSuite = function(suiteId) {
         monto_total: fac.total_usd,
         monto_pagado: fac.pagado_web,
         pagado_suite: fac.pagado_suite,
+        descuento: fac.descuento,
         saldo: fac.saldo,
         abierta: fac.abierta,
         pagar_url: fac.pagar_url,
@@ -620,8 +561,42 @@ document.getElementById('abrirCuentaModal')?.addEventListener('click', function 
     if (e.target === this) closeAbrirCuentaPorPagar();
 });
 
+window.editarCondicionesCpp = function (id) {
+    const c = window.CUENTAS_POR_PAGAR.find(x => Number(x.id) === Number(id));
+    const base = @json(route('finanzas.cuentas_por_pagar')) + '/' + id;
+    const deSuite = window.CUENTAS_SUITE.some(x => Number(x.cuenta_id) === Number(id));
+    abrirCondicionesCxp({
+        url: base + '/condiciones', titulo: 'Condiciones de pago', info: [c.beneficiario, c.motivo].filter(Boolean).join(' · '),
+        base: Math.round((c.saldo + c.descuento_inicial) * 100) / 100, sim: String(c.moneda).toUpperCase() === 'BS' ? 'Bs. ' : '$',
+        boton: 'Guardar', editar: true, descuento: c.descuento_inicial, motivo: c.descuento_motivo, fecha: c.fecha_pago,
+        devolver: deSuite && !c.pagos.length ? base + '/devolver' : null,
+    });
+};
+
+(function () {
+    const $ = id => document.getElementById(id);
+    if (!$('cppQ')) return;
+    const filas = [...$('cppCuerpo').rows];
+    const texto = filas.map(f => [...f.cells].slice(0, 5).map(c => c.textContent).join(' ').toLowerCase());
+    function pintar() {
+        const q = $('cppQ').value.trim().toLowerCase(), e = $('cppEstado').value, tot = {};
+        let n = 0;
+        filas.forEach((f, i) => {
+            const ok = (!q || texto[i].includes(q)) && (!e || f.dataset.estado === e || (e === 'vencida' && f.dataset.vencida === '1'));
+            f.style.display = ok ? '' : 'none';
+            if (ok) { n++; tot[f.dataset.sim] = (tot[f.dataset.sim] || 0) + Number(f.dataset.saldo); }
+        });
+        const clave = f => (f.dataset.estado === 'abierta' ? '0' : '1') + (f.dataset.fecha || '9999');
+        const orden = $('cppOrden').value ? [...filas].sort((a, b) => clave(a).localeCompare(clave(b))) : filas;
+        $('cppCuerpo').append(...orden);
+        $('cppConteo').textContent = n + (n === 1 ? ' cuenta' : ' cuentas') + Object.entries(tot).map(([s, v]) => ' · Saldo ' + s + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })).join('');
+    }
+    ['cppQ', 'cppEstado', 'cppOrden'].forEach(id => $(id).addEventListener('input', pintar));
+    pintar();
+})();
+
 document.addEventListener('DOMContentLoaded', function () {
-    @if($errors->any() && !empty($puedeEditar))
+    @if($errors->any() && !empty($puedeEditar) && old('tiene_descuento') === null && old('tiene_fecha') === null)
     openAbrirCuentaPorPagar();
     @endif
 });

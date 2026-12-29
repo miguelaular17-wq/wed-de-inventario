@@ -96,7 +96,7 @@
     if ($u->canAccess('gerencial')) {
         $gerencialItems[] = $link('Dashboard', route('gerencial.dashboard'), request()->routeIs('gerencial.dashboard'));
         $gerencialItems[] = $link('Metas de tienda', route('metas_tienda.index'), request()->routeIs('metas_tienda.*'));
-        $gerencialItems[] = $link('Equipo de compra', route('gerencial.compras'), request()->routeIs('gerencial.compras'));
+        $gerencialItems[] = $link('Evaluación de compradores', route('gerencial.compradores'), request()->routeIs('gerencial.compradores*'));
     }
     if ($u->canAccess('gerencial.rentabilidad')) {
         $gerencialItems[] = $link('Rentabilidad', route('gerencial.rentabilidad'), request()->routeIs('gerencial.rentabilidad'));
@@ -140,21 +140,35 @@
         }
     }
 
+    // El conteo solo se consulta dentro del módulo para no cargar el resto de páginas.
+    $nCxpTransito = request()->routeIs('finanzas.cuentas_por_pagar*') && \App\Models\CuentaPorPagar::conAceptacion()
+        && \Illuminate\Support\Facades\Schema::hasTable('cuentas_por_pagar_suite')
+        ? \App\Models\CuentaPorPagarSuite::query()->enTransito()->count() : 0;
+    $cxpSub = fn (string $label, string $ruta, string $icon) => ['icon' => $icon] + $link($label, route($ruta), request()->routeIs($ruta));
+
     $finanzasItems = [
         $link('Flujo de Caja', route('finanzas.flujo_caja'), request()->routeIs('finanzas.flujo_caja*')),
-        $link('Cuentas por Pagar', route('finanzas.cuentas_por_pagar'), request()->routeIs('finanzas.cuentas_por_pagar')),
+        $group('Cuentas por Pagar', [
+            $cxpSub('Dashboard', 'finanzas.cuentas_por_pagar.dashboard', 'dashboard'),
+            $cxpSub('CPP', 'finanzas.cuentas_por_pagar', 'facturas'),
+            $cxpSub('Cuentas en tránsito'.($nCxpTransito ? ' ('.number_format($nCxpTransito).')' : ''), 'finanzas.cuentas_por_pagar.transito', 'horas extras'),
+            $cxpSub('Reporte de vencimiento', 'finanzas.cuentas_por_pagar.reporte_vencimiento', 'calendario conciliaciones'),
+            $cxpSub('Reporte de cuentas por pagar', 'finanzas.cuentas_por_pagar.reporte', 'reportes'),
+        ]) + ['plegable' => true],
         $link('Pagos manuales nómina', route('finanzas.pagos_manual_nomina.index'), request()->routeIs('finanzas.pagos_manual_nomina*')),
         $link('My Delivery', route('finanzas.my_delivery'), request()->routeIs('finanzas.my_delivery')),
         $link('Gasto Directivos', route('finanzas.gasto_directivos'), request()->routeIs('finanzas.gasto_directivos*')),
         $link('Gastos Fijos', route('finanzas.gastos_fijos'), request()->routeIs('finanzas.gastos_fijos', 'finanzas.gastos_fijos.*')),
-        $link('Configuración', route('finanzas.configuracion'), request()->routeIs('finanzas.configuracion*', 'finanzas.cuentas*')),
+        $link('Configuración', route('finanzas.configuracion'), request()->routeIs('finanzas.configuracion*', 'finanzas.cuentas', 'finanzas.cuentas.*')),
     ];
-    $conciliacionItems = fn () => [
+    $estadoResultadosLink = $link('Estado de resultados', route('finanzas.estado_resultados'), request()->routeIs('finanzas.estado_resultados*'));
+    $conciliacionItems = fn () => array_values(array_filter([
         $link('Conciliaciones', route('finanzas.conciliaciones'), request()->routeIs('finanzas.conciliaciones')),
         $link('Conciliación en divisas', route('finanzas.conciliacion_usd.index'), request()->routeIs('finanzas.conciliacion_usd.*')),
         $link('Lotes punto de venta', route('finanzas.conciliaciones.lotes'), request()->routeIs('finanzas.conciliaciones.lotes')),
         $link('Calendario conciliaciones', route('finanzas.calendario_conciliaciones'), request()->routeIs('finanzas.calendario_conciliaciones')),
-    ];
+        $u->canAccess('finanzas.ver') ? $estadoResultadosLink : null,
+    ]));
     $tesoreriaLink = fn () => $link('Lotes de punto de venta', route('tesoreria.lote_pos.index'), request()->routeIs('tesoreria.lote_pos.*', 'tesoreria.dashboard', 'tesoreria.ingreso_banco.*', 'tesoreria.ingresos.*'));
     $tesoreriaDashLink = fn () => $link('Dashboard', route('tesoreria.dash'), request()->routeIs('tesoreria.dash', 'tesoreria.dash.pdf'));
     $tesoreriaCajaLink = fn () => $link('Caja principal', route('tesoreria.caja.index'), request()->routeIs('tesoreria.caja.*'));
@@ -201,7 +215,7 @@
             $link('Análisis de categorías', route('analisis_categorias.index'), request()->routeIs('analisis_categorias.*')),
         ]);
         $nav[] = $drop('Finanzas', $finanzasItems);
-        $nav[] = $drop('Conciliaciones', $conciliacionItems());
+        $nav[] = $drop('Contabilidad', $conciliacionItems());
         $nav[] = $drop('Tesorería', $tesoreriaItems);
         $nav[] = $drop('Cobranza', $cobranzaItems);
     }
@@ -284,7 +298,7 @@
             $link('Análisis de categorías', route('analisis_categorias.index'), request()->routeIs('analisis_categorias.*')),
         ]);
         $nav[] = $drop('Finanzas', $finanzasItems);
-        $nav[] = $drop('Conciliaciones', $conciliacionItems());
+        $nav[] = $drop('Contabilidad', $conciliacionItems());
         $nav[] = $drop('Tesorería', $tesoreriaItems);
         $nav[] = $drop('Cobranza', $cobranzaItems);
     } elseif ($u->role !== 'admin') {
@@ -311,7 +325,10 @@
             $nav[] = $agrupar('Finanzas', $finanzasItems);
         }
         if ($u->canAccess('conciliaciones')) {
-            $nav[] = $agrupar('Conciliaciones', $conciliacionItems());
+            $nav[] = $agrupar('Contabilidad', $conciliacionItems());
+        } elseif ($u->canAccess('finanzas.ver') && ! $u->isAuditor()) {
+            // Finanzas sin conciliaciones: el menú es su única entrada al estado de resultados.
+            $nav[] = $estadoResultadosLink;
         }
         $tesoreriaUsuario = [];
         if ($u->canAccess('tesoreria')) {
@@ -358,7 +375,7 @@
             $u->canAccess('nomina.deudas') ? $link('Deudas del Personal', route('nomina.deudas.index'), request()->routeIs('nomina.deudas.*')) : null,
         ]));
         if ($nominaUsuario) {
-            $nav[] = $agrupar('Nómina', $nominaUsuario);
+            $nav[] = $agrupar('RRHH', $nominaUsuario);
         }
     }
 
@@ -419,7 +436,7 @@
             }));
             $nav[] = count($nominaItems) === 1
                 ? $nominaItems[0]
-                : $drop('Nómina', $nominaItems);
+                : $drop('RRHH', $nominaItems);
         }
     }
 
@@ -538,7 +555,23 @@
                     </button>
                     <div class="nav-drop-menu">
                         @foreach($item['items'] as $sub)
-                            @if(($sub['type'] ?? '') === 'group')
+                            @if(!empty($sub['plegable']))
+                                <details class="nav-subdrop {{ !empty($sub['active']) ? 'is-current' : '' }}" {{ !empty($sub['active']) ? 'open' : '' }}>
+                                    <summary>
+                                        @include('partials.nav-icon', ['icon' => $sub['icon'] ?? $sub['label'], 'label' => $sub['label']])
+                                        <span>{{ $sub['label'] }}</span>
+                                        <svg class="nav-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 7.5 10 12l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                    </summary>
+                                    <div class="nav-subdrop-menu">
+                                        @foreach($sub['items'] as $child)
+                                            <a href="{{ $child['url'] }}" class="{{ !empty($child['active']) ? 'active' : '' }}" @if(!empty($child['active'])) aria-current="page" @endif>
+                                                @include('partials.nav-icon', ['icon' => $child['icon'] ?? $child['label'], 'label' => $child['label']])
+                                                <span>{{ $child['label'] }}</span>
+                                            </a>
+                                        @endforeach
+                                    </div>
+                                </details>
+                            @elseif(($sub['type'] ?? '') === 'group')
                                 <div class="nav-subgroup {{ !empty($sub['active']) ? 'is-current' : '' }}">
                                     <div class="nav-subgroup-label">{{ $sub['label'] }}</div>
                                     @foreach($sub['items'] as $child)

@@ -41,7 +41,7 @@ class InsumoPedidoController extends Controller
     public function create(Request $request): View
     {
         return view('insumos.create', [
-            'productos' => InsumoProducto::query()->where('activo', true)->orderBy('nombre')->get(),
+            ...$this->catalogoPedible(),
             'sede' => session('sede_local') ?: $request->user()->sede,
         ]);
     }
@@ -91,7 +91,7 @@ class InsumoPedidoController extends Controller
 
         return view('insumos.edit', [
             'pedido' => $pedido->load('items'),
-            'productos' => InsumoProducto::query()->where('activo', true)->orderBy('nombre')->get(),
+            ...$this->catalogoPedible(),
         ]);
     }
 
@@ -129,6 +129,12 @@ class InsumoPedidoController extends Controller
         }
         if ($pedido->items()->count() === 0) {
             return back()->with('error', 'Agrega al menos un producto.');
+        }
+        $b = InsumoPedidoItem::bloqueados();
+        $malo = $pedido->items()->get()->first(fn ($i) => InsumoPedidoItem::estaBloqueado($b, $i->nombre, $i->producto_id));
+        if ($malo) {
+            return redirect()->route('insumos.edit', $pedido)
+                ->withErrors(['items' => InsumoPedidoItem::mensajeBloqueado($malo->nombre).' Quítalo de la lista.']);
         }
 
         $pedido->update([
@@ -413,6 +419,7 @@ class InsumoPedidoController extends Controller
 
         return view('insumos.catalogo', [
             'productos' => InsumoProducto::query()->orderByDesc('activo')->orderBy('nombre')->get(),
+            'bloqueados' => InsumoPedidoItem::bloqueados(),
         ]);
     }
 
@@ -443,14 +450,32 @@ class InsumoPedidoController extends Controller
         return back()->with('success', $producto->activo ? 'Producto activado.' : 'Producto desactivado.');
     }
 
+    private function catalogoPedible(): array
+    {
+        $b = InsumoPedidoItem::bloqueados();
+
+        return [
+            'productos' => InsumoProducto::query()->where('activo', true)->orderBy('nombre')->get()
+                ->reject(fn ($p) => InsumoPedidoItem::estaBloqueado($b, $p->nombre, $p->id))->values(),
+            'bloqueados' => array_map('strval', array_keys($b['nombres'])),
+        ];
+    }
+
     private function validarPedido(Request $request): array
     {
+        $b = InsumoPedidoItem::bloqueados();
+
         return $request->validate([
             'sede' => ['nullable', 'string', 'max:80'],
             'notas' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.producto_id' => ['nullable', 'integer'],
-            'items.*.nombre' => ['required', 'string', 'max:200'],
+            'items.*.nombre' => ['required', 'string', 'max:200', function ($attr, $value, $fail) use ($b, $request) {
+                $id = $request->input(str_replace('.nombre', '.producto_id', $attr));
+                if (is_string($value) && InsumoPedidoItem::estaBloqueado($b, $value, is_numeric($id) ? $id : null)) {
+                    $fail(InsumoPedidoItem::mensajeBloqueado($value));
+                }
+            }],
             'items.*.cantidad' => ['required', 'numeric', 'min:0.01'],
             'items.*.unidad' => ['nullable', 'string', 'max:40'],
         ], [

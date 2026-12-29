@@ -3,7 +3,7 @@
     $tabs = [];
     if ($u->canAccess('gerencial')) {
         $tabs[] = ['label' => 'Gerencial', 'route' => 'gerencial.dashboard'];
-        $tabs[] = ['label' => 'Equipo de compra', 'route' => 'gerencial.compras'];
+        $tabs[] = ['label' => 'Evaluación de compradores', 'route' => 'gerencial.compradores'];
     }
     if ($u->canAccess('gerencial.rentabilidad')) {
         $tabs[] = ['label' => 'Rentabilidad', 'route' => 'gerencial.rentabilidad'];
@@ -22,7 +22,9 @@
     if ($u->canAccess('gerencial.ajustes')) {
         $tabs[] = ['label' => 'Ajustes', 'route' => 'gerencial.ajustes'];
     }
-    $qs = request()->except(['page', 'ranking', 'tipo', 'ver_detalle']);
+    $qs = request()->routeIs('gerencial.compradores')
+        ? request()->only(['sede', 'categoria'])
+        : request()->except(['page', 'ranking', 'tipo', 'ver_detalle']);
 @endphp
 @if(count($tabs) > 1)
 <nav class="gerencial-tabs">

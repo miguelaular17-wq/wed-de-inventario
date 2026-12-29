@@ -77,6 +77,14 @@ class CuentaPorPagarSuite extends Model
         return abs((float) $this->saldo_usd) > 0.01 || abs((float) $this->saldo_bs) > 0.01;
     }
 
+    /** Facturas de JRZ con saldo que esperan ser aceptadas. */
+    public function scopeEnTransito($query)
+    {
+        return $query->where('sede', 'JRZ')->where(fn ($q) => $q
+            ->where(fn ($sin) => $sin->whereDoesntHave('cuentaPorPagar')->where('saldo_usd', '>', 0.01))
+            ->orWhereHas('cuentaPorPagar', fn ($c) => $c->whereNull('aceptada_at')->where('estado', '!=', 'pagada')->where('saldo', '>', 0.01)));
+    }
+
     public function saldoPorPagarUsd(): float
     {
         if ($this->cuentaPorPagar) {

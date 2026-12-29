@@ -42,7 +42,7 @@
             <tr style="border-bottom:1px solid #f1f5f9;{{ $p->activo ? '' : 'opacity:.55;' }}">
                 <td style="padding:10px 8px;"><strong>{{ $p->nombre }}</strong></td>
                 <td style="padding:10px 8px;">{{ $p->unidad ?: '—' }}</td>
-                <td style="padding:10px 8px;">{{ $p->activo ? 'Activo' : 'Desactivado' }}</td>
+                <td style="padding:10px 8px;">{{ $p->activo ? 'Activo' : 'Desactivado' }}@if(\App\Models\InsumoPedidoItem::estaBloqueado($bloqueados, $p->nombre, $p->id)) <span style="color:#b91c1c;font-weight:600;">· Bloqueado (No aplica)</span>@endif</td>
                 <td style="padding:10px 8px;text-align:right;">
                     <form method="POST" action="{{ route('insumos.catalogo.toggle', $p) }}">@csrf
                         <button class="btn" type="submit">{{ $p->activo ? 'Desactivar' : 'Activar' }}</button>

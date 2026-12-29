@@ -37,7 +37,7 @@
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
         <div>
             <h1 style="margin:0;">Insumos · Por comprar / No aplica</h1>
-            <p class="muted" style="margin:4px 0 0;">Productos que no se enviaron en despacho. Filtra y cambia el motivo si hace falta.</p>
+            <p class="muted" style="margin:4px 0 0;">Productos que no se enviaron en despacho. Filtra y cambia el motivo si hace falta. Los marcados «No aplica» quedan bloqueados y nadie puede volver a pedirlos.</p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <a class="btn" href="{{ route('insumos.reporte', $qs(['motivo' => $motivoActual, 'export' => 'csv'])) }}">Descargar CSV</a>

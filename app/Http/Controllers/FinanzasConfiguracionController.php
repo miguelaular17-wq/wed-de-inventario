@@ -31,9 +31,11 @@ class FinanzasConfiguracionController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        $esVehiculo = $request->input('tipo') === FinanzasCatalogo::VEHICULO;
         $data = $request->validate([
-            'tipo' => ['required', Rule::in([FinanzasCatalogo::TIPO_GASTO, FinanzasCatalogo::BENEFICIARIO, FinanzasCatalogo::CUENTA])],
-            'nombre' => ['required', 'string', 'max:256'],
+            'tipo' => ['required', Rule::in([FinanzasCatalogo::TIPO_GASTO, FinanzasCatalogo::BENEFICIARIO, FinanzasCatalogo::CUENTA, FinanzasCatalogo::VEHICULO])],
+            'nombre' => ['required', 'string', $esVehiculo ? 'max:40' : 'max:256'],
+            'descripcion' => ['nullable', 'string', 'max:120'],
             'codigo' => ['nullable', 'string', 'max:10', 'regex:/^\d{1,5}$/'],
             'banco' => ['nullable', 'required_if:tipo,cuenta', 'string', 'max:120'],
             'categoria' => ['nullable', 'required_if:tipo,cuenta', Rule::in(FinanzasCatalogo::CATEGORIAS_CUENTA)],
@@ -58,12 +60,21 @@ class FinanzasConfiguracionController extends Controller
         }
         $clave = $esCuenta ? FinanzasCatalogo::clave($banco, $nombre, $categoria) : FinanzasCatalogo::clave($nombre);
         $claveDe = fn (FinanzasCatalogo $c) => $esCuenta ? FinanzasCatalogo::clave($c->banco, $c->nombre, $c->categoria) : FinanzasCatalogo::clave($c->nombre);
+        if ($esVehiculo) {
+            $nombre = mb_strtoupper($nombre, 'UTF-8');
+            $categoria = $this->limpiar($data['descripcion'] ?? '');
+            $clave = FinanzasCatalogo::clavePlaca($nombre);
+            $claveDe = fn (FinanzasCatalogo $c) => FinanzasCatalogo::clavePlaca($c->nombre);
+            if ($clave === '') {
+                return back()->withInput()->with('error', 'Indica la placa del vehículo.');
+            }
+        }
 
         // Desactivado antes (o traído por la migración y luego desactivado): se vuelve a activar.
         $previo = FinanzasCatalogo::query()->where('tipo', $tipo)->get()->first(fn ($c) => $claveDe($c) === $clave);
         $seccion = $esCuenta ? ($data['reporte_categoria'] ?? null) : null;
         if ($previo && ! $previo->activo) {
-            $previo->update(['activo' => true] + ($esCuenta && $seccion ? ['reporte_categoria' => $seccion] : []));
+            $previo->update(['activo' => true] + ($esCuenta && $seccion ? ['reporte_categoria' => $seccion] : []) + ($esVehiculo && $categoria !== '' ? ['categoria' => $categoria] : []));
             $previo->sincronizarCuentaBancaria($data['color_tc'] ?? null);
 
             return back()->with('success', "«{$previo->nombre}» estaba desactivado: se activó de nuevo.");
@@ -88,6 +99,33 @@ class FinanzasConfiguracionController extends Controller
         $catalogo->sincronizarCuentaBancaria();
 
         return back()->with('success', '«' . $catalogo->nombre . '» ' . ($catalogo->activo ? 'activado' : 'desactivado: ya no aparece en los formularios') . '.');
+    }
+
+    public function vehiculo(Request $request, FinanzasCatalogo $catalogo): RedirectResponse
+    {
+        abort_unless($catalogo->tipo === FinanzasCatalogo::VEHICULO, 404);
+        $data = $request->validate([
+            'nombre' => ['required', 'string', 'max:40'],
+            'descripcion' => ['nullable', 'string', 'max:120'],
+        ]);
+        $placa = mb_strtoupper($this->limpiar($data['nombre']), 'UTF-8');
+        $clave = FinanzasCatalogo::clavePlaca($placa);
+        if ($clave === '') {
+            return back()->with('error', 'Indica la placa del vehículo.');
+        }
+        $repetida = FinanzasCatalogo::query()->where('tipo', FinanzasCatalogo::VEHICULO)->whereKeyNot($catalogo->id)->get()
+            ->contains(fn ($c) => FinanzasCatalogo::clavePlaca($c->nombre) === $clave);
+        if ($repetida) {
+            return back()->with('error', "«{$placa}» ya está en la lista.");
+        }
+        $catalogo->update(['nombre' => $placa, 'categoria' => $this->limpiar($data['descripcion'] ?? '')]);
+
+        return back()->with('success', "Vehículo «{$placa}» actualizado.");
+    }
+
+    private function limpiar(?string $texto): string
+    {
+        return trim(preg_replace('/\s+/u', ' ', (string) $texto));
     }
 
     /** Sección de Disponibilidad / reporte de una cuenta ya registrada (vacío = no sale). */
