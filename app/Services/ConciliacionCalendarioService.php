@@ -226,8 +226,10 @@ class ConciliacionCalendarioService
                     continue;
                 }
                 $descripcion = (string) $linea->descripcion;
-                if (($conForzar && $linea->forzar_comision)
-                    || $this->classifier->esComision($descripcion, (string) $linea->banco)
+                $esComision = ! $this->classifier->esPagoProveedor($descripcion)
+                    && (($conForzar && $linea->forzar_comision)
+                        || $this->classifier->esComision($descripcion, (string) $linea->banco));
+                if ($esComision
                     || $this->classifier->esCompraDivisas($descripcion)
                     || $this->classifier->esPagoCredito($descripcion)
                     || $this->matcher->esAbonoLotePuntoVenta($descripcion, $linea->referencia)) {

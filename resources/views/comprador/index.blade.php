@@ -92,13 +92,132 @@ table.data-table tbody tr.row-mala-distribucion:hover {
     color: #1d4ed8 !important;
     border-bottom-color: #2563eb !important;
 }
+.qpedir-card {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-left: 4px solid #f59e0b;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 24px;
+}
+.qpedir-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+.qpedir-head h2 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+}
+.qpedir-head .qpedir-count {
+    color: #64748b;
+    font-weight: 600;
+}
+.qpedir-aviso {
+    margin: 0 0 8px;
+    color: #047857;
+    font-size: 0.8rem;
+}
+.qpedir-tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid #e2e8f0;
+    margin-bottom: 10px;
+}
+.qpedir-tab-btn {
+    border: none;
+    background: transparent;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    color: #64748b;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+}
+.qpedir-filtros {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 10px;
+}
+.qpedir-filtros .qpedir-search {
+    max-width: 280px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+.qpedir-stock {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+    background: #fff;
+}
+.qpedir-card .table-wrap {
+    max-height: calc(100vh - 220px);
+}
+table.qpedir-table {
+    table-layout: fixed;
+    width: 100%;
+}
+.qpedir-table th,
+.qpedir-table td {
+    white-space: nowrap;
+}
+.qpedir-table .col-code,
+.qpedir-table .col-producto,
+.qpedir-table .col-categoria {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.qpedir-table .col-categoria {
+    color: var(--muted);
+}
+@media (max-width: 1280px) {
+    .qpedir-table .col-categoria {
+        display: none;
+    }
+}
+.qpedir-table .col-producto {
+    font-weight: 600;
+}
+.pedido-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: nowrap;
+}
+.btn-qpedir {
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.btn-qpedir-ok {
+    border: 1px solid #10b981;
+    background: #10b981;
+    color: #fff;
+}
+.btn-qpedir-no {
+    border: 1px solid #fecaca;
+    background: #fff;
+    color: #ef4444;
+}
 </style>
 @endpush
 <div class="compras-page">
 <div class="page-header">
     <div>
         <h1 style="margin: 0;">{{ $pageTitle ?? 'Compras y Distribución' }}</h1>
+        @if(($activeTab ?? '') !== 'qpedir')
         <p class="lead" style="margin: 4px 0 0;">Analice el stock global para compras o redistribución de inventario entre sucursales.</p>
+        @endif
     </div>
 </div>
 
@@ -163,38 +282,28 @@ table.data-table tbody tr.row-mala-distribucion:hover {
 <!-- Tab Q Pedir -->
 <div id="qpedir-tab" class="tab-content" style="display: {{ ($activeTab ?? '') === 'qpedir' ? 'block' : 'none' }};">
     @if(isset($pedidosSolicitados) && $pedidosSolicitados->isNotEmpty())
-    <div class="panel pedidos-card" style="background: #ffffff; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); border: 1px solid #e2e8f0; padding: 20px; border-left: 4px solid #f59e0b; margin-bottom: 24px;">
+    <div class="panel pedidos-card qpedir-card">
         @php
             $gruposQPedir = [
-                ['key' => 'registrado', 'titulo' => 'Ya registrados', 'items' => $pedidosSolicitados->filter(fn ($p) => strtoupper(trim((string) $p->codigo)) !== 'MANUAL')->values()],
+                ['key' => 'registrado', 'titulo' => 'Registrados', 'items' => $pedidosSolicitados->filter(fn ($p) => strtoupper(trim((string) $p->codigo)) !== 'MANUAL')->values()],
                 ['key' => 'manual', 'titulo' => 'Manual', 'items' => $pedidosSolicitados->filter(fn ($p) => strtoupper(trim((string) $p->codigo)) === 'MANUAL')->values()],
             ];
         @endphp
-        <h2 style="margin: 0 0 14px; font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-            <div style="display: flex; align-items: center; gap: 8px;">
-                <span style="background:#fef3c7;color:#b45309;padding:4px 10px;border-radius:6px;font-size:0.85rem;">Q Pedir</span>
-                Solicitudes pendientes ({{ collect($pedidosSolicitados)->count() }})
-            </div>
-            <button type="button" id="btn-qpedir-reportes" style="padding: 6px 12px; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; border: 1px solid #1e3a8a; background: #2563eb; color: white;">Reportes</button>
-        </h2>
-        <p style="margin:0 0 12px;color:#64748b;font-size:0.88rem;">
-            Productos solicitados desde el login. Filas en verde ya tienen stock global en sistema. Si la última compra cae en la semana anterior a la solicitud o después, se marca comprado con el proveedor y esa fecha.
-        </p>
+        <div class="qpedir-head">
+            <h2>Pendientes <span class="qpedir-count">{{ collect($pedidosSolicitados)->count() }}</span></h2>
+            <button type="button" id="btn-qpedir-reportes" class="btn-qpedir" style="border: 1px solid #1e3a8a; background: #2563eb; color: white;">Reportes</button>
+        </div>
         @if(($qPedirCerrados ?? 0) > 0)
-            <p style="margin:0 0 12px;padding:8px 12px;border-radius:8px;background:#ecfdf5;color:#047857;font-size:0.85rem;">
-                Se marcaron {{ $qPedirCerrados }} producto(s) como comprados: la última compra está dentro de los 7 días previos a la solicitud o es posterior. Quedaron el proveedor y la fecha.
-            </p>
+            <p class="qpedir-aviso">{{ $qPedirCerrados }} marcados como comprados.</p>
         @endif
-        <div class="qpedir-tabs" style="display:flex;gap:6px;margin-bottom:12px;border-bottom:1px solid #e2e8f0;">
+        <div class="qpedir-tabs">
             @foreach($gruposQPedir as $grupo)
-                <button type="button" class="qpedir-tab-btn" data-grupo="{{ $grupo['key'] }}" aria-selected="{{ $loop->first ? 'true' : 'false' }}"
-                    style="border:none;background:transparent;padding:8px 12px;font-size:0.85rem;font-weight:700;cursor:pointer;color:#64748b;border-bottom:2px solid transparent;margin-bottom:-1px;">
-                    {{ $grupo['titulo'] }} ({{ $grupo['items']->count() }})
+                <button type="button" class="qpedir-tab-btn" data-grupo="{{ $grupo['key'] }}" aria-selected="{{ $loop->first ? 'true' : 'false' }}">
+                    {{ $grupo['titulo'] }} {{ $grupo['items']->count() }}
                 </button>
             @endforeach
         </div>
 
-        <!-- Hidden form for PDF Charts -->
         <form id="pdfChartsForm" method="POST" action="{{ route('comprador.pedidos.pdf') }}" style="display:none;">
             @csrf
             <input type="hidden" name="chart_pie" id="pdf_chart_pie">
@@ -208,67 +317,63 @@ table.data-table tbody tr.row-mala-distribucion:hover {
         <div id="qpedir-table-wrap">
             @foreach($gruposQPedir as $grupo)
                 <section class="qpedir-lista" data-grupo="{{ $grupo['key'] }}" @if(! $loop->first) hidden @endif>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
-                        <input type="search" class="qpedir-search qpedir-buscar" data-grupo="{{ $grupo['key'] }}" placeholder="Filtrar producto, código o categoría…" autocomplete="off" style="background: #fff url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2214%22 height=%2214%22 fill=%22%2364748b%22 viewBox=%220 0 24 24%22%3E%3Cpath d=%22M10 4a6 6 0 104.47 10.03l4.75 4.75 1.41-1.41-4.75-4.75A6 6 0 0010 4zm0 2a4 4 0 110 8 4 4 0 010-8z%22/%3E%3C/svg%3E') no-repeat 10px center;">
-                        <select class="qpedir-stock" data-grupo="{{ $grupo['key'] }}" style="border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; font-size: 0.8rem;">
-                            <option value="todos">Existencia: todas</option>
-                            <option value="con">Con existencia</option>
-                            <option value="sin">Sin existencia</option>
+                    <div class="qpedir-filtros">
+                        <input type="search" class="qpedir-search qpedir-buscar" data-grupo="{{ $grupo['key'] }}" placeholder="Buscar…" autocomplete="off" style="background: #fff url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2214%22 height=%2214%22 fill=%22%2364748b%22 viewBox=%220 0 24 24%22%3E%3Cpath d=%22M10 4a6 6 0 104.47 10.03l4.75 4.75 1.41-1.41-4.75-4.75A6 6 0 0010 4zm0 2a4 4 0 110 8 4 4 0 010-8z%22/%3E%3C/svg%3E') no-repeat 10px center;">
+                        <select class="qpedir-stock" data-grupo="{{ $grupo['key'] }}">
+                            <option value="todos">Stock: todos</option>
+                            <option value="con">Con stock</option>
+                            <option value="sin">Sin stock</option>
                         </select>
                     </div>
-                    <p class="qpedir-vacio" hidden style="margin:0 0 8px;color:#64748b;font-size:0.85rem;">Ninguna solicitud coincide con el filtro.</p>
+                    <p class="qpedir-vacio" hidden style="margin:0 0 8px;color:#64748b;font-size:0.85rem;">Sin coincidencias.</p>
                     <div class="table-wrap">
-            <table class="data-table qpedir-table">
-                <thead>
-                    <tr>
-                        <th style="width: 110px;">Código</th>
-                        <th>Producto</th>
-                        <th style="width: 140px;">Categoría</th>
-                        <th class="col-number" style="width: 90px;">Stock global</th>
-                        <th class="col-number" style="width: 80px;">Pedidos</th>
-                        <th style="width: 140px;">Última solicitud</th>
-                        <th style="width: 220px;">Acción</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($grupo['items'] as $pedido)
-                    @php $conStock = (int) ($pedido->stock_global ?? 0) > 0; @endphp
-                    <tr class="qpedir-row" data-grupo="{{ $grupo['key'] }}" data-filter="{{ strtolower($pedido->producto.' '.$pedido->codigo.' '.$pedido->categoria) }}" data-stock="{{ $conStock ? 'con' : 'sin' }}"
-                        style="{{ $conStock ? 'background:#ecfdf5;' : '' }}">
-                        <td class="col-code">{{ \App\Support\Sku::principal($pedido->codigo) }}</td>
-                        <td style="font-weight: 600;">{{ $pedido->producto }}</td>
-                        <td style="color: var(--muted);">{{ $pedido->categoria ?: '—' }}</td>
-                        <td class="col-number">
-                            @if($conStock)
-                                <span style="background:#10b981;color:#fff;padding:2px 8px;border-radius:12px;font-size:0.75rem;font-weight:700;">{{ number_format((int) $pedido->stock_global) }}</span>
-                            @else
-                                <span style="color:#94a3b8;font-size:0.8rem;">0</span>
-                            @endif
-                        </td>
-                        <td class="col-number">
-                            <span style="background: {{ $pedido->frecuencia > 5 ? '#10b981' : '#e2e8f0' }}; color: {{ $pedido->frecuencia > 5 ? '#fff' : '#475569' }}; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; font-weight: 600;">{{ $pedido->frecuencia }}</span>
-                        </td>
-                        <td style="color: #64748b; font-size: 0.78rem;">{{ \Carbon\Carbon::parse($pedido->created_at)->diffForHumans() }}</td>
-                        <td>
-                            <div class="pedido-actions" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                                @if($pedido->estado === 'pendiente' || !$pedido->estado)
-                                    <button type="button" class="btn-atender js-pedido-comprado"
-                                        data-producto="{{ $pedido->producto }}"
-                                        style="padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; cursor: pointer; border: 1px solid #10b981; background: #10b981; color: white;">Comprado</button>
-                                    <button type="button" class="btn-eliminar js-pedido-fuera"
-                                        data-producto="{{ $pedido->producto }}"
-                                        style="padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; cursor: pointer; border: 1px solid #fecaca; background: #fff; color: #ef4444;">Fuera de mercado</button>
-                                @elseif($pedido->estado === 'comprado')
-                                    <span style="color: #10b981; font-weight: 600; font-size: 0.8rem;">✓ Comprado</span>
-                                @elseif($pedido->estado === 'fuera_de_mercado')
-                                    <span style="color: #ef4444; font-weight: 600; font-size: 0.8rem;">✗ Fuera de mercado</span>
-                                @endif
-                            </div>
-                        </td>
-                    </tr>
-                    @endforeach
-                </tbody>
-            </table>
+                        <table class="data-table qpedir-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 96px;">Código</th>
+                                    <th>Producto</th>
+                                    <th class="col-categoria" style="width: 108px;">Categoría</th>
+                                    <th class="col-number" style="width: 52px;">Stock</th>
+                                    <th class="col-number" style="width: 64px;">Pedidos</th>
+                                    <th style="width: 78px;">Fecha</th>
+                                    <th style="width: 148px;">Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($grupo['items'] as $pedido)
+                                @php $conStock = (int) ($pedido->stock_global ?? 0) > 0; @endphp
+                                <tr class="qpedir-row" data-grupo="{{ $grupo['key'] }}" data-filter="{{ strtolower($pedido->producto.' '.$pedido->codigo.' '.$pedido->categoria) }}" data-stock="{{ $conStock ? 'con' : 'sin' }}"
+                                    style="{{ $conStock ? 'background:#ecfdf5;' : '' }}">
+                                    <td class="col-code" title="{{ $pedido->codigo }}">{{ \App\Support\Sku::principal($pedido->codigo) }}</td>
+                                    <td class="col-producto" title="{{ $pedido->producto }}{{ $pedido->categoria ? ' · '.$pedido->categoria : '' }}">{{ $pedido->producto }}</td>
+                                    <td class="col-categoria" title="{{ $pedido->categoria }}">{{ $pedido->categoria ?: '—' }}</td>
+                                    <td class="col-number">
+                                        @if($conStock)
+                                            <span style="background:#10b981;color:#fff;padding:2px 8px;border-radius:12px;font-size:0.75rem;font-weight:700;">{{ number_format((int) $pedido->stock_global) }}</span>
+                                        @else
+                                            <span style="color:#94a3b8;font-size:0.8rem;">0</span>
+                                        @endif
+                                    </td>
+                                    <td class="col-number">
+                                        <span style="background: {{ $pedido->frecuencia > 5 ? '#10b981' : '#e2e8f0' }}; color: {{ $pedido->frecuencia > 5 ? '#fff' : '#475569' }}; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; font-weight: 600;">{{ $pedido->frecuencia }}</span>
+                                    </td>
+                                    <td style="color: #64748b; font-size: 0.78rem;">{{ \Carbon\Carbon::parse($pedido->created_at)->format('d/m/Y') }}</td>
+                                    <td>
+                                        <div class="pedido-actions">
+                                            @if($pedido->estado === 'pendiente' || !$pedido->estado)
+                                                <button type="button" class="btn-qpedir btn-qpedir-ok js-pedido-comprado" data-producto="{{ $pedido->producto }}">Comprado</button>
+                                                <button type="button" class="btn-qpedir btn-qpedir-no js-pedido-fuera" data-producto="{{ $pedido->producto }}" title="Fuera de mercado">Fuera</button>
+                                            @elseif($pedido->estado === 'comprado')
+                                                <span style="color: #10b981; font-weight: 600; font-size: 0.8rem;">Comprado</span>
+                                            @elseif($pedido->estado === 'fuera_de_mercado')
+                                                <span style="color: #ef4444; font-weight: 600; font-size: 0.8rem;">Fuera</span>
+                                            @endif
+                                        </div>
+                                    </td>
+                                </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
                     </div>
                 </section>
             @endforeach
@@ -277,8 +382,7 @@ table.data-table tbody tr.row-mala-distribucion:hover {
 
     <div id="modalQpedirReportes" hidden style="position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10000;align-items:center;justify-content:center;padding:16px;">
         <div style="background:#fff;border-radius:12px;max-width:420px;width:100%;padding:20px;box-shadow:0 20px 40px rgba(0,0,0,.15);" onclick="event.stopPropagation()">
-            <h3 style="margin:0 0 6px;font-size:1.05rem;">Reportes</h3>
-            <p class="muted" style="margin:0 0 14px;font-size:.85rem;">Descarga el listado o los gráficos de las solicitudes.</p>
+            <h3 style="margin:0 0 12px;font-size:1.05rem;">Reportes</h3>
             <form method="GET" action="{{ route('comprador.dashboard') }}" style="margin-bottom:14px;">
                 <input type="hidden" name="tab" value="qpedir">
                 <label style="display:block;font-size:.75rem;font-weight:700;color:#64748b;margin-bottom:4px;">Fecha de solicitud</label>
@@ -416,7 +520,7 @@ table.data-table tbody tr.row-mala-distribucion:hover {
             }
             if (e.target.id === 'modalComprado') hideModal(e.target);
             if (e.target.id === 'modalFueraMercado') hideModal(e.target);
-        });
+        }, true);
 
         // Si hubo error de validación, reabrir el modal correspondiente
         @if($errors->has('compra_proveedor') || $errors->has('fecha_compra'))
@@ -1933,7 +2037,7 @@ document.addEventListener('DOMContentLoaded', function () {
     abrirReportes?.addEventListener('click', showReportes);
     reportes?.addEventListener('click', function (e) {
         if (e.target === reportes || e.target.closest('.js-cerrar-reportes')) hideReportes();
-    });
+    }, true);
 
     const savedFilter = sessionStorage.getItem(filterKey);
     if (savedFilter !== null) {

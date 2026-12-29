@@ -251,6 +251,11 @@ class RequisicionExportService
         return $this->resolveSedeKeyInternal($displayOrKey);
     }
 
+    public function codigoExport(mixed $codigo): string
+    {
+        return $this->normalizarCodigo($codigo);
+    }
+
     private function resolveSedeKeyInternal(string $displayOrKey): ?string
     {
         foreach (config('inventario.display', []) as $key => $label) {

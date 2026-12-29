@@ -30,6 +30,10 @@ class DashboardController extends Controller
             'lastImport'    => Profiler::measure('DashboardController::index lastStockUpdate', fn() => $products->lastStockUpdate()),
             'chartData'     => $chartData,
             'estadoRequisiciones' => Profiler::measure('DashboardController::index estadoRequisicionesHoy', fn() => $stats->estadoRequisicionesHoy()),
+            'panel' => Profiler::measure('DashboardController::index panelGerencial', fn () => app(\App\Services\PanelGerencialService::class)->armar(
+                is_string($request->query('periodo')) ? $request->query('periodo') : null,
+                is_string($request->query('sede')) ? $request->query('sede') : null,
+            )),
         ]);
         Profiler::stop('DashboardController::index Blade render');
 

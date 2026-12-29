@@ -169,8 +169,11 @@ class EquipoNominaTest extends TestCase
             ->assertDontSee('01/08/2026 al 15/08/2026')
             ->assertSee('Nómina pendiente de pago')
             ->assertSee('Comisiones pendientes de pago')
-            ->assertDontSee('Ver nómina')
-            ->assertDontSee('Ver comisiones')
+            ->assertSee('Ver nómina')
+            ->assertSee('Ver comisiones')
+            ->assertSee('disabled', false)
+            ->assertDontSee(route('nomina.equipo.show', $this->calculado), false)
+            ->assertDontSee(route('nomina.equipo.comisiones', $this->calculado), false)
             ->assertDontSee('774.00');
 
         $this->get(route('nomina.equipo.show', $this->calculado))->assertForbidden();
@@ -191,9 +194,11 @@ class EquipoNominaTest extends TestCase
             ->get(route('nomina.equipo.index'))
             ->assertOk()
             ->assertSee('Ver nómina')
+            ->assertSee(route('nomina.equipo.show', $this->calculado), false)
             ->assertSee('774.00')
             ->assertSee('Comisiones pendientes de pago')
-            ->assertDontSee('Ver comisiones');
+            ->assertSee('Ver comisiones')
+            ->assertDontSee(route('nomina.equipo.comisiones', $this->calculado), false);
 
         $this->get(route('nomina.equipo.show', $this->calculado))
             ->assertOk()
@@ -235,7 +240,9 @@ class EquipoNominaTest extends TestCase
         $this->get(route('nomina.equipo.index'))
             ->assertOk()
             ->assertSee('Ver nómina')
-            ->assertSee('Ver comisiones');
+            ->assertSee('Ver comisiones')
+            ->assertSee(route('nomina.equipo.show', $this->calculado), false)
+            ->assertSee(route('nomina.equipo.comisiones', $this->calculado), false);
 
         $this->get(route('nomina.equipo.comisiones', $this->abierto))->assertNotFound();
         $this->get(route('nomina.comisiones.show', $this->calculado))->assertRedirect('/');

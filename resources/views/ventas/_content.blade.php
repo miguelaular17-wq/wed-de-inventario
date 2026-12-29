@@ -6,6 +6,30 @@
     @endif
 </div>
 
+@if (!empty($compararVisible))
+    @php
+        $sedeCmpLabel = config('inventario.display.'.($filters['comparar_sede'] ?? ''), $filters['comparar_sede'] ?? '');
+        $catReq = ($filters['categoria'] ?? 'Ninguno') !== 'Ninguno' ? $filters['categoria'] : 'Todas';
+        $subReq = ($filters['subcategoria'] ?? 'Ninguno') !== 'Ninguno' ? $filters['subcategoria'] : 'Todas';
+    @endphp
+    <div class="panel" style="margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+        <p class="muted" style="margin:0;">
+            Comparando con <strong>{{ $sedeCmpLabel }}</strong>:
+            {{ $compararTotal }} producto{{ $compararTotal === 1 ? '' : 's' }} con existencia en 0 aquí
+            y excedente allá. Solo se toma lo que {{ $sedeCmpLabel }} no necesita para su propia venta.
+        </p>
+        @if (($compararTotal ?? 0) > 0)
+            <a class="btn" href="{{ route('requisicion.form', [
+                'tipo_reporte' => 'comparacion',
+                'sede_origen' => $sedeCmpLabel,
+                'categoria' => $catReq,
+                'subcategoria' => $subReq,
+                'q' => $filters['q'] ?? '',
+            ]) }}">Hacer requisición completa</a>
+        @endif
+    </div>
+@endif
+
 <section class="table-section-full" data-tour="ventas-table">
     <div class="table-wrap table-wrap-full">
         <table class="data-table">
@@ -50,7 +74,15 @@
                         <td>{{ $row['opc'] ?: '—' }}</td>
                         <td>
                             @php $acc = $row['accion']; @endphp
-                            @if ($acc === 'HACER REQUISICION')
+                            @if (!empty($compararVisible))
+                                <a href="{{ route('requisicion.form', [
+                                    'tipo_reporte' => 'comparacion',
+                                    'sede_origen' => config('inventario.display.'.($filters['comparar_sede'] ?? ''), $filters['comparar_sede'] ?? ''),
+                                    'categoria' => $row['categoria'],
+                                    'subcategoria' => $row['subcategoria'],
+                                    'q' => $row['cod_centro'],
+                                ]) }}" class="tag req" title="Pedir este producto a la sede comparada, sin tocar lo que ella necesita vender">PEDIR {{ $row['sugerido'] }}</a>
+                            @elseif ($acc === 'HACER REQUISICION')
                                 <a href="{{ route('requisicion.form', [
                                     'tipo_reporte' => 'ventas',
                                     'sede_origen' => config('inventario.display.'.$row['op1'], $row['op1']),

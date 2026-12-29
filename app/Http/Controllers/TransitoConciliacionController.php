@@ -338,6 +338,10 @@ class TransitoConciliacionController extends Controller
 
     private function esComision(ConciliacionLinea $l): bool
     {
+        if ($this->classifier->esPagoProveedor($l->descripcion)) {
+            return false;
+        }
+
         return (bool) ($l->forzar_comision ?? false) || $this->classifier->esComision($l->descripcion, $l->banco);
     }
 

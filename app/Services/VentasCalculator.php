@@ -8,7 +8,7 @@ class VentasCalculator
 {
     private const STOCK_ORDER = ['JRZ', 'DORAL', 'VIRTUDES', 'ZAMORA', 'CENTRO', 'SAMBIL', 'TECNOHOUSE', 'BOLIVAR'];
 
-    public function calcular(Collection $products, string $sedeLocal, float $tiempoPronostico, bool $soloCompararDeposito = false): Collection
+    public function calcular(Collection $products, string $sedeLocal, float $tiempoPronostico, bool $soloCompararDeposito = false, ?string $sedeComparar = null): Collection
     {
         \App\Services\Profiler::start('VentasCalculator::calcular total');
         \App\Services\Profiler::record('VentasCalculator::calcular input', 0.0, count($products));
@@ -93,15 +93,38 @@ class VentasCalculator
         \App\Services\Profiler::stop('VentasCalculator::calcular map()', count($mapped));
         \App\Services\Profiler::record('VentasCalculator::calcular map() RAM', 0.0, count($mapped), $memDeltaMap);
 
-        // ── FILTER: depósito (sede 0 + vende + JRZ) o sugeridos insuficientes ─
+        // ── FILTER: comparación con una sede (solo excedente) o sugeridos insuficientes ─
         \App\Services\Profiler::start('VentasCalculator::calcular filter(sugerido_min)');
-        $result = $mapped->filter(function (array $row) use ($minSugerido, $soloCompararDeposito) {
-            if ($soloCompararDeposito) {
-                return VentasFilterService::esCompararDeposito($row);
+        $sedeCmp = $sedeComparar ?: ($soloCompararDeposito ? (string) config('inventario.sede_central', 'JRZ') : null);
+        $comparar = $soloCompararDeposito || ($sedeCmp !== null && $sedeCmp !== '');
+        $result = $mapped->filter(function (array $row) use ($minSugerido, $comparar, $sedeCmp, $tp) {
+            if ($comparar) {
+                return VentasFilterService::esCompararSede($row, (string) $sedeCmp, $tp);
             }
 
             return $row['accion'] === 'TIENE EXISTENCIA'
                 || (int) $row['sugerido'] >= $minSugerido;
+        })->map(function (array $row) use ($comparar, $sedeCmp, $tp) {
+            if (! $comparar) {
+                return $row;
+            }
+
+            $sede = (string) $sedeCmp;
+            $necesidad = VentasFilterService::necesidadLocal($row, $tp);
+            $excedente = VentasFilterService::excedenteSede($row, $sede, $tp);
+            $cantidad = min($necesidad, $excedente);
+            $display = config('inventario.display.'.$sede, $sede);
+
+            $row['sugerido_nec'] = $necesidad;
+            $row['sugerido'] = $cantidad;
+            $row['opc'] = $display;
+            $row['op1'] = $display;
+            $row['op2'] = '';
+            $row['comparar_sede'] = $sede;
+            $row['comparar_excedente'] = $excedente;
+            $row['req_tag'] = $excedente >= $necesidad ? 'req_ok' : 'req_parcial';
+
+            return $row;
         })->values();
         \App\Services\Profiler::stop('VentasCalculator::calcular filter(sugerido_min)', count($result));
 

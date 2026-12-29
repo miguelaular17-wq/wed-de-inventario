@@ -484,6 +484,42 @@
 
     $nav = app(\App\Services\AccesosService::class)->filtrarMenu($u, $nav);
 
+    $seccion = fn (string $label) => ['type' => 'section', 'label' => $label];
+    $tiendaLabels = ['Ventas', 'Mayor Demanda', 'Inventario tienda', 'Vencimientos', 'Stock tienda', 'Stock JRZ', 'Sacar etiquetas', 'Exportar', 'Catálogo Visual'];
+    $mapaAdmin = [
+        'Gerencial' => 'Dirección', 'Indicadores' => 'Dirección', 'Indicadores de incentivo' => 'Dirección', 'Dashboard' => 'Dirección', 'Mensajería' => 'Dirección', 'Tarjetas NFC' => 'Dirección',
+        'Sistema' => 'Operación', 'Compras' => 'Operación', 'Operación' => 'Operación', 'Marketing' => 'Operación', 'Servicio técnico' => 'Operación',
+        'Finanzas' => 'Finanzas', 'Contabilidad' => 'Finanzas', 'Tesorería' => 'Finanzas', 'Cobranza' => 'Finanzas', 'Estado de resultados' => 'Finanzas', 'Avances y cambios' => 'Finanzas',
+        'RRHH' => 'Personal', 'Metas' => 'Personal', 'Metas de tienda' => 'Personal', 'Nómina del equipo' => 'Personal',
+        'Ventas al mayor' => 'Otros', 'Insumos' => 'Otros',
+    ];
+    $ordenGrupos = [];
+    $porGrupo = [];
+    foreach ($nav as $item) {
+        $label = (string) ($item['label'] ?? '');
+        $grupo = '';
+        if ($isSedeStaff && session('sede_local')) {
+            $grupo = in_array($label, $tiendaLabels, true) ? 'Tienda' : 'Gestión';
+        } elseif ($u->role === 'admin' || $u->isGerente()) {
+            $grupo = $mapaAdmin[$label] ?? '';
+        }
+        if (! array_key_exists($grupo, $porGrupo)) {
+            $ordenGrupos[] = $grupo;
+            $porGrupo[$grupo] = [];
+        }
+        $porGrupo[$grupo][] = $item;
+    }
+    $conSecciones = [];
+    foreach ($ordenGrupos as $grupo) {
+        if ($grupo !== '') {
+            $conSecciones[] = $seccion($grupo);
+        }
+        foreach ($porGrupo[$grupo] as $item) {
+            $conSecciones[] = $item;
+        }
+    }
+    $nav = $conSecciones;
+
     $roleLabel = \App\Models\User::etiquetaRol($u->role);
     $nameParts = preg_split('/\s+/', trim($u->name)) ?: [];
     $initials = strtoupper(mb_substr($nameParts[0] ?? 'U', 0, 1) . mb_substr($nameParts[1] ?? '', 0, 1));
@@ -536,7 +572,9 @@
 
     <nav class="app-nav" data-tour="nav-main">
         @foreach($nav as $item)
-            @if($item['type'] === 'link')
+            @if(($item['type'] ?? '') === 'section')
+                <div class="nav-section">{{ $item['label'] }}</div>
+            @elseif($item['type'] === 'link')
                 <a
                     href="{{ $item['url'] }}"
                     class="nav-link {{ $item['active'] ? 'active' : '' }} {{ !empty($item['emphasis']) ? 'nav-link-emphasis' : '' }}"

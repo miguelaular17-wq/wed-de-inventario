@@ -28,10 +28,12 @@ class VentasFilterService
         }
 
         $accion = (string) ($filters['accion'] ?? '');
-        $compararDeposito = $accion === 'COMPARAR CON DEPOSITO';
+        $compararSede = self::esAccionComparar($accion);
+        $sedeComparar = (string) ($filters['comparar_sede'] ?? '');
+        $tpComparar = (float) ($filters['tiempo_pronostico'] ?? config('inventario.tiempo_pronostico_default', 15));
 
-        if ($compararDeposito) {
-            $out = $out->filter(fn (array $r) => self::esCompararDeposito($r));
+        if ($compararSede) {
+            $out = $out->filter(fn (array $r) => self::esCompararSede($r, $sedeComparar, $tpComparar));
         } elseif ($accion !== '' && $accion !== 'Ninguno' && $accion !== 'SIN VENTA') {
             $out = $out->filter(fn (array $r) => ($r['accion'] ?? '') === $accion);
         }
@@ -47,7 +49,7 @@ class VentasFilterService
 
         $reqOpc = (string) ($filters['req_opc'] ?? '');
         $reqColor = (string) ($filters['req_color'] ?? '');
-        $reqFiltersActive = ! $compararDeposito
+        $reqFiltersActive = ! $compararSede
             && ($accion === 'HACER REQUISICION' || $reqOpc !== '' || $reqColor !== '');
 
         if ($reqFiltersActive) {
@@ -66,8 +68,93 @@ class VentasFilterService
         return $out->values();
     }
 
+    public static function esAccionComparar(string $accion): bool
+    {
+        return in_array($accion, ['COMPARAR CON SEDE', 'COMPARAR CON DEPOSITO'], true);
+    }
+
+    /** Sedes con las que esta tienda puede comparar, sin incluirse a sí misma. */
+    public static function sedesComparables(string $sedeLocal): array
+    {
+        return collect(config('inventario.sedes_stock', []))
+            ->reject(fn ($sede) => $sede === $sedeLocal)
+            ->values()
+            ->all();
+    }
+
+    public static function sedeCompararDefault(string $sedeLocal): string
+    {
+        $central = (string) config('inventario.sede_central', 'JRZ');
+        $sedes = self::sedesComparables($sedeLocal);
+        if (in_array($central, $sedes, true)) {
+            return $central;
+        }
+
+        return $sedes[0] ?? $central;
+    }
+
+    public static function sedeCompararValida(?string $sede, string $sedeLocal): ?string
+    {
+        $sede = strtoupper(trim((string) $sede));
+        if ($sede === '') {
+            return null;
+        }
+
+        return in_array($sede, self::sedesComparables($sedeLocal), true) ? $sede : null;
+    }
+
+    /**
+     * Unidades que la otra sede puede ceder sin quedarse corta para su propia venta.
+     */
+    public static function excedenteSede(array $row, string $sede, float $tiempoPronostico): int
+    {
+        $tv = max((float) config('inventario.tiempo_venta_sede', 15), 1.0);
+        $tp = max($tiempoPronostico, 1.0);
+        $stock = (int) ($row['stocks'][$sede] ?? 0);
+        $venta = (float) ($row['ventas_internas'][$sede] ?? 0);
+        $demanda = ($venta / $tv) * $tp;
+
+        return max(0, (int) floor($stock - $demanda));
+    }
+
+    public static function necesidadLocal(array $row, float $tiempoPronostico): int
+    {
+        $tp = max($tiempoPronostico, 1.0);
+        $demanda = (((float) ($row['ventas_60d'] ?? 0)) / 60) * $tp;
+        $existencia = (int) ($row['existencia'] ?? 0);
+
+        return max(0, (int) round($demanda - $existencia));
+    }
+
+    /** Lo que se puede pedir: la necesidad local, sin pasar el excedente de la otra sede. */
+    public static function cantidadComparar(array $row, string $sede, float $tiempoPronostico): int
+    {
+        return min(
+            self::necesidadLocal($row, $tiempoPronostico),
+            self::excedenteSede($row, $sede, $tiempoPronostico)
+        );
+    }
+
+    /**
+     * Vende en la sede, existencia local en 0 y la sede comparada tiene excedente
+     * después de reservar lo que ella misma necesita vender.
+     */
+    public static function esCompararSede(array $row, string $sede, float $tiempoPronostico): bool
+    {
+        if ($sede === '') {
+            return false;
+        }
+
+        $vende = ((float) ($row['venta'] ?? 0)) > 0 || ((float) ($row['ventas_60d'] ?? 0)) > 0;
+
+        return $vende
+            && (int) ($row['existencia'] ?? 0) === 0
+            && self::cantidadComparar($row, $sede, $tiempoPronostico) > 0;
+    }
+
     /**
      * Vende en la sede, existencia local en 0 y el depósito (JRZ) tiene stock.
+     * Se mantiene para la requisición personalizada, que compara contra el depósito.
      */
     public static function esCompararDeposito(array $row): bool
     {
@@ -128,7 +215,7 @@ class VentasFilterService
         return collect(config('inventario.acciones'))
             ->reject(fn ($a) => $a === 'SIN VENTA')
             ->prepend('Ninguno')
-            ->push('COMPARAR CON DEPOSITO')
+            ->push('COMPARAR CON SEDE')
             ->values()
             ->all();
     }

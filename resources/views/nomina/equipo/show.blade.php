@@ -12,7 +12,7 @@
     <div class="panel-header-flex">
         <div>
             <a href="{{ route('nomina.equipo.index') }}" class="muted" style="font-size:.82rem;">← Nómina del equipo</a>
-            <h1 style="margin:4px 0 0;">Quincena {{ $periodo->etiqueta }}</h1>
+            <h1 style="margin:4px 0 0;">Quincena {{ $periodo->fecha_inicio?->format('d/m/Y') }} al {{ $periodo->fecha_fin?->format('d/m/Y') }}</h1>
             <p class="muted" style="margin:4px 0 0;">Tú y personal a tu cargo · Estado: <strong>{{ $periodo->estado }}</strong></p>
         </div>
         <div>

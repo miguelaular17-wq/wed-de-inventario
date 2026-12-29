@@ -38,7 +38,8 @@ class ConciliacionAutoMatcher
         if ($tieneCompraDivisa) {
             $lineas_pendientes = $lineas_pendientes->whereNull('compra_divisa_id');
         }
-        $lineas_pendientes = $lineas_pendientes->values();
+        $lineas_pendientes = app(LiqExtractoDuplicadas::class)
+            ->sinCopiasDeConciliadas($lineas_pendientes->values());
         if ($lineas_pendientes->count() === 0) {
             return 0;
         }
@@ -330,10 +331,11 @@ class ConciliacionAutoMatcher
 
         return $q->limit(200)->get()
             ->filter(function (ConciliacionLinea $linea) use ($movimiento, $montos, $matcher, $classifier) {
-                if (! $linea->esCargo() || $linea->forzar_comision) {
+                if (! $linea->esCargo()) {
                     return false;
                 }
-                if ($classifier->esComision($linea->descripcion, $linea->banco)) {
+                if (! $classifier->esPagoProveedor($linea->descripcion)
+                    && ($linea->forzar_comision || $classifier->esComision($linea->descripcion, $linea->banco))) {
                     return false;
                 }
                 if (! $matcher->mismoTitular($linea->titular, $movimiento->titular ?? null, $linea->banco, $movimiento->banco ?? null)) {

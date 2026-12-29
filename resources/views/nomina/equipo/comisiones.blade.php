@@ -20,7 +20,7 @@
     <div class="panel-header-flex">
         <div>
             <a href="{{ route('nomina.equipo.index') }}" class="muted" style="font-size:.82rem;">← Nómina del equipo</a>
-            <h1 style="margin:4px 0 0;">Comisiones {{ $periodo->etiqueta }}</h1>
+            <h1 style="margin:4px 0 0;">Comisiones {{ $periodo->fecha_inicio?->format('d/m/Y') }} al {{ $periodo->fecha_fin?->format('d/m/Y') }}</h1>
             <p class="muted" style="margin:4px 0 0;">
                 Tú y personal a tu cargo · Pago {{ $periodo->fecha_pago_comision?->format('d/m/Y') ?: $periodo->fecha_fin?->copy()->addDays(3)->format('d/m/Y') }}
             </p>

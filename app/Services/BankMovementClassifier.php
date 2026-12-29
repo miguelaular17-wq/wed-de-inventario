@@ -116,6 +116,17 @@ class BankMovementClassifier
         return false;
     }
 
+    /** Cargo del extracto por un pago a proveedores (PAGO PROVE EDI), no la comisión del banco. */
+    public function esPagoProveedor(?string $descripcion): bool
+    {
+        $desc = mb_strtolower(trim((string) $descripcion), 'UTF-8');
+        if ($desc === '' || str_contains($desc, 'contraprestacion')) {
+            return false;
+        }
+
+        return str_contains($desc, 'pago prove');
+    }
+
     public function esComision(?string $descripcion, ?string $banco = null): bool
     {
         if ($this->esCompraDivisas($descripcion) || $this->esPagoCredito($descripcion)) {
@@ -124,6 +135,18 @@ class BankMovementClassifier
 
         $desc = mb_strtolower(trim((string) $descripcion), 'UTF-8');
         if ($desc === '') {
+            return false;
+        }
+
+        // El pago al proveedor no es la comisión. La comisión de Banesco es la contraprestación.
+        if ($this->esPagoProveedor($descripcion)) {
+            return false;
+        }
+
+        // Transferencias de Banesco ("TRF CR INM 0191 J085248382 HAFRAN SERVICIOS", "TRFMB 0134 …"):
+        // lo que sigue al RIF es el nombre del cliente, aunque diga "servicios" o "mantenimiento".
+        // La comisión de esas transferencias empieza por "COM TRF".
+        if (preg_match('/^trf(?:\s+cr\s+inm|\.?\s*[mo]b)\s+\d{4}\b/u', $desc) === 1) {
             return false;
         }
 

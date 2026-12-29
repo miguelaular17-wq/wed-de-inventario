@@ -38,6 +38,17 @@ class BankMovementClassifierTest extends TestCase
         $this->assertTrue($this->classifier->esComision('SERVICIO USO PUNTO'));
     }
 
+    public function test_transferencia_banesco_no_es_comision_por_el_nombre_del_cliente(): void
+    {
+        $this->assertFalse($this->classifier->esComision('TRF CR INM 0191 J085248382 HAFRAN SERVICIOS', 'BANESCO'));
+        $this->assertFalse($this->classifier->esComision('TRF CR INM 0163 J507666883 MULTISERVICIOS Y', 'BANESCO'));
+        $this->assertFalse($this->classifier->esComision('TRFMB 0134 J085075151 MANTENIMIENTO XYZ 4025', 'BANESCO'));
+        $this->assertFalse($this->classifier->esComision('TRF.MB 0134 J312867043 SERVICIOS XYZ 3470'));
+        $this->assertFalse($this->classifier->esComision('TRFOB 0172 J401722296 ADMINISTRACION XYZ 4025', 'BANESCO'));
+        $this->assertTrue($this->classifier->esComision('COM TRF CRINMOB', 'BANESCO'));
+        $this->assertTrue($this->classifier->esComision('Mant y Serv Aplic 376382731226', 'BANESCO'));
+    }
+
     public function test_bnc_grupo_jrz_no_trata_el_lote_pos_ni_la_transferencia_como_comision(): void
     {
         $this->assertFalse($this->classifier->esComision(
@@ -63,6 +74,11 @@ class BankMovementClassifierTest extends TestCase
         $this->assertTrue($this->classifier->esComision("\tCom Banesco Pago Movil", 'BANESCO'));
         $this->assertFalse($this->classifier->esComision('Banesco Pago Movil', 'BANESCO'));
         $this->assertFalse($this->classifier->esComision('TRANSF ENTRE CTAS BM PERS JURIDICA', 'MERCANTIL'));
+        $this->assertFalse($this->classifier->esComision('PAGO PROVE EDI 00000110', 'BANESCO'));
+        $this->assertFalse($this->classifier->esComision('PAGO PROVE /EDI 00000110', 'BANESCO'));
+        $this->assertTrue($this->classifier->esPagoProveedor('PAGO PROVE EDI 00000110'));
+        $this->assertTrue($this->classifier->esComision('CONTRAPRESTACION PAGO PROVEEDORES', 'BANESCO'));
+        $this->assertFalse($this->classifier->esPagoProveedor('CONTRAPRESTACION PAGO PROVEEDORES'));
     }
 
     public function test_compra_intervencion_es_compra_divisas_no_comision(): void

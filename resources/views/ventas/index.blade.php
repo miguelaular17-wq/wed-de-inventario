@@ -54,7 +54,17 @@
         <select name="accion" id="accion-select">
             @foreach ($accionesCombo as $acc)
                 <option value="{{ $acc }}" @selected($filters['accion'] === $acc)>
-                    {{ $acc === 'Ninguno' ? 'Todas' : ($acc === 'COMPARAR CON DEPOSITO' ? 'Comparar con depósito' : $acc) }}
+                    {{ $acc === 'Ninguno' ? 'Todas' : ($acc === 'COMPARAR CON SEDE' ? 'Comparar con sede' : $acc) }}
+                </option>
+            @endforeach
+        </select>
+    </div>
+    <div class="field comparar-filter" @if(empty($compararVisible)) style="display:none" @endif>
+        <label for="comparar-sede">Sede a comparar</label>
+        <select name="comparar_sede" id="comparar-sede">
+            @foreach ($sedesComparables as $sedeCmp)
+                <option value="{{ $sedeCmp }}" @selected(($filters['comparar_sede'] ?? '') === $sedeCmp)>
+                    {{ config('inventario.display.'.$sedeCmp, $sedeCmp) }}
                 </option>
             @endforeach
         </select>
@@ -93,6 +103,8 @@
     const syncInterval = @json((int) config('inventario.sync_interval_ms', 60000));
     const cat = document.getElementById('categoria-select');
     const sub = document.getElementById('subcategoria-select');
+    const accion = document.getElementById('accion-select');
+    const compararWrap = document.querySelector('.comparar-filter');
 
     if (cat && sub) {
         function updateSubDisabled() {
@@ -100,6 +112,12 @@
         }
         updateSubDisabled();
         cat.addEventListener('change', updateSubDisabled);
+    }
+
+    if (accion && compararWrap) {
+        accion.addEventListener('change', function () {
+            compararWrap.style.display = accion.value === 'COMPARAR CON SEDE' ? '' : 'none';
+        });
     }
 
     let since = @json($stockUpdatedAt);

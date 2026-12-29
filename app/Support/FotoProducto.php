@@ -11,10 +11,86 @@ class FotoProducto
 
     public const SIN_IMAGEN = self::BASE.'no-image.jpg';
 
+    /** Miniatura para listados: la tarjeta mide unos 150 px, así que 280 px alcanza y pesa mucho menos. */
+    public static function miniatura(string $url, int $lado = 280, int $calidad = 45): string
+    {
+        $url = trim($url);
+        if ($url === '' || ! str_contains($url, '/storage/v1/object/public/')) {
+            return $url;
+        }
+
+        $thumb = str_replace('/storage/v1/object/public/', '/storage/v1/render/image/public/', $url);
+        $thumb .= (str_contains($thumb, '?') ? '&' : '?').'width='.$lado.'&height='.$lado.'&resize=contain&quality='.$calidad;
+
+        return $thumb;
+    }
+
     /** URL sin extensión: se le agrega «.jpg» o «.png». */
     public static function base(?string $codigo): string
     {
         return self::BASE.rawurlencode(self::codigoPrincipal($codigo));
+    }
+
+    /**
+     * URLs a probar, en orden. El bucket rechaza «#» en el nombre, y varias fotos
+     * quedaron guardadas sin ese signo o bajo un código alterno.
+     *
+     * @return list<string>
+     */
+    public static function candidatas(?string $codigo, ?string $urlGuardada = null): array
+    {
+        $urls = [];
+        $guardada = trim((string) $urlGuardada);
+        if ($guardada !== '' && ! str_contains($guardada, 'no-image')) {
+            $sinHash = self::sinHashEnArchivo($guardada);
+            if ($sinHash !== $guardada && $sinHash !== '') {
+                $urls[] = $sinHash;
+            }
+            $urls[] = self::urlVisible($guardada);
+        }
+
+        foreach (self::codigos($codigo) as $parte) {
+            foreach (array_unique([$parte, ltrim($parte, '#')]) as $nombre) {
+                if ($nombre === '') {
+                    continue;
+                }
+                $base = self::BASE.rawurlencode($nombre);
+                $urls[] = $base.'.jpg';
+                $urls[] = $base.'.png';
+            }
+        }
+
+        $urls[] = self::SIN_IMAGEN;
+
+        return array_values(array_unique($urls));
+    }
+
+    /** @return list<string> */
+    public static function codigos(?string $codigo): array
+    {
+        $partes = preg_split('#[/\s]+#', (string) $codigo) ?: [];
+        $out = [];
+        foreach ($partes as $parte) {
+            $parte = trim($parte);
+            if ($parte !== '' && ! in_array($parte, $out, true)) {
+                $out[] = $parte;
+            }
+        }
+
+        return $out;
+    }
+
+    /** El «#» en la ruta lo toma el navegador como ancla y no pide el archivo. */
+    public static function urlVisible(string $url): string
+    {
+        return str_replace('#', '%23', $url);
+    }
+
+    public static function sinHashEnArchivo(string $url): string
+    {
+        $limpia = preg_replace('~/imagenes/(?:%23|#)~', '/imagenes/', $url);
+
+        return is_string($limpia) ? $limpia : $url;
     }
 
     /** Primer tramo del código («A / B» o «A B» → «A»): el nombre de la foto en el bucket. */

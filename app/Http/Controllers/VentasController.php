@@ -59,13 +59,25 @@ class VentasController extends Controller
 
         $tp = (float) $request->session()->get('tiempo_pronostico', config('inventario.tiempo_pronostico_default'));
 
+        $accion = (string) $request->query('accion', 'Ninguno');
+        if ($accion === 'COMPARAR CON DEPOSITO') {
+            $accion = 'COMPARAR CON SEDE';
+        }
+        $comparar = VentasFilterService::esAccionComparar($accion);
+        $sedeComparar = $comparar
+            ? (VentasFilterService::sedeCompararValida((string) $request->query('comparar_sede', ''), $sede)
+                ?? VentasFilterService::sedeCompararDefault($sede))
+            : '';
+
         $filterInput = [
             'q' => trim((string) $request->query('q', '')),
             'categoria' => (string) $request->query('categoria', 'Ninguno'),
             'subcategoria' => (string) $request->query('subcategoria', 'Ninguno'),
-            'accion' => (string) $request->query('accion', 'Ninguno'),
+            'accion' => $accion,
             'req_opc' => (string) $request->query('req_opc', 'Todos'),
             'req_color' => (string) $request->query('req_color', 'Todos'),
+            'comparar_sede' => $sedeComparar,
+            'tiempo_pronostico' => $tp,
         ];
 
         \App\Services\Profiler::start('VentasController::buildIndexData loadForSede');
@@ -92,17 +104,13 @@ class VentasController extends Controller
         }
         \App\Services\Profiler::stop('VentasController::buildIndexData filter');
 
-        $soloCompararDeposito = $filterInput['accion'] === 'COMPARAR CON DEPOSITO';
-
         \App\Services\Profiler::start('VentasController::buildIndexData ventas->calcular');
-        $calculated = $this->ventas->calcular($products, $sede, $tp, $soloCompararDeposito);
+        $calculated = $this->ventas->calcular($products, $sede, $tp, $comparar, $comparar ? $sedeComparar : null);
         \App\Services\Profiler::stop('VentasController::buildIndexData ventas->calcular');
         
         \App\Services\Profiler::start('VentasController::buildIndexData filters->apply & paginate');
-        $rows = $this->paginateCollection(
-            $this->filters->apply($calculated, $filterInput),
-            $request
-        );
+        $filtered = $this->filters->apply($calculated, $filterInput);
+        $rows = $this->paginateCollection($filtered, $request);
         \App\Services\Profiler::stop('VentasController::buildIndexData filters->apply & paginate');
         
         \App\Services\Profiler::start('VentasController::buildIndexData prepare return');
@@ -119,6 +127,9 @@ class VentasController extends Controller
             'accionesCombo' => $this->filters->accionesCombo(),
             'sedesOpc' => $this->filters->sedesOpc($calculated),
             'reqFiltersVisible' => $filterInput['accion'] === 'HACER REQUISICION',
+            'compararVisible' => $comparar,
+            'sedesComparables' => VentasFilterService::sedesComparables($sede),
+            'compararTotal' => $filtered->count(),
             'tiempoPronostico' => (int) $tp,
             'minimoInv' => (int) config('inventario.minimo_inv_solicitar', 6),
             'sedesStock' => collect(config('inventario.sedes_stock'))

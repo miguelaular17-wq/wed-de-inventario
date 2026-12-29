@@ -61,4 +61,23 @@ class LiqExtractoDuplicadasTest extends TestCase
         $this->assertSame([$otra->id], $filtradas->pluck('id')->all());
         $this->assertSame([$dup->id => $ok->id], $svc->idsCopiaDeConciliada(collect([$dup, $otra])));
     }
+
+    public function test_copia_con_ceros_en_la_referencia_tambien_se_oculta(): void
+    {
+        $base = [
+            'banco' => 'BANESCO',
+            'titular' => 'GRUPO JRZ',
+            'fecha' => '2026-08-03',
+            'descripcion' => 'PAGO PROVE /EDI 00000079',
+            'monto' => 149758.00,
+            'tipo' => 'cargo',
+        ];
+        $ok = ConciliacionLinea::create($base + ['referencia' => '79', 'estado' => 'conciliado', 'flujo_caja_id' => 429]);
+        $dup = ConciliacionLinea::create($base + ['referencia' => '00000000079', 'estado' => 'pendiente']);
+
+        $svc = app(LiqExtractoDuplicadas::class);
+
+        $this->assertSame([$dup->id => $ok->id], $svc->idsCopiaDeConciliada(collect([$dup])));
+        $this->assertTrue($svc->sinCopiasDeConciliadas(collect([$dup]))->isEmpty());
+    }
 }

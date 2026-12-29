@@ -32,6 +32,7 @@
         <select name="tipo_reporte" id="tipo_reporte">
             <option value="ventas" @selected(($tipoReporte ?? 'ventas') === 'ventas')>Requisición automática (ventas)</option>
             <option value="mayor_demanda" @selected(($tipoReporte ?? '') === 'mayor_demanda')>Requisición por mayor demanda</option>
+            <option value="comparacion" @selected(($tipoReporte ?? '') === 'comparacion')>Requisición de la comparación</option>
             <option value="personalizada" @selected(($tipoReporte ?? '') === 'personalizada')>Requisición personalizada (manual)</option>
             <option value="hechas" @selected(($tipoReporte ?? '') === 'hechas')>Requisiciones ya hechas</option>
         </select>
@@ -41,6 +42,12 @@
 @if(($tipoReporte ?? 'ventas') === 'ventas')
     <p class="muted" style="margin:0 0 16px;">
         Genera dos CSV (punto y coma y coma) y <strong>aplica movimiento de stock</strong> al exportar. Clic en un producto para excluirlo del reporte.
+    </p>
+@elseif(($tipoReporte ?? '') === 'comparacion')
+    <p class="muted" style="margin:0 0 16px;">
+        Requisición completa de lo que salió al comparar con la sede origen.
+        La cantidad no supera el excedente de esa sede, así que su propia venta queda cubierta.
+        Al exportar se <strong>aplica el movimiento de stock</strong>. Clic en un producto para excluirlo.
     </p>
 @elseif(($tipoReporte ?? 'ventas') === 'mayor_demanda')
     <p class="muted" style="margin:0 0 16px;">
@@ -101,12 +108,17 @@
 
 <form id="filters-form" method="GET" action="{{ route('requisicion.form') }}" class="export-filters-form" data-auto-filter data-auto-filter-delay="400" data-auto-filter-preserve="exclude_codes" data-tour="export-filters">
     <input type="hidden" name="tipo_reporte" value="{{ $tipoReporte ?? 'ventas' }}">
+    @if(($tipoReporte ?? '') === 'comparacion')
+        <input type="hidden" name="q" value="{{ $compararQ ?? '' }}">
+    @endif
 
     <div class="filter-bar filter-row-main @if(($tipoReporte ?? 'ventas') === 'personalizada') filter-row-standalone @endif">
         <div class="field">
             <label for="sede_origen">Sede origen</label>
             <select name="sede_origen" id="sede_origen" required>
+                @if(($tipoReporte ?? '') !== 'comparacion')
                 <option value="Todas" @selected($selectedSedeOrigen === 'Todas')>Todas las sedes</option>
+                @endif
                 @foreach ($sedesOrigen as $origen)
                     <option value="{{ config('inventario.display.'.$origen, $origen) }}" @selected($selectedSedeOrigen === config('inventario.display.'.$origen, $origen))>
                         {{ config('inventario.display.'.$origen, $origen) }}
@@ -134,7 +146,7 @@
         </div>
     </div>
 
-    @if(($tipoReporte ?? 'ventas') !== 'personalizada')
+    @if(! in_array($tipoReporte ?? 'ventas', ['personalizada', 'comparacion'], true))
     <div class="filter-options-row">
         <label class="option-toggle">
             <input type="checkbox" name="incluir_parcial" value="1" @checked(request()->boolean('incluir_parcial'))>
@@ -242,6 +254,9 @@
     <input type="hidden" name="categoria" value="{{ $selectedCategoria }}">
     <input type="hidden" name="subcategoria" value="{{ $selectedSubcategoria }}">
     <input type="hidden" name="incluir_parcial" value="{{ request()->boolean('incluir_parcial') ? 1 : 0 }}">
+    @if(($tipoReporte ?? '') === 'comparacion')
+        <input type="hidden" name="q" value="{{ $compararQ ?? '' }}">
+    @endif
     <input type="hidden" name="excluir_categorias" id="export-excluir-categorias" value="{{ ($excluirCategorias ?? false) ? 1 : 0 }}">
     @foreach ($excludeCategories as $excludedCategory)
         <input type="hidden" name="exclude_categories[]" value="{{ $excludedCategory }}">

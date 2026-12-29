@@ -180,6 +180,23 @@
     margin-bottom: 4px;
 }
 .tag-sm { font-size: 0.72rem !important; padding: 2px 7px !important; }
+.product-card-foto {
+    height: 148px;
+    margin: -4px -4px 12px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+.product-card-foto img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
 .btn-undo-tag:hover {
     color: #ef4444 !important;
     transform: scale(1.2);
@@ -189,6 +206,27 @@
 
 @push('scripts')
 <script>
+window.siguienteFotoRequisicion = function (img) {
+    let fotos = [];
+    let miniaturas = [];
+    try { fotos = JSON.parse(img.dataset.fotos || '[]'); } catch (e) { fotos = []; }
+    try { miniaturas = JSON.parse(img.dataset.miniaturas || '[]'); } catch (e) { miniaturas = []; }
+    const indice = Number(img.dataset.indice || 0);
+    if (img.dataset.paso !== 'original' && fotos[indice]) {
+        img.dataset.paso = 'original';
+        img.src = fotos[indice];
+        return;
+    }
+    const siguiente = indice + 1;
+    if (siguiente >= fotos.length) {
+        img.onerror = null;
+        return;
+    }
+    img.dataset.indice = String(siguiente);
+    img.dataset.paso = 'mini';
+    img.src = miniaturas[siguiente] || fotos[siguiente];
+};
+
 (function () {
     const syncInterval = @json((int) config('inventario.sync_interval_ms', 60000));
     const modal        = document.getElementById('modal-manual');
@@ -316,8 +354,10 @@
             card.dataset.producto + ' · ' + currentCod;
             
         const imgEl = document.getElementById('modal-producto-img');
-        if (card.dataset.imagen) {
-            imgEl.src = card.dataset.imagen;
+        const fotoCard = card.querySelector('.product-card-foto img');
+        const fotoSrc = (fotoCard && fotoCard.currentSrc) || card.dataset.imagen || '';
+        if (fotoSrc) {
+            imgEl.src = fotoSrc;
             imgEl.style.display = 'block';
         } else {
             imgEl.style.display = 'none';

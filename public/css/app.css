@@ -181,7 +181,26 @@ body {
     min-width: 0;
     padding: 10px 10px 18px;
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255,255,255,.28) transparent;
 }
+
+.app-nav::-webkit-scrollbar { width: 6px; }
+.app-nav::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,.28);
+    border-radius: 99px;
+}
+
+.nav-section {
+    margin: 12px 10px 2px;
+    font-size: .66rem;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,.48);
+}
+
+.nav-section:first-child { margin-top: 2px; }
 
 .nav-item-icon {
     width: 18px;
@@ -212,18 +231,25 @@ body {
 .nav-link span {
     flex: 1;
     min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.25;
 }
 
 .nav-link:hover,
-.nav-link.active,
 .nav-drop.is-current > .nav-drop-btn {
     opacity: 1;
-    background: rgba(255,255,255,.16);
+    background: rgba(255,255,255,.14);
     text-decoration: none;
 }
+
+.nav-link.active {
+    opacity: 1;
+    background: #fff;
+    color: #163a70;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.nav-link.active .nav-item-icon { opacity: 1; }
 
 .nav-link-emphasis {
     background: rgba(255,255,255,.12);
@@ -251,13 +277,14 @@ body {
     display: none;
     position: static;
     min-width: 0;
-    background: rgba(0,0,0,.14);
+    background: rgba(0,0,0,.16);
     color: #fff;
     border: 0;
-    border-radius: 10px;
+    border-left: 2px solid rgba(255,255,255,.28);
+    border-radius: 0 10px 10px 0;
     box-shadow: none;
-    padding: 4px;
-    margin: 2px 0 6px 8px;
+    padding: 4px 4px 4px 6px;
+    margin: 2px 0 8px 18px;
     z-index: auto;
 }
 
@@ -283,10 +310,15 @@ body {
     height: 15px;
 }
 
-.app-sidebar .nav-drop-menu a:hover,
-.app-sidebar .nav-drop-menu a.active {
+.app-sidebar .nav-drop-menu a:hover {
     background: rgba(255,255,255,.14);
     color: #fff;
+}
+
+.app-sidebar .nav-drop-menu a.active {
+    background: #fff;
+    color: #163a70;
+    font-weight: 700;
 }
 
 .app-sidebar .nav-subgroup {
@@ -661,7 +693,8 @@ body {
 
     .sidebar-collapsed .app-sidebar .nav-link > span,
     .sidebar-collapsed .app-sidebar .nav-chevron,
-    .sidebar-collapsed .app-sidebar .nav-drop-menu {
+    .sidebar-collapsed .app-sidebar .nav-drop-menu,
+    .sidebar-collapsed .app-sidebar .nav-section {
         display: none !important;
     }
 

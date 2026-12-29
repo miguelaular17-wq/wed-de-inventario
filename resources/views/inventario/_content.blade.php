@@ -24,13 +24,28 @@
                 $hasManual    = !empty($manualesList);
                 $hasPendiente = $row['manual_pendiente'] ?? false;
             @endphp
+            @php
+                $fotos = \App\Support\FotoProducto::candidatas($row['cod_centro'], $row['url_imagen'] ?? '');
+                $miniaturas = array_map(fn ($url) => \App\Support\FotoProducto::miniatura($url), $fotos);
+                $fotoSrc = $miniaturas[0];
+            @endphp
             <article class="product-card {{ $hasManual ? 'has-manual' : '' }}"
                 data-codigo="{{ $row['cod_centro'] }}"
                 data-producto="{{ e($row['producto']) }}"
-                data-imagen="{{ $row['url_imagen'] ?? '' }}"
+                data-imagen="{{ $fotoSrc }}"
                 data-origen-manual="{{ $row['origen_manual'] ?? '' }}"
                 data-cantidad-manual="{{ $row['cantidad_manual'] ?? 0 }}"
                 data-manuales-list="{{ e(json_encode($manualesList)) }}">
+                <div class="product-card-foto">
+                    <img src="{{ $fotoSrc }}"
+                         alt="{{ $row['producto'] }}"
+                         loading="lazy"
+                         data-fotos='@json($fotos)'
+                         data-miniaturas='@json($miniaturas)'
+                         data-indice="0"
+                         data-paso="mini"
+                         onerror="window.siguienteFotoRequisicion && window.siguienteFotoRequisicion(this)">
+                </div>
                 <div class="code">{{ \App\Support\Sku::principal($row['cod_centro']) }}</div>
                 <div class="name">{{ $row['producto'] }}</div>
                 <div class="stock-pills">

@@ -236,7 +236,10 @@ class FinanzasController extends Controller
                     UPPER(TRIM(COALESCE(titular, ''))),
                     fecha::date,
                     ROUND(monto::numeric, 2),
-                    COALESCE(referencia, ''),
+                    CASE WHEN COALESCE(referencia, '') ~ '^[0-9]+$'
+                        THEN COALESCE(NULLIF(LTRIM(referencia, '0'), ''), '0')
+                        ELSE COALESCE(referencia, '')
+                    END,
                     COALESCE(descripcion, ''),
                     COALESCE(tipo, '')
                 ) id
@@ -248,7 +251,10 @@ class FinanzasController extends Controller
                 UPPER(TRIM(COALESCE(titular, ''))),
                 fecha::date,
                 ROUND(monto::numeric, 2),
-                COALESCE(referencia, ''),
+                CASE WHEN COALESCE(referencia, '') ~ '^[0-9]+$'
+                    THEN COALESCE(NULLIF(LTRIM(referencia, '0'), ''), '0')
+                    ELSE COALESCE(referencia, '')
+                END,
                 COALESCE(descripcion, ''),
                 COALESCE(tipo, ''),
                 CASE WHEN estado = 'conciliado' THEN 0 ELSE 1 END,
@@ -2071,6 +2077,7 @@ class FinanzasController extends Controller
         $this->marcarTrasladosConSalidaConciliados($matcherRepair, $repararDesde, $repararHasta);
         $this->reasignarGastosVaciosAlEgresoReal($matcherRepair, $repararDesde, $repararHasta);
         app(\App\Services\Conciliacion\ComisionPagoMovilBanesco::class)->marcar($repararDesde, $repararHasta);
+        $this->quitarComisionDePagosProveedor($repararDesde, $repararHasta);
 
         // 4. Clasificar comisiones bancarias y compras de divisas del extracto
         $classifier = app(\App\Services\BankMovementClassifier::class);
@@ -2272,8 +2279,9 @@ class FinanzasController extends Controller
 
             // Separar comisiones, compras de divisas, pago de crédito y normales
             $lineas_comisiones = $lineas_banco->filter(
-                fn ($l) => (bool) ($l->forzar_comision ?? false)
-                    || $classifier->esComision($l->descripcion, $bk)
+                fn ($l) => ! $classifier->esPagoProveedor($l->descripcion)
+                    && ((bool) ($l->forzar_comision ?? false)
+                        || $classifier->esComision($l->descripcion, $bk))
             );
             $lineas_compra_divisas = $lineas_banco
                 ->diff($lineas_comisiones)
@@ -3747,6 +3755,9 @@ class FinanzasController extends Controller
         if (! \Illuminate\Support\Facades\Schema::hasColumn('conciliacion_lineas', 'forzar_comision')) {
             return back()->with('error', 'Falta migrar la columna forzar_comision. Ejecuta: php artisan migrate');
         }
+        if (app(\App\Services\BankMovementClassifier::class)->esPagoProveedor($linea->descripcion)) {
+            return back()->with('error', 'Ese movimiento es un pago a proveedores, no una comisión.');
+        }
 
         $linea->forzar_comision = true;
         $linea->save();
@@ -4313,7 +4324,7 @@ class FinanzasController extends Controller
                 strtoupper(trim((string) ($l->titular ?? ''))),
                 $l->fecha instanceof \DateTimeInterface ? $l->fecha->format('Y-m-d') : substr((string) $l->fecha, 0, 10),
                 number_format(round((float) $l->monto, 2), 2, '.', ''),
-                (string) ($l->referencia ?? ''),
+                $this->referenciaSinCeros((string) ($l->referencia ?? '')),
                 (string) ($l->descripcion ?? ''),
                 (string) ($l->tipo ?? ''),
             ]))
@@ -4322,6 +4333,16 @@ class FinanzasController extends Controller
                 (int) $l->id,
             ])
             ->values();
+    }
+
+    private function referenciaSinCeros(string $referencia): string
+    {
+        $referencia = trim($referencia);
+        if ($referencia !== '' && ctype_digit($referencia)) {
+            return ltrim($referencia, '0') ?: '0';
+        }
+
+        return $referencia;
     }
 
     /** Por encima de esta cantidad de filas, la sección del PDF se muestra resumida por día. */
@@ -4428,8 +4449,9 @@ class FinanzasController extends Controller
         });
 
         $lineas_comisiones = $lineas_banco->filter(
-            fn ($l) => (bool) ($l->forzar_comision ?? false)
-                || $classifier->esComision($l->descripcion, $bk_req)
+            fn ($l) => ! $classifier->esPagoProveedor($l->descripcion)
+                && ((bool) ($l->forzar_comision ?? false)
+                    || $classifier->esComision($l->descripcion, $bk_req))
         );
         $lineas_compra_divisas = $lineas_banco
             ->diff($lineas_comisiones)
@@ -4577,6 +4599,26 @@ class FinanzasController extends Controller
         return redirect()->route('finanzas.conciliaciones')->with('success', 'Se han borrado los movimientos bancarios cargados.');
     }
 
+    /** Un pago a proveedores marcado como comisión vuelve a los movimientos del banco. */
+    private function quitarComisionDePagosProveedor(string $desde, string $hasta): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasColumn('conciliacion_lineas', 'forzar_comision')) {
+            return;
+        }
+
+        $classifier = app(\App\Services\BankMovementClassifier::class);
+        \App\Models\ConciliacionLinea::query()
+            ->whereBetween('fecha', [$desde, $hasta])
+            ->where('descripcion', 'like', 'PAGO PROVE%')
+            ->get(['id', 'descripcion', 'forzar_comision'])
+            ->each(function ($linea) use ($classifier) {
+                if ($linea->forzar_comision && $classifier->esPagoProveedor($linea->descripcion)) {
+                    $linea->forzar_comision = false;
+                    $linea->save();
+                }
+            });
+    }
+
     /**
      * Línea de comisión del banco que quedó con un egreso de otro monto (por cruce de referencia)
      * en lugar de la transferencia real. Se libera para que el emparejamiento tome la línea correcta.
@@ -4600,7 +4642,9 @@ class FinanzasController extends Controller
             if (! $flujo || $matcher->esTraslado($flujo)) {
                 continue;
             }
-            if (! $matcher->comisionNoCorrespondeAlEgreso($linea, $flujo, $classifier->esComision($linea->descripcion, $linea->banco))) {
+            $esComision = ! $classifier->esPagoProveedor($linea->descripcion)
+                && ((bool) ($linea->forzar_comision ?? false) || $classifier->esComision($linea->descripcion, $linea->banco));
+            if (! $matcher->comisionNoCorrespondeAlEgreso($linea, $flujo, $esComision)) {
                 continue;
             }
 

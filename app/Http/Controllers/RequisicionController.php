@@ -7,6 +7,7 @@ use App\Services\RequisicionExportService;
 use App\Services\RequisicionPersonalizadaService;
 use App\Services\StockMovementService;
 use App\Services\VentasCalculator;
+use App\Services\VentasFilterService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -27,7 +28,7 @@ class RequisicionController extends Controller
         @ini_set('memory_limit', '1536M');
         $sede = (string) $request->session()->get('sede_local');
         $tipoReporte = $request->query('tipo_reporte', 'ventas');
-        if (! in_array($tipoReporte, ['ventas', 'personalizada', 'mayor_demanda', 'hechas'], true)) {
+        if (! in_array($tipoReporte, ['ventas', 'personalizada', 'mayor_demanda', 'comparacion', 'hechas'], true)) {
             $tipoReporte = 'ventas';
         }
 
@@ -147,6 +148,10 @@ class RequisicionController extends Controller
                 'previewRows' => $previewRows,
                 'filteredCount' => $previewRows->count(),
             ]);
+        }
+
+        if ($tipoReporte === 'comparacion') {
+            return $this->formComparacion($request, $sede, $sedesOrigen);
         }
 
         $tp = (float) $request->session()->get('tiempo_pronostico', config('inventario.tiempo_pronostico_default'));
@@ -284,7 +289,7 @@ class RequisicionController extends Controller
         $sede = (string) $request->session()->get('sede_local');
         $tp = (float) $request->session()->get('tiempo_pronostico', config('inventario.tiempo_pronostico_default'));
         $tipoReporte = $request->input('tipo_reporte', 'ventas');
-        if (! in_array($tipoReporte, ['ventas', 'personalizada', 'mayor_demanda'], true)) {
+        if (! in_array($tipoReporte, ['ventas', 'personalizada', 'mayor_demanda', 'comparacion'], true)) {
             $tipoReporte = 'ventas';
         }
         $sedeOrigen = (string) $request->input('sede_origen');
@@ -340,6 +345,10 @@ class RequisicionController extends Controller
             );
 
             return $this->descargarDocumentos($sede, $documentos);
+        }
+
+        if ($tipoReporte === 'comparacion') {
+            return $this->exportComparacion($request, $sede, $tp);
         }
 
         $incluirParcial = $request->boolean('incluir_parcial');
@@ -460,6 +469,181 @@ class RequisicionController extends Controller
         ]]);
     }
 
+    /**
+     * @param  list<string>  $sedesOrigen
+     */
+    private function formComparacion(Request $request, string $sede, array $sedesOrigen): View
+    {
+        $tp = (float) $request->session()->get('tiempo_pronostico', config('inventario.tiempo_pronostico_default'));
+        $sedeOrigenKey = $this->sedeComparacion($request->query('sede_origen'), $sede, $sedesOrigen);
+        $selectedSedeOrigen = config('inventario.display.'.$sedeOrigenKey, $sedeOrigenKey);
+        $selectedCategoria = (string) $request->query('categoria', 'Todas');
+        $selectedSubcategoria = (string) $request->query('subcategoria', 'Todas');
+        $q = trim((string) $request->query('q', ''));
+
+        $filas = $this->filasComparacion($sede, $sedeOrigenKey, $tp, $q, 'Todas', 'Todas');
+        $categories = $filas->pluck('categoria')->filter()->unique()->sort()->values()->all();
+        $subByCat = [];
+        $filas->each(function (array $r) use (&$subByCat) {
+            $cat = (string) ($r['categoria'] ?? '');
+            $sub = (string) ($r['subcategoria'] ?? '');
+            if ($cat === '' || $sub === '') {
+                return;
+            }
+            $subByCat[$cat] = $subByCat[$cat] ?? [];
+            if (! in_array($sub, $subByCat[$cat], true)) {
+                $subByCat[$cat][] = $sub;
+            }
+        });
+        foreach ($subByCat as $k => $v) {
+            sort($subByCat[$k]);
+        }
+
+        $subcategories = [];
+        if ($selectedCategoria !== 'Todas') {
+            $subcategories = $filas->where('categoria', $selectedCategoria)
+                ->pluck('subcategoria')->filter()->unique()->sort()->values()->all();
+        }
+
+        $excluirCategorias = $selectedCategoria === 'Todas' && $request->boolean('excluir_categorias');
+        $excludeCategories = $request->query('exclude_categories', []);
+        if (! is_array($excludeCategories)) {
+            $excludeCategories = [$excludeCategories];
+        }
+        $excludeCategories = $excluirCategorias ? array_values(array_filter($excludeCategories)) : [];
+        $excludeCodes = $request->query('exclude_codes', []);
+        if (! is_array($excludeCodes)) {
+            $excludeCodes = [$excludeCodes];
+        }
+
+        $previewBase = $this->filasComparacion($sede, $sedeOrigenKey, $tp, $q, $selectedCategoria, $selectedSubcategoria, $excludeCategories);
+        $previewRows = $previewBase->map(fn (array $r) => [
+            'codigo' => $this->export->codigoExport($r['cod_centro']),
+            'producto' => $r['producto'],
+            'categoria' => $r['categoria'] ?? '—',
+            'subcategoria' => $r['subcategoria'] ?? '—',
+            'opc' => $r['opc'] ?? '—',
+            'cantidad' => (int) $r['sugerido'],
+        ]);
+
+        return view('requisicion.export', [
+            'sede' => $sede,
+            'tipoReporte' => 'comparacion',
+            'sedesOrigen' => $sedesOrigen,
+            'totalRequisicion' => $filas->count(),
+            'categories' => $categories,
+            'subcategories' => $subcategories,
+            'subByCat' => $subByCat,
+            'selectedSedeOrigen' => $selectedSedeOrigen,
+            'selectedCategoria' => $selectedCategoria,
+            'selectedSubcategoria' => $selectedSubcategoria,
+            'compararQ' => $q,
+            'excluirCategorias' => $excluirCategorias,
+            'excludeCategories' => $excludeCategories,
+            'excludeCodes' => $excludeCodes,
+            'previewRows' => $previewRows,
+            'filteredCount' => $previewRows->count(),
+            'pendientesRegistradas' => $this->reqPersonalizada->countPendientes($sede, null),
+        ]);
+    }
+
+    private function exportComparacion(Request $request, string $sede, float $tp): \Symfony\Component\HttpFoundation\Response|RedirectResponse
+    {
+        $sedesOrigen = $this->export->sedesOrigen($sede);
+        $sedeOrigenKey = $this->sedeComparacion($request->input('sede_origen'), $sede, $sedesOrigen);
+        $categoria = (string) $request->input('categoria', 'Todas');
+        $subcategoria = (string) $request->input('subcategoria', 'Todas');
+        $q = trim((string) $request->input('q', ''));
+        $excludeCategories = array_filter((array) $request->input('exclude_categories', []));
+        if ($categoria !== 'Todas' || ! $request->boolean('excluir_categorias')) {
+            $excludeCategories = [];
+        }
+        $excludeCodes = array_values(array_filter(array_map(
+            fn ($codigo) => $this->export->codigoExport($codigo),
+            (array) $request->input('exclude_codes', [])
+        )));
+
+        $lines = $this->filasComparacion($sede, $sedeOrigenKey, $tp, $q, $categoria, $subcategoria, $excludeCategories)
+            ->reject(fn (array $r) => in_array($this->export->codigoExport($r['cod_centro']), $excludeCodes, true))
+            ->map(fn (array $r) => [
+                'codigo' => $this->export->codigoExport($r['cod_centro']),
+                'unidad' => 'UND',
+                'cantidad' => (int) $r['sugerido'],
+                'producto' => $r['producto'],
+            ])
+            ->filter(fn (array $r) => $r['cantidad'] > 0)
+            ->values();
+
+        if ($lines->isEmpty()) {
+            return $this->errorExport('No hay productos de la comparación para requisar a esa sede.');
+        }
+
+        $this->stock->applyRequisition($lines, $sedeOrigenKey, $sede, null, 'comparacion');
+
+        return $this->descargarDocumentos($sede, [[
+            'filename' => 'Requisicion_'.$sede.'_desde_'.$sedeOrigenKey.'.csv',
+            'lines' => $lines,
+        ]]);
+    }
+
+    /**
+     * @param  list<string>  $excludeCategories
+     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     */
+    private function filasComparacion(
+        string $sede,
+        string $sedeOrigen,
+        float $tp,
+        string $q,
+        string $categoria,
+        string $subcategoria,
+        array $excludeCategories = [],
+    ): \Illuminate\Support\Collection {
+        $rows = $this->ventas->calcular(
+            $this->products->loadForSede($sede),
+            $sede,
+            $tp,
+            true,
+            $sedeOrigen,
+        );
+
+        $qLower = mb_strtolower($q);
+
+        return $rows
+            ->filter(function (array $r) use ($qLower, $categoria, $subcategoria, $excludeCategories) {
+                if ($categoria !== 'Todas' && (string) ($r['categoria'] ?? '') !== $categoria) {
+                    return false;
+                }
+                if ($categoria === 'Todas' && $excludeCategories !== [] && in_array((string) ($r['categoria'] ?? ''), $excludeCategories, true)) {
+                    return false;
+                }
+                if ($subcategoria !== 'Todas' && (string) ($r['subcategoria'] ?? '') !== $subcategoria) {
+                    return false;
+                }
+                if ($qLower === '') {
+                    return true;
+                }
+
+                return str_contains(mb_strtolower((string) ($r['cod_centro'] ?? '')), $qLower)
+                    || str_contains(mb_strtolower((string) ($r['producto'] ?? '')), $qLower);
+            })
+            ->filter(fn (array $r) => (int) ($r['sugerido'] ?? 0) > 0)
+            ->values();
+    }
+
+    /**
+     * @param  list<string>  $sedesOrigen
+     */
+    private function sedeComparacion(mixed $pedida, string $sedeLocal, array $sedesOrigen): string
+    {
+        $key = $this->export->resolveSedeKey((string) $pedida);
+        if ($key && in_array($key, $sedesOrigen, true)) {
+            return $key;
+        }
+
+        return VentasFilterService::sedeCompararDefault($sedeLocal);
+    }
+
     private function errorExport(string $message): \Symfony\Component\HttpFoundation\Response|RedirectResponse
     {
         if (request()->ajax() || request()->wantsJson()) {
@@ -561,6 +745,7 @@ class RequisicionController extends Controller
                     'source_label' => match ($source) {
                         'ventas' => 'Automática',
                         'mayor_demanda' => 'Mayor demanda',
+                        'comparacion' => 'Comparación',
                         'manual' => 'Registrada',
                         default => 'Requisición',
                     },
