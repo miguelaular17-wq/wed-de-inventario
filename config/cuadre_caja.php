@@ -73,15 +73,6 @@ return [
     'metodo_devolucion_efectivo' => 'NDC1',
 
     /*
-     * Devoluciones puntuales que Suite dejó fuera del efectivo devuelto y que se reconocen en las formas
-     * de pago con que se cobró la factura original. Se restan de lo declarado en Suite en esa forma de pago.
-     * No se aplican si la nota de crédito de esa factura ya se usó o si Suite ya las incluyó.
-     */
-    'devoluciones_por_metodo' => [
-        ['sede' => 'SAMBIL', 'fecha' => '2026-12-22', 'caja' => 'CJA01', 'devolucion' => '199'],
-    ],
-
-    /*
      * Cajas que no entran al arqueo ni al dashboard de Tesorería (por descripción).
      * Se compara en mayúsculas contra descripcion_caja / codigo_caja.
      */
