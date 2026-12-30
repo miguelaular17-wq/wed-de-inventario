@@ -474,24 +474,7 @@ class IndicadoresOperativosService
             ->whereBetween('vd.fecha', [$inicio->toDateString(), $fin->toDateString()])
             ->whereIn('vd.tipo_documento', ['FAC', 'DEV']);
 
-        // Solo lo cobrado en las cajas: lo facturado desde Tesorería (aunque sea con el usuario
-        // de una cajera) no entra en su cuadre de caja.
-        $estacionesFuera = array_values(array_filter(array_map(
-            fn ($e) => mb_strtoupper(trim((string) $e), 'UTF-8'),
-            config('inventario.estaciones_fuera_de_caja', ['TESORER%'])
-        )));
-        if ($estacionesFuera !== []
-            && Schema::hasTable('ventas_documentos')
-            && Schema::hasColumn('ventas_documentos', 'estacion')) {
-            $query->leftJoin('ventas_documentos as vdoc', function ($join) {
-                $join->on('vdoc.sede', '=', 'vd.sede')
-                    ->on('vdoc.tipo_documento', '=', 'vd.tipo_documento')
-                    ->on('vdoc.numero_documento', '=', 'vd.numero_documento');
-            });
-            foreach ($estacionesFuera as $patron) {
-                $query->whereRaw("UPPER(TRIM(COALESCE(vdoc.estacion, ''))) NOT LIKE ?", [$patron]);
-            }
-        }
+        // Cuenta lo que la factura tiene como cajera, también si se emitió desde Tesorería.
         if ($sede) {
             $query->whereRaw('UPPER(TRIM(vd.sede)) = ?', [strtoupper(trim($sede))]);
         }

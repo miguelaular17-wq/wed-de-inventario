@@ -14,7 +14,7 @@
     <h1>{{ $nombre }}</h1>
     <p class="lead">
         Facturas y devoluciones que la web le cuenta como cajera ({{ $cajera }}{{ $sede ? ' · '.$sede : '' }}),
-        del {{ $fecha($periodo['desde']) }} al {{ $fecha($periodo['hasta']) }}. Compara el total de cada día con el cuadre de caja.
+        del {{ $fecha($periodo['desde']) }} al {{ $fecha($periodo['hasta']) }}. Incluye lo emitido desde Tesorería con su nombre de cajera.
     </p>
 </div>
 

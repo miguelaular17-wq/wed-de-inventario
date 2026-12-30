@@ -55,7 +55,7 @@ class IndicadoresCajasTest extends TestCase
             $linea('FAC', 'F-2', '2026-10-17', 1, 106.68, 'ARIAMNA REYES'),
             // Factura duplicada devuelta sin cajera en el sistema de facturación.
             $linea('DEV', 'D-1', '2026-10-28', 1, 106.68, null, 'F-2'),
-            // Hecha desde Tesorería con su usuario: no pasa por su caja.
+            // Hecha desde Tesorería con su nombre de cajera: entra en su total.
             $linea('FAC', 'T-1', '2026-10-24', 1, 3430.89, 'ARIAMNA REYES'),
         ]);
     }
@@ -66,9 +66,9 @@ class IndicadoresCajasTest extends TestCase
         $fila = collect($data['filas'])->firstWhere('nombre', 'ARIAMNA REYES');
 
         $this->assertNotNull($fila);
-        // 100 + 106,68 − 106,68 de la devolución. El crédito no se resta y Tesorería no cuenta.
-        $this->assertEqualsWithDelta(100.0, $fila['monto'], 0.01);
-        $this->assertEqualsWithDelta(100.0, $fila['meta_venta'], 0.01);
+        // 100 + 106,68 − 106,68 de la devolución + 3.430,89 de Tesorería. El crédito no se resta.
+        $this->assertEqualsWithDelta(3530.89, $fila['monto'], 0.01);
+        $this->assertEqualsWithDelta(3530.89, $fila['meta_venta'], 0.01);
         $this->assertSame('ARIAMNA REYES', $fila['cajera_pos']);
         $this->assertSame('DORAL', $fila['sede_codigo']);
     }
@@ -82,12 +82,14 @@ class IndicadoresCajasTest extends TestCase
             'DORAL'
         );
 
-        $this->assertSame(2, $detalle['total']['facturas']);
+        $this->assertSame(3, $detalle['total']['facturas']);
         $this->assertSame(1, $detalle['total']['devoluciones']);
-        $this->assertEqualsWithDelta(100.0, $detalle['total']['monto'], 0.01);
-        $this->assertCount(3, $detalle['dias']);
+        $this->assertEqualsWithDelta(3530.89, $detalle['total']['monto'], 0.01);
+        $this->assertCount(4, $detalle['dias']);
         $dia17 = collect($detalle['dias'])->firstWhere('fecha', '2026-10-17');
         $this->assertEqualsWithDelta(106.68, $dia17['monto'], 0.01);
+        $dia24 = collect($detalle['dias'])->firstWhere('fecha', '2026-10-24');
+        $this->assertEqualsWithDelta(3430.89, $dia24['monto'], 0.01);
 
         $dev = collect($detalle['documentos'])->firstWhere('tipo', 'DEV');
         $this->assertTrue($dev['cajera_de_origen']);
