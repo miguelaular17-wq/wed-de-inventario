@@ -26,30 +26,6 @@ class IndicadoresCajasTest extends TestCase
         if (! Schema::hasColumn('ventas_documentos', 'estacion')) {
             Schema::table('ventas_documentos', fn (Blueprint $t) => $t->string('estacion', 128)->nullable());
         }
-        if (! Schema::hasTable('venta_diaria_reportes')) {
-            Schema::create('venta_diaria_reportes', function (Blueprint $t) {
-                $t->id();
-                $t->string('sede', 16);
-                $t->date('fecha');
-                $t->timestamps();
-            });
-        }
-        if (! Schema::hasTable('venta_diaria_cajas')) {
-            Schema::create('venta_diaria_cajas', function (Blueprint $t) {
-                $t->id();
-                $t->unsignedBigInteger('reporte_id');
-                $t->string('nombre');
-                $t->decimal('fact_credito', 14, 2)->default(0);
-                $t->timestamps();
-            });
-        }
-        $reporte = DB::table('venta_diaria_reportes')->insertGetId(['sede' => 'DORAL', 'fecha' => '2026-10-17', 'created_at' => now(), 'updated_at' => now()]);
-        DB::table('venta_diaria_cajas')->insert([
-            ['reporte_id' => $reporte, 'nombre' => 'ariamna', 'fact_credito' => 6.68, 'created_at' => now(), 'updated_at' => now()],
-            // De otra cajera: baja el total de la tienda, no la venta de Ariamna.
-            ['reporte_id' => $reporte, 'nombre' => 'jorgelis', 'fact_credito' => 20, 'created_at' => now(), 'updated_at' => now()],
-        ]);
-
         DB::table('clientes')->insert(['id' => 9301, 'nombre' => 'ARIAMNA REYES', 'cedula' => 'V-9301', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('nomina_empleados')->insert([
             'cliente_id' => 9301,
@@ -90,10 +66,9 @@ class IndicadoresCajasTest extends TestCase
         $fila = collect($data['filas'])->firstWhere('nombre', 'ARIAMNA REYES');
 
         $this->assertNotNull($fila);
-        // 100 + 106,68 − 106,68 de la devolución − 6,68 de crédito; Tesorería no cuenta.
-        $this->assertEqualsWithDelta(93.32, $fila['monto'], 0.01);
-        // Tienda: lo mismo menos también el crédito de la otra cajera.
-        $this->assertEqualsWithDelta(73.32, $fila['meta_venta'], 0.01);
+        // 100 + 106,68 − 106,68 de la devolución. El crédito no se resta y Tesorería no cuenta.
+        $this->assertEqualsWithDelta(100.0, $fila['monto'], 0.01);
+        $this->assertEqualsWithDelta(100.0, $fila['meta_venta'], 0.01);
         $this->assertSame('ARIAMNA REYES', $fila['cajera_pos']);
         $this->assertSame('DORAL', $fila['sede_codigo']);
     }
@@ -109,12 +84,10 @@ class IndicadoresCajasTest extends TestCase
 
         $this->assertSame(2, $detalle['total']['facturas']);
         $this->assertSame(1, $detalle['total']['devoluciones']);
-        $this->assertEqualsWithDelta(6.68, $detalle['total']['credito'], 0.01);
-        $this->assertEqualsWithDelta(93.32, $detalle['total']['monto'], 0.01);
+        $this->assertEqualsWithDelta(100.0, $detalle['total']['monto'], 0.01);
         $this->assertCount(3, $detalle['dias']);
         $dia17 = collect($detalle['dias'])->firstWhere('fecha', '2026-10-17');
-        $this->assertEqualsWithDelta(6.68, $dia17['credito'], 0.01);
-        $this->assertEqualsWithDelta(100.0, $dia17['monto'], 0.01);
+        $this->assertEqualsWithDelta(106.68, $dia17['monto'], 0.01);
 
         $dev = collect($detalle['documentos'])->firstWhere('tipo', 'DEV');
         $this->assertTrue($dev['cajera_de_origen']);

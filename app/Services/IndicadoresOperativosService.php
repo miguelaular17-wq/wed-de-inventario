@@ -121,17 +121,6 @@ class IndicadoresOperativosService
 
         $tienda = $this->totalesPorSede($inicio, $fin, $sede);
         $grupos = $this->ventasPorCajera($inicio, $fin, $sede);
-
-        // Las facturas a crédito no se cobran en caja: se restan con el "Fact. crédito" de Ventas diarias.
-        $creditos = $this->creditosVentasDiarias($inicio, $fin, $sede);
-        foreach ($creditos as $credito) {
-            if (isset($tienda[$credito['sede']])) {
-                $tienda[$credito['sede']]['monto'] -= $credito['monto'];
-            }
-        }
-        foreach ($this->asignarCreditos($creditos, $grupos) as $credito) {
-            $grupos[$credito['clave']]['sedes'][$credito['sede']]['monto'] -= $credito['monto'];
-        }
         $faltantes = $this->faltantesDelMes($inicio, $fin);
         $totalFaltante = round((float) array_sum($faltantes), 2);
         $productosMeta = $this->incentivos->productosMetaAsignados();
@@ -401,103 +390,13 @@ class IndicadoresOperativosService
     }
 
     /**
-     * "Fact. crédito" que cada cajera anotó en el reporte de Ventas diarias (USD).
-     *
-     * @return list<array{sede:string, fecha:string, nombre:string, monto:float}>
-     */
-    private function creditosVentasDiarias(Carbon $inicio, Carbon $fin, ?string $sede): array
-    {
-        if (! Schema::hasTable('venta_diaria_cajas')
-            || ! Schema::hasTable('venta_diaria_reportes')
-            || ! Schema::hasColumn('venta_diaria_cajas', 'fact_credito')) {
-            return [];
-        }
-
-        $query = DB::table('venta_diaria_cajas as c')
-            ->join('venta_diaria_reportes as r', 'r.id', '=', 'c.reporte_id')
-            ->whereBetween('r.fecha', [$inicio->toDateString(), $fin->toDateString()])
-            ->where('c.fact_credito', '>', 0);
-        if ($sede) {
-            $query->whereRaw('UPPER(TRIM(r.sede)) = ?', [strtoupper(trim($sede))]);
-        }
-
-        return $query->get(['r.sede', 'r.fecha', 'c.nombre', 'c.fact_credito'])
-            ->map(fn ($row) => [
-                'sede' => strtoupper(trim((string) $row->sede)),
-                'fecha' => Carbon::parse($row->fecha)->toDateString(),
-                'nombre' => (string) $row->nombre,
-                'monto' => round((float) $row->fact_credito, 2),
-            ])
-            ->all();
-    }
-
-    /**
-     * En Ventas diarias la cajera se anota a mano ("ariamna"); se busca la cajera del sistema de
-     * facturación de esa sede cuyo nombre contiene esas palabras. Si hay dos posibles, no se asigna.
-     *
-     * @param  list<array{sede:string, fecha:string, nombre:string, monto:float}>  $creditos
-     * @param  array<string, array{nombre:string, tokens:list<string>, sedes:array<string, array>}>  $grupos
-     * @return list<array{sede:string, fecha:string, nombre:string, monto:float, clave:string}>
-     */
-    private function asignarCreditos(array $creditos, array $grupos): array
-    {
-        $cache = [];
-        $out = [];
-        foreach ($creditos as $credito) {
-            $llave = $credito['sede'].'|'.mb_strtoupper(trim($credito['nombre']), 'UTF-8');
-            if (! array_key_exists($llave, $cache)) {
-                $cache[$llave] = $this->cajeraDeNombreDiario($credito['nombre'], $credito['sede'], $grupos);
-            }
-            if ($cache[$llave] !== null) {
-                $out[] = $credito + ['clave' => $cache[$llave]];
-            }
-        }
-
-        return $out;
-    }
-
-    /**
-     * @param  array<string, array{nombre:string, tokens:list<string>, sedes:array<string, array>}>  $grupos
-     */
-    private function cajeraDeNombreDiario(string $nombre, string $sede, array $grupos): ?string
-    {
-        $tokens = $this->tokensNombre($nombre);
-        if ($tokens === []) {
-            return null;
-        }
-
-        $mejor = null;
-        $mejorPuntos = 0;
-        $empate = false;
-        foreach ($grupos as $clave => $grupo) {
-            if (! isset($grupo['sedes'][$sede])) {
-                continue;
-            }
-            $puntos = $this->puntajeNombre($grupo['tokens'], $tokens);
-            // Cada palabra anotada en Ventas diarias tiene que aparecer en el nombre de la cajera.
-            if ($puntos < count($tokens)) {
-                continue;
-            }
-            if ($puntos > $mejorPuntos) {
-                $mejor = (string) $clave;
-                $mejorPuntos = $puntos;
-                $empate = false;
-            } elseif ($puntos === $mejorPuntos) {
-                $empate = true;
-            }
-        }
-
-        return $empate ? null : $mejor;
-    }
-
-    /**
      * Facturas y devoluciones que se le cuentan a una cajera, una fila por documento.
      *
      * @return array{documentos:list<array<string, mixed>>, dias:list<array<string, mixed>>, total:array<string, float|int>}
      */
     public function documentosCajera(Carbon $inicio, Carbon $fin, string $cajera, ?string $sede): array
     {
-        $vacio = ['documentos' => [], 'dias' => [], 'total' => ['facturas' => 0, 'devoluciones' => 0, 'credito' => 0.0, 'monto' => 0.0]];
+        $vacio = ['documentos' => [], 'dias' => [], 'total' => ['facturas' => 0, 'devoluciones' => 0, 'monto' => 0.0]];
         if (! Schema::hasTable('ventas_detalle') || ! Schema::hasColumn('ventas_detalle', 'cajera')) {
             return $vacio;
         }
@@ -542,29 +441,12 @@ class IndicadoresOperativosService
             $total[$esDev ? 'devoluciones' : 'facturas']++;
             $total['monto'] += $monto;
         }
-
-        $clave = mb_strtoupper(trim($cajera), 'UTF-8');
-        $total['credito'] = 0.0;
-        $creditos = $this->asignarCreditos(
-            $this->creditosVentasDiarias($inicio, $fin, $sede),
-            $this->ventasPorCajera($inicio, $fin, $sede)
-        );
-        foreach ($creditos as $credito) {
-            if ($credito['clave'] !== $clave) {
-                continue;
-            }
-            $dias[$credito['fecha']] ??= $this->diaVacio($credito['fecha']);
-            $dias[$credito['fecha']]['credito'] += $credito['monto'];
-            $dias[$credito['fecha']]['monto'] -= $credito['monto'];
-            $total['credito'] += $credito['monto'];
-            $total['monto'] -= $credito['monto'];
-        }
         ksort($dias);
 
         return [
             'documentos' => $documentos,
             'dias' => array_values(array_map(function (array $d) {
-                foreach (['monto_facturas', 'monto_devoluciones', 'credito', 'monto'] as $k) {
+                foreach (['monto_facturas', 'monto_devoluciones', 'monto'] as $k) {
                     $d[$k] = round($d[$k], 2);
                 }
 
@@ -573,18 +455,17 @@ class IndicadoresOperativosService
             'total' => [
                 'facturas' => $total['facturas'],
                 'devoluciones' => $total['devoluciones'],
-                'credito' => round($total['credito'], 2),
                 'monto' => round($total['monto'], 2),
             ],
         ];
     }
 
     /**
-     * @return array{fecha:string, facturas:int, devoluciones:int, monto_facturas:float, monto_devoluciones:float, credito:float, monto:float}
+     * @return array{fecha:string, facturas:int, devoluciones:int, monto_facturas:float, monto_devoluciones:float, monto:float}
      */
     private function diaVacio(string $fecha): array
     {
-        return ['fecha' => $fecha, 'facturas' => 0, 'devoluciones' => 0, 'monto_facturas' => 0.0, 'monto_devoluciones' => 0.0, 'credito' => 0.0, 'monto' => 0.0];
+        return ['fecha' => $fecha, 'facturas' => 0, 'devoluciones' => 0, 'monto_facturas' => 0.0, 'monto_devoluciones' => 0.0, 'monto' => 0.0];
     }
 
     private function ventasCaja(Carbon $inicio, Carbon $fin, ?string $sede)

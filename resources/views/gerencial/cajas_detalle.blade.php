@@ -40,7 +40,6 @@
 <div class="nomina-kpis" style="margin-bottom:14px;">
     <div class="nomina-kpi"><span>Facturas</span><strong>{{ $numero($total['facturas']) }}</strong></div>
     <div class="nomina-kpi"><span>Devoluciones</span><strong>{{ $numero($total['devoluciones']) }}</strong></div>
-    <div class="nomina-kpi"><span>Fact. crédito (Ventas diarias)</span><strong>{{ $dinero($total['credito'] ?? 0) }}</strong></div>
     <div class="nomina-kpi"><span>Venta real</span><strong>{{ $dinero($total['monto']) }}</strong></div>
 </div>
 
@@ -55,7 +54,6 @@
                     <th style="text-align:right;">Monto facturas</th>
                     <th style="text-align:right;">Devoluciones</th>
                     <th style="text-align:right;">Monto devoluciones</th>
-                    <th style="text-align:right;" title="Fact. crédito anotado en Ventas diarias: no se cobra en caja">Fact. crédito</th>
                     <th style="text-align:right;">Total del día</th>
                 </tr>
             </thead>
@@ -67,11 +65,10 @@
                         <td style="text-align:right;">{{ $dinero($dia['monto_facturas']) }}</td>
                         <td style="text-align:right;">{{ $numero($dia['devoluciones']) }}</td>
                         <td style="text-align:right;color:{{ $dia['monto_devoluciones'] < 0 ? '#b91c1c' : 'inherit' }};">{{ $dinero($dia['monto_devoluciones']) }}</td>
-                        <td style="text-align:right;color:{{ $dia['credito'] > 0 ? '#b91c1c' : 'inherit' }};">{{ $dia['credito'] > 0 ? '-'.$dinero($dia['credito']) : '—' }}</td>
                         <td style="text-align:right;font-weight:700;">{{ $dinero($dia['monto']) }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="7">No hay facturas ni devoluciones en el período.</td></tr>
+                    <tr><td colspan="6">No hay facturas ni devoluciones en el período.</td></tr>
                 @endforelse
             </tbody>
             @if($dias)
@@ -82,7 +79,6 @@
                         <th></th>
                         <th style="text-align:right;">{{ $numero($total['devoluciones']) }}</th>
                         <th></th>
-                        <th style="text-align:right;">{{ ($total['credito'] ?? 0) > 0 ? '-'.$dinero($total['credito']) : '—' }}</th>
                         <th style="text-align:right;">{{ $dinero($total['monto']) }}</th>
                     </tr>
                 </tfoot>
