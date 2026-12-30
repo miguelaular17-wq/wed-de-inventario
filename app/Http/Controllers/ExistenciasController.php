@@ -27,6 +27,7 @@ class ExistenciasController extends Controller
             'categoria'    => (string) $request->query('categoria', 'Ninguno'),
             'subcategoria' => (string) $request->query('subcategoria', 'Ninguno'),
             'proveedor'    => (string) $request->query('proveedor', 'Ninguno'),
+            'con_stock'    => $request->boolean('con_stock'),
         ];
 
         $page    = (int) $request->query('page', 1);
@@ -50,6 +51,9 @@ class ExistenciasController extends Controller
         if ($filters['q'] !== '') {
             $whereClauses[] = '(LOWER(p.codigo) LIKE :search OR LOWER(p.nombre) LIKE :search)';
             $bindings['search'] = '%' . mb_strtolower($filters['q']) . '%';
+        }
+        if ($filters['con_stock']) {
+            $whereClauses[] = 'EXISTS (SELECT 1 FROM inventario_v2.stock_actual s WHERE s.producto_id = p.id AND s.existencia > 0)';
         }
 
         $whereSql = implode(' AND ', $whereClauses);

@@ -111,9 +111,11 @@
 
 .edurar-table {
     width: 100%;
-    min-width: 1100px;
-    border-collapse: collapse;
-    font-size: 0.82rem;
+    min-width: 1040px;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+    font-size: 0.74rem;
     background: #fff;
 }
 
@@ -124,7 +126,7 @@
     text-transform: uppercase;
     letter-spacing: .04em;
     font-size: 0.72rem;
-    padding: 12px 10px;
+    padding: 8px 5px;
     text-align: center;
     border-bottom: 2px solid #334155;
     white-space: nowrap;
@@ -137,6 +139,13 @@
 .edurar-table thead th:nth-child(2) {
     text-align: left;
 }
+.edurar-table .col-code { width: 108px; }
+.edurar-table .col-name { width: 20%; }
+.edurar-table .col-cat { width: 12%; }
+.edurar-table .col-global { width: 52px; }
+.edurar-table .col-sede { width: 42px; }
+.edurar-table .col-price { width: 58px; }
+.edurar-table .col-sales { width: 52px; }
 
 .edurar-table tbody tr {
     border-bottom: 1px solid #f1f5f9;
@@ -148,7 +157,7 @@
 }
 
 .edurar-table tbody td {
-    padding: 10px 10px;
+    padding: 7px 5px;
     color: #334155;
     text-align: center;
     vertical-align: middle;
@@ -159,18 +168,63 @@
 
 .td-code {
     font-family: monospace;
-    font-size: 0.78rem;
+    font-size: 0.7rem;
     color: #64748b;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .td-name {
     font-weight: 600;
     color: #1e293b;
-    max-width: 260px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    max-width: none;
+    line-height: 1.25;
+    white-space: normal;
 }
+
+.edurar-table th.th-sede {
+    white-space: normal;
+    line-height: 1.15;
+    font-size: 0.62rem;
+    letter-spacing: 0;
+    padding-left: 2px;
+    padding-right: 2px;
+}
+.edurar-table td.td-sede { padding-left: 2px; padding-right: 2px; }
+
+.stock-num {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.78rem;
+}
+.stock-num.high { color: #166534; }
+.stock-num.mid { color: #a16207; }
+.stock-num.low { color: #b91c1c; }
+.stock-num.zero { color: #94a3b8; font-weight: 500; }
+
+.td-cat {
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+}
+
+.filtro-stock {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    align-self: flex-end;
+    padding: 8px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #f8fafc;
+    color: #1e293b;
+    font-size: 0.875rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    min-height: 38px;
+}
+.filtro-stock input { width: 16px; height: 16px; accent-color: #3b82f6; }
 
 .td-cat {
     font-size: 0.75rem;
@@ -179,7 +233,7 @@
 
 .badge-stock {
     display: inline-block;
-    padding: 3px 9px;
+    padding: 2px 6px;
     border-radius: 20px;
     font-weight: 700;
     font-size: 0.78rem;
@@ -349,8 +403,13 @@
                 </select>
             </div>
 
+            <label class="filtro-stock">
+                <input type="checkbox" name="con_stock" value="1" {{ $filters['con_stock'] ? 'checked' : '' }}>
+                Solo con existencia
+            </label>
+
             <button type="submit" class="filter-btn">Filtrar</button>
-            @if($filters['q'] !== '' || $filters['categoria'] !== 'Ninguno' || $filters['proveedor'] !== 'Ninguno')
+            @if($filters['q'] !== '' || $filters['categoria'] !== 'Ninguno' || $filters['subcategoria'] !== 'Ninguno' || $filters['proveedor'] !== 'Ninguno' || $filters['con_stock'])
                 <a href="{{ route('comprador.existencias') }}" class="filter-btn clear">Limpiar</a>
             @endif
         </div>
@@ -369,6 +428,11 @@
                 Categoría: <strong>{{ $filters['categoria'] }}</strong>
             </div>
         @endif
+        @if($filters['con_stock'])
+            <div class="edurar-stat-card">
+                Solo productos con existencia
+            </div>
+        @endif
     </div>
 
     {{-- Table --}}
@@ -376,16 +440,19 @@
         <table class="edurar-table">
             <thead>
                 <tr>
-                    <th>Código</th>
-                    <th>Producto</th>
-                    <th>Categoría</th>
-                    <th>Exist. Global</th>
+                    <th class="th-code col-code">Código</th>
+                    <th class="th-name col-name">Producto</th>
+                    <th class="col-cat">Categoría</th>
+                    <th class="col-global">Global</th>
+                    @php
+                        $sedeCorta = ['JRZ' => 'JRZ', 'DORAL' => 'DOR', 'VIRTUDES' => 'VIR', 'ZAMORA' => 'ZAM', 'CENTRO' => 'CEN', 'SAMBIL' => 'SAM', 'NUNES' => 'NUN', 'MOVISTAR' => 'MOV', 'TECNOHOUSE' => 'TEC', 'BOLIVAR' => 'BOL'];
+                    @endphp
                     @foreach($sedes as $s)
-                        <th>{{ config('inventario.display.' . $s, $s) }}</th>
+                        <th class="th-sede col-sede" title="{{ config('inventario.display.' . $s, $s) }}">{{ $sedeCorta[$s] ?? $s }}</th>
                     @endforeach
-                    <th>P. Unidad</th>
-                    <th>P. Mayor</th>
-                    <th>Ventas 15d</th>
+                    <th class="col-price">Unidad</th>
+                    <th class="col-price">Mayor</th>
+                    <th class="col-sales" title="Ventas de los últimos 15 días">Ventas</th>
                 </tr>
             </thead>
             <tbody>
@@ -396,7 +463,7 @@
                     @endphp
                     <tr class="product-row" data-id="{{ $row['id'] }}">
                         <td class="td-code">{{ \App\Support\Sku::principal($row['codigo']) }}</td>
-                        <td>
+                        <td class="td-product">
                             <div class="td-name" title="{{ $row['nombre'] }}">{{ $row['nombre'] }}</div>
                             @if($row['proveedor'])
                                 <div class="td-cat">{{ $row['proveedor'] }}</div>
@@ -409,14 +476,14 @@
                             @endif
                         </td>
                         <td>
-                            <span class="badge-stock {{ $badgeClass }}">{{ $g }}</span>
+                            <span class="stock-num {{ $badgeClass }}">{{ $g }}</span>
                         </td>
                         @foreach($sedes as $s)
                             @php
                                 $sv = $row['stocks'][$s] ?? 0;
                                 $sc = $sv === 0 ? 'zero' : ($sv >= 10 ? 'high' : ($sv >= 4 ? 'mid' : 'low'));
                             @endphp
-                            <td><span class="badge-stock {{ $sc }}">{{ $sv }}</span></td>
+                            <td class="td-sede"><span class="stock-num {{ $sc }}">{{ $sv }}</span></td>
                         @endforeach
                         <td class="td-price">${{ number_format($row['precio_unidad'], 2) }}</td>
                         <td class="td-price td-price-mayor">${{ number_format($row['precio_mayor'], 2) }}</td>
@@ -425,7 +492,7 @@
                                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941"/>
                                 </svg>
-                                Ver
+                                15d
                             </button>
                         </td>
                     </tr>
@@ -471,7 +538,7 @@ function toggleVentas(id, btn) {
     row.classList.toggle('open', !open);
     btn.classList.toggle('active', !open);
     btn.innerHTML = open
-        ? `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" style="width:13px;height:13px"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941"/></svg> Ver`
+        ? `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" style="width:13px;height:13px"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941"/></svg> 15d`
         : `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" style="width:13px;height:13px"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14"/></svg> Ocultar`;
 }
 
