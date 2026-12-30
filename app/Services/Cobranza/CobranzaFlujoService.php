@@ -76,6 +76,10 @@ class CobranzaFlujoService
             $datos['tipo_gasto'] = null;
         }
 
+        if ($this->descuentaContrato($datos)) {
+            return DB::transaction(fn () => $this->registrarEgresoConContrato($datos, $user));
+        }
+
         return DB::transaction(function () use ($datos, $esCruce, $user) {
             $datos = $this->prepararVinculo($datos);
             $cruceId = $esCruce ? (string) Str::uuid() : null;
@@ -433,6 +437,11 @@ class CobranzaFlujoService
                     'movimiento' => 'Ya está conciliado con el banco: solo puedes cambiar el concepto, el apartado, la contraparte y las observaciones.',
                 ]);
             }
+            if ($cambiaDinero && $this->perteneceAGrupo($mov)) {
+                throw ValidationException::withMessages([
+                    'movimiento' => 'Este pago descuenta un contrato: bórralo y vuelve a registrarlo.',
+                ]);
+            }
             if ($mov->esCruce() && ! CobranzaMovimiento::esCruceCobranza($datos['banco'])) {
                 throw ValidationException::withMessages(['cuenta' => 'Un cruce de Cobranza debe quedar en Banco Cruce Cobranza.']);
             }
@@ -547,9 +556,11 @@ class CobranzaFlujoService
     public function eliminar(CobranzaMovimiento $mov): int
     {
         return DB::transaction(function () use ($mov) {
-            $movimientos = $mov->esCruce()
-                ? CobranzaMovimiento::query()->where('cruce_id', $mov->cruce_id)->lockForUpdate()->get()
-                : collect([CobranzaMovimiento::query()->lockForUpdate()->findOrFail($mov->id)]);
+            $movimientos = $this->perteneceAGrupo($mov)
+                ? CobranzaMovimiento::query()->where('grupo_id', $mov->grupo_id)->lockForUpdate()->get()
+                : ($mov->esCruce()
+                    ? CobranzaMovimiento::query()->where('cruce_id', $mov->cruce_id)->lockForUpdate()->get()
+                    : collect([CobranzaMovimiento::query()->lockForUpdate()->findOrFail($mov->id)]));
 
             foreach ($movimientos as $m) {
                 if ($m->estaConciliado()) {
@@ -631,6 +642,207 @@ class CobranzaFlujoService
         return $categoria !== null && $categoria !== FinanzasCatalogo::CATEGORIA_CRUCE && ! CobranzaMovimiento::esBancoCruce($banco);
     }
 
+    /** @param  array<string, mixed>  $datos */
+    private function descuentaContrato(array $datos): bool
+    {
+        return ! empty($datos['contrato_compensa']);
+    }
+
+    private function perteneceAGrupo(CobranzaMovimiento $mov): bool
+    {
+        return Schema::hasColumn('cobranza_movimientos', 'grupo_id') && (string) $mov->grupo_id !== '';
+    }
+
+    /**
+     * Reparación de una o varias propiedades: una parte abona un contrato y del banco sale solo el resto.
+     * El costo de cada propiedad queda completo; el abono al contrato va por Banco Cruce Cobranza.
+     *
+     * @param  array<string, mixed>  $datos
+     * @return list<CobranzaMovimiento>
+     */
+    private function registrarEgresoConContrato(array $datos, User $user): array
+    {
+        if ($datos['tipo'] !== CobranzaMovimiento::TIPO_EGRESO) {
+            throw ValidationException::withMessages(['contrato_compensa' => 'El descuento al contrato se registra desde el egreso de la reparación.']);
+        }
+        if (! Schema::hasColumn('cobranza_movimientos', 'grupo_id')) {
+            throw ValidationException::withMessages(['contrato_compensa' => 'Falta la columna para enlazar el pago. Corre las migraciones.']);
+        }
+        if (CobranzaMovimiento::esBancoCruce($datos['banco'])) {
+            throw ValidationException::withMessages(['cuenta' => 'El pago al trabajador sale de la cuenta del banco.']);
+        }
+
+        $alContrato = round((float) ($datos['contrato_monto'] ?? 0), 2);
+        $alBanco = round((float) $datos['monto_usd'], 2);
+        if ($alContrato <= 0) {
+            throw ValidationException::withMessages(['contrato_monto' => 'Indica cuánto de la reparación abona el contrato.']);
+        }
+        if ($alBanco <= 0) {
+            throw ValidationException::withMessages(['monto_usd' => 'Indica lo que sale del banco para el trabajador.']);
+        }
+        $contrato = Contrato::query()->vigente()->whereKey((int) ($datos['contrato_id'] ?? 0))->first();
+        if (! $contrato) {
+            throw ValidationException::withMessages(['contrato_id' => 'Elige el contrato que se abona con parte de la reparación.']);
+        }
+
+        $costo = round($alBanco + $alContrato, 2);
+        $datos['reparto_esperado'] = $costo;
+        $datos = $this->prepararVinculo($datos);
+        $filas = $this->filasDePropiedad($datos);
+        if ($filas === []) {
+            throw ValidationException::withMessages(['vinculo' => 'Indica la propiedad o las propiedades de la reparación.']);
+        }
+        $suma = round(array_sum(array_column($filas, 'monto_usd')), 2);
+        if (abs($suma - $costo) >= 0.01) {
+            throw ValidationException::withMessages([
+                'reparto' => 'Las propiedades suman $'.number_format($suma, 2).' y el costo es $'.number_format($costo, 2).' (banco $'.number_format($alBanco, 2).' + contrato $'.number_format($alContrato, 2).').',
+            ]);
+        }
+
+        $grupoId = (string) Str::uuid();
+        $cruceId = (string) Str::uuid();
+        $tasa = (float) $datos['tasa_cambio'];
+        $bsContrato = $tasa > 0 && (float) $datos['monto_bs'] > 0 ? round($alContrato * $tasa, 2) : 0.0;
+        $nota = 'Costo de reparación $'.number_format($costo, 2).'. Al contrato '.$contrato->numero_contrato.' $'.number_format($alContrato, 2).'. Sale del banco $'.number_format($alBanco, 2).'.';
+        $obs = trim((string) ($datos['observaciones'] ?? ''));
+        $datos['observaciones'] = $obs !== '' ? $obs."\n".$nota : $nota;
+        $datos['grupo_id'] = $grupoId;
+        $datos['ambito'] = 'patrimonial';
+
+        $banco = $this->crearGastoDePropiedades(
+            $datos,
+            $this->partirMontos($filas, $alBanco, $costo),
+            $alBanco,
+            (float) $datos['monto_bs'],
+            'Parte pagada al trabajador',
+            $user
+        );
+
+        $ingresoDatos = $this->prepararVinculo([
+            'tipo' => CobranzaMovimiento::TIPO_INGRESO,
+            'ambito' => 'contratos',
+            'banco' => CobranzaMovimiento::BANCO_CRUCE_POR_DEFECTO,
+            'titular' => 'COBRANZA',
+            'categoria_cuenta' => FinanzasCatalogo::CATEGORIA_CRUCE,
+            'fecha' => $datos['fecha'],
+            'monto_usd' => $alContrato,
+            'tasa_cambio' => $tasa,
+            'monto_bs' => $bsContrato,
+            'referencia' => $datos['referencia'] ?? null,
+            'concepto' => 'Abono al contrato '.$contrato->numero_contrato.' con parte de la reparación',
+            'contraparte' => $contrato->cliente,
+            'observaciones' => $nota,
+            'forma_pago' => 'CRUCE',
+            'vinculo_tipo' => CobranzaMovimiento::VINCULO_PAGO_REPARTO,
+            'aplicaciones' => [[
+                'tipo' => 'contrato',
+                'contrato_id' => $contrato->id,
+                'modo' => 'abono',
+                'monto_usd' => $alContrato,
+            ]],
+            'cruce_id' => $cruceId,
+            'grupo_id' => $grupoId,
+        ]);
+        $ingreso = $this->crear($ingresoDatos, $user);
+        $this->aplicarVinculo($ingreso, $ingresoDatos, $user);
+
+        $egresoCruce = $this->crearGastoDePropiedades(
+            array_merge($datos, [
+                'banco' => CobranzaMovimiento::BANCO_CRUCE_POR_DEFECTO,
+                'titular' => 'COBRANZA',
+                'categoria_cuenta' => FinanzasCatalogo::CATEGORIA_CRUCE,
+                'referencia' => null,
+                'concepto' => 'Parte de la reparación aplicada al contrato '.$contrato->numero_contrato,
+                'contraparte' => $contrato->cliente,
+                'observaciones' => $nota,
+                'forma_pago' => 'CRUCE',
+                'cruce_id' => $cruceId,
+                'grupo_id' => $grupoId,
+                'flujo_caja_id' => null,
+            ]),
+            $this->partirMontos($filas, $alContrato, $costo),
+            $alContrato,
+            $bsContrato,
+            'Parte aplicada al contrato '.$contrato->numero_contrato,
+            $user
+        );
+
+        return [$banco, $ingreso, $egresoCruce];
+    }
+
+    /**
+     * @param  array<string, mixed>  $datos
+     * @return list<array{propiedad_id: int, categoria: string, monto_usd: float}>
+     */
+    private function filasDePropiedad(array $datos): array
+    {
+        if (($datos['vinculo_tipo'] ?? null) === CobranzaMovimiento::VINCULO_PAT_REPARTO) {
+            return $datos['reparto_filas'] ?? [];
+        }
+        if (($datos['vinculo_tipo'] ?? null) === CobranzaMovimiento::VINCULO_PAT_TRANSACCION) {
+            return [[
+                'propiedad_id' => (int) $datos['propiedad_id'],
+                'categoria' => (string) $datos['pat_categoria'],
+                'monto_usd' => round((float) ($datos['reparto_esperado'] ?? 0), 2),
+            ]];
+        }
+
+        return [];
+    }
+
+    /**
+     * Reparte una parte del costo entre las propiedades, en la misma proporción. La última absorbe el redondeo.
+     *
+     * @param  list<array{propiedad_id: int, categoria: string, monto_usd: float}>  $filas
+     * @return list<array{propiedad_id: int, categoria: string, monto_usd: float}>
+     */
+    private function partirMontos(array $filas, float $parte, float $total): array
+    {
+        $out = [];
+        $acumulado = 0.0;
+        $filas = array_values($filas);
+        $n = count($filas);
+        foreach ($filas as $i => $f) {
+            $monto = $i === $n - 1
+                ? round($parte - $acumulado, 2)
+                : round($total > 0 ? $f['monto_usd'] * $parte / $total : 0, 2);
+            $acumulado = round($acumulado + $monto, 2);
+            if ($monto > 0) {
+                $out[] = ['propiedad_id' => $f['propiedad_id'], 'categoria' => $f['categoria'], 'monto_usd' => $monto];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $datos
+     * @param  list<array{propiedad_id: int, categoria: string, monto_usd: float}>  $filas
+     */
+    private function crearGastoDePropiedades(array $datos, array $filas, float $monto, float $montoBs, string $notaParte, User $user): CobranzaMovimiento
+    {
+        if ($filas === []) {
+            throw ValidationException::withMessages(['reparto' => 'El reparto de las propiedades no pudo calcularse.']);
+        }
+        $datos['tipo'] = CobranzaMovimiento::TIPO_EGRESO;
+        $datos['monto_usd'] = $monto;
+        $datos['monto_bs'] = round($montoBs, 2);
+        $datos['pat_observaciones'] = $notaParte;
+        if (count($filas) === 1 && ($datos['vinculo_tipo'] ?? null) === CobranzaMovimiento::VINCULO_PAT_TRANSACCION) {
+            $datos['pat_monto'] = $filas[0]['monto_usd'];
+            $datos['propiedad_id'] = $filas[0]['propiedad_id'];
+            $datos['pat_categoria'] = $filas[0]['categoria'];
+        } else {
+            $datos['vinculo_tipo'] = CobranzaMovimiento::VINCULO_PAT_REPARTO;
+            $datos['vinculo_id'] = null;
+            $datos['reparto_filas'] = $filas;
+        }
+        $mov = $this->crear($datos, $user);
+        $this->aplicarVinculo($mov, $datos, $user);
+
+        return $mov->fresh();
+    }
+
     /**
      * @param  array<string, mixed>  $datos
      * @return array<string, mixed>
@@ -674,9 +886,10 @@ class CobranzaFlujoService
                 throw ValidationException::withMessages(['reparto' => 'Agrega al menos una propiedad al reparto.']);
             }
             $suma = round(array_sum(array_column($filas, 'monto_usd')), 2);
-            if (abs($suma - $datos['monto_usd']) >= 0.01) {
+            $esperado = round((float) ($datos['reparto_esperado'] ?? $datos['monto_usd']), 2);
+            if (abs($suma - $esperado) >= 0.01) {
                 throw ValidationException::withMessages([
-                    'reparto' => 'El reparto suma $'.number_format($suma, 2).' y el monto es $'.number_format($datos['monto_usd'], 2).': tienen que ser iguales.',
+                    'reparto' => 'El reparto suma $'.number_format($suma, 2).' y el costo es $'.number_format($esperado, 2).': tienen que ser iguales.',
                 ]);
             }
             $datos['ambito'] = 'patrimonial';
@@ -828,12 +1041,12 @@ class CobranzaFlujoService
                 'tipo' => $mov->esIngreso() ? 'ingreso' : 'gasto',
                 'categoria' => $datos['pat_categoria'],
                 'descripcion' => $mov->concepto,
-                'monto' => $mov->monto_usd,
+                'monto' => $datos['pat_monto'] ?? $mov->monto_usd,
                 'moneda' => 'usd',
                 'fecha' => $fecha->toDateString(),
                 'mes' => $fecha->month,
                 'anio' => $fecha->year,
-                'observaciones' => 'Desde el flujo de caja de Cobranza',
+                'observaciones' => $datos['pat_observaciones'] ?? 'Desde el flujo de caja de Cobranza',
             ]);
             $mov->forceFill(['vinculo_id' => $transaccion->id])->saveQuietly();
 
@@ -861,7 +1074,7 @@ class CobranzaFlujoService
                     'fecha' => $fecha->toDateString(),
                     'mes' => $fecha->month,
                     'anio' => $fecha->year,
-                    'observaciones' => 'Reparto desde el flujo de caja de Cobranza',
+                    'observaciones' => $datos['pat_observaciones'] ?? 'Reparto desde el flujo de caja de Cobranza',
                     'cobranza_movimiento_id' => $mov->id,
                 ]);
             }
@@ -1042,7 +1255,9 @@ class CobranzaFlujoService
             'vinculo_tipo' => $datos['vinculo_tipo'] ?? null,
             'vinculo_id' => $datos['vinculo_id'] ?? null,
             'user_id' => $user?->id,
-        ]);
+        ] + (Schema::hasColumn('cobranza_movimientos', 'grupo_id')
+            ? ['grupo_id' => $datos['grupo_id'] ?? null]
+            : []));
         $this->sincronizarEspejo($mov);
         $this->sincronizarCajaTesoreria($mov);
 

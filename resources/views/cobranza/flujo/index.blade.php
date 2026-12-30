@@ -322,7 +322,7 @@
                                             @endif
                                             <button type="button" class="cf-acc cf-acc-editar" title="Editar" onclick='cfEditar(@json($edicion))'>✏️</button>
                                             <form method="POST" action="{{ route('cobranza.flujo.destroy', $m) }}" style="display:inline;"
-                                                  onsubmit="return confirm('{{ $m->esCruce() ? '¿Eliminar el cruce completo (ingreso y egreso)?' : '¿Eliminar este movimiento?' }}');">
+                                                  onsubmit="return confirm('{{ $m->grupo_id ? '¿Eliminar el pago completo (banco, contrato y propiedades)?' : ($m->esCruce() ? '¿Eliminar el cruce completo (ingreso y egreso)?' : '¿Eliminar este movimiento?') }}');">
                                                 @csrf
                                                 @method('DELETE')
                                                 @foreach($filtrosOcultos as $k => $v)<input type="hidden" name="{{ $k }}" value="{{ $v }}">@endforeach
@@ -577,6 +577,25 @@
                         </select>
                     </div>
                 </div>
+                <div id="cf-desc-contrato" data-solo="egreso" style="display:none;margin-top:12px;padding:12px 14px;border:1px solid #bfdbfe;border-radius:10px;background:#eff6ff;">
+                    <label style="font-weight:600;cursor:pointer;">
+                        <input type="checkbox" name="contrato_compensa" value="1" id="cf-contrato-compensa" @checked(old('contrato_compensa'))>
+                        Parte de lo que se le debe abona un contrato
+                    </label>
+                    <div id="cf-desc-contrato-campos" style="display:none;margin-top:10px;">
+                        <input type="text" id="cf-desc-buscar" class="cf-input" placeholder="Buscar el contrato: nombre o número…" autocomplete="off">
+                        <div class="cf-lista" id="cf-desc-lista" style="margin-top:8px;"></div>
+                        <input type="hidden" name="contrato_id" id="cf-desc-contrato-id" value="{{ old('contrato_id') }}">
+                        <div class="cf-row" style="margin-top:8px;margin-bottom:0;">
+                            <div>
+                                <label>Abona al contrato USD</label>
+                                <input type="number" name="contrato_monto" id="cf-desc-monto" class="cf-input" step="0.01" min="0" value="{{ old('contrato_monto') }}">
+                            </div>
+                            <div class="muted" id="cf-desc-ayuda" style="align-self:end;font-size:.82rem;padding-bottom:6px;"></div>
+                        </div>
+                        <div class="muted" style="font-size:.8rem;margin-top:6px;">El costo de cada propiedad es el de la reparación. Del banco sale solo lo que se le paga al trabajador.</div>
+                    </div>
+                </div>
                 <div id="cf-prop-opciones" style="display:none;">
                     <div class="cf-label">¿Qué se paga de esta propiedad?</div>
                     <div class="cf-lista" id="cf-prop-lista"></div>
@@ -679,7 +698,7 @@
                 <div id="cf-destino-aviso" class="muted" style="align-self:end;font-size:.82rem;padding-bottom:6px;"></div>
             </div>
             <div class="cf-row" id="cf-montos-simples">
-                <div><label>Monto USD</label><input type="number" name="monto_usd" id="cf-usd" step="0.01" min="0" value="{{ old('monto_usd', $factura['saldo'] ?? '') }}"></div>
+                <div><label id="cf-label-usd">Monto USD</label><input type="number" name="monto_usd" id="cf-usd" step="0.01" min="0" value="{{ old('monto_usd', $factura['saldo'] ?? '') }}"></div>
                 <div id="cf-col-tasa"><label>Tasa de Cambio</label><input type="number" name="tasa_cambio" id="cf-tasa" step="0.0001" min="0" value="{{ old('tasa_cambio', $tasaHoy ?: '') }}"></div>
                 <div id="cf-col-bs"><label>Monto BS</label><input type="number" name="monto_bs" id="cf-bs" step="0.01" min="0" value="{{ old('monto_bs') }}"></div>
             </div>
@@ -1990,7 +2009,7 @@
     };
     window.cfRepartoIguales = function () {
         const montos = [...document.querySelectorAll('.cf-reparto-monto')];
-        const total = parseFloat($('cf-usd').value) || 0;
+        const total = costoReparacion() || parseFloat($('cf-usd').value) || 0;
         if (!montos.length || total <= 0) return;
         const parte = Math.floor(total / montos.length * 100) / 100;
         montos.forEach((el, i) => { el.value = (i === montos.length - 1 ? total - parte * (montos.length - 1) : parte).toFixed(2); });
@@ -2001,7 +2020,7 @@
     }
     window.cfRepartoEstado = function () {
         if (!repartiendo) return;
-        const total = parseFloat($('cf-usd').value) || 0;
+        const total = costoReparacion() || parseFloat($('cf-usd').value) || 0;
         const suma = sumaReparto();
         const cuadra = total > 0 && Math.abs(suma - total) < 0.01;
         const e = $('cf-reparto-estado');
@@ -2040,6 +2059,83 @@
     $('cf-modo-una').addEventListener('click', () => modoReparto(false));
     $('cf-modo-reparto').addEventListener('click', () => modoReparto(true));
     ['cf-usd', 'cf-bs', 'cf-tasa'].forEach(id => $(id).addEventListener('input', () => cfRepartoEstado()));
+
+    let contratoDescuento = null;
+    function descuentaContrato() {
+        return estado.tipo === 'egreso' && estado.ambito === 'patrimonial' && $('cf-contrato-compensa') && $('cf-contrato-compensa').checked;
+    }
+    function costoReparacion() {
+        if (!descuentaContrato()) return 0;
+        if (repartiendo) return Math.round(sumaReparto() * 100) / 100;
+        const banco = parseFloat($('cf-usd').value) || 0;
+        const contrato = parseFloat($('cf-desc-monto').value) || 0;
+        return Math.round((banco + contrato) * 100) / 100;
+    }
+    function pintarDescuentoContrato() {
+        const caja = $('cf-desc-contrato');
+        if (!caja) return;
+        const visible = estado.tipo === 'egreso' && estado.ambito === 'patrimonial';
+        caja.style.display = visible ? '' : 'none';
+        const on = visible && $('cf-contrato-compensa').checked;
+        $('cf-desc-contrato-campos').style.display = on ? '' : 'none';
+        $('cf-desc-contrato-id').disabled = !on;
+        $('cf-desc-monto').disabled = !on;
+        $('cf-label-usd').textContent = on ? 'Sale del banco USD' : 'Monto USD';
+        if (!on) {
+            contratoDescuento = null;
+            $('cf-desc-contrato-id').value = '';
+            return;
+        }
+        pintarListaDescuento();
+        actualizarAyudaDescuento();
+        if (repartiendo) cfRepartoEstado();
+    }
+    function pintarListaDescuento() {
+        const q = ($('cf-desc-buscar').value || '').trim();
+        const caja = $('cf-desc-lista');
+        const lista = contratos.filter(c => coincideContrato(c, q)).slice(0, 40);
+        if (!contratos.length) { caja.innerHTML = '<div class="cf-vacio">No hay contratos con deuda.</div>'; return; }
+        caja.innerHTML = lista.length ? '' : '<div class="cf-vacio">Ningún contrato coincide.</div>';
+        lista.forEach(c => {
+            const el = document.createElement('div');
+            el.className = 'cf-opcion' + (contratoDescuento && contratoDescuento.id === c.id ? ' activo' : '');
+            const pendiente = Number(c.saldo_completo || c.capital || 0);
+            el.innerHTML = `<div><strong>${esc(c.numero)}</strong> · ${esc(c.cliente)}<small>pendiente ${fmt(pendiente)}</small></div><div class="cf-debe">${fmt(pendiente)}</div>`;
+            el.addEventListener('click', () => {
+                contratoDescuento = c;
+                $('cf-desc-contrato-id').value = c.id;
+                pintarListaDescuento();
+                actualizarAyudaDescuento();
+            });
+            caja.appendChild(el);
+        });
+    }
+    function actualizarAyudaDescuento() {
+        const ayuda = $('cf-desc-ayuda');
+        if (!ayuda || !descuentaContrato()) return;
+        const alContrato = parseFloat($('cf-desc-monto').value) || 0;
+        const alBanco = parseFloat($('cf-usd').value) || 0;
+        const costo = repartiendo ? sumaReparto() : alBanco + alContrato;
+        const quien = contratoDescuento ? contratoDescuento.numero + ' · ' + contratoDescuento.cliente : 'elige el contrato';
+        ayuda.textContent = `Costo ${fmt(costo)} · contrato ${fmt(alContrato)} · banco ${fmt(alBanco)} · ${quien}`;
+        if (repartiendo && costo > 0) {
+            resumen(`<strong>gasto repartido</strong> entre las propiedades por ${fmt(costo)}: al contrato ${fmt(alContrato)}, sale del banco ${fmt(alBanco)}`);
+        } else if (!repartiendo && costo > 0) {
+            resumen(`<strong>gasto</strong> de la propiedad por ${fmt(costo)}: al contrato ${fmt(alContrato)}, sale del banco ${fmt(alBanco)}`);
+        }
+    }
+    function ajustarBancoAlContrato() {
+        if (!descuentaContrato() || !repartiendo) return;
+        const costo = sumaReparto();
+        const alContrato = parseFloat($('cf-desc-monto').value) || 0;
+        if (costo > alContrato && alContrato > 0) ponerUsd((costo - alContrato).toFixed(2));
+        actualizarAyudaDescuento();
+        cfRepartoEstado();
+    }
+    $('cf-contrato-compensa').addEventListener('change', pintarDescuentoContrato);
+    $('cf-desc-buscar').addEventListener('input', pintarListaDescuento);
+    $('cf-desc-monto').addEventListener('input', () => { ajustarBancoAlContrato(); actualizarAyudaDescuento(); });
+    $('cf-reparto-filas').addEventListener('input', () => { if (descuentaContrato()) ajustarBancoAlContrato(); });
     $('cf-form').addEventListener('submit', e => {
         if (contratoActual && ($('cf-vinculo').value || '').startsWith('contrato_cuota:')) {
             if (($('cf-destino').value || 'capital') === 'ambas') {
@@ -2059,7 +2155,30 @@
         }
         // Campos disabled no viajan en el POST.
         ['cf-usd', 'cf-tasa', 'cf-bs'].forEach(id => { $(id).disabled = false; });
-        if (repartiendo && estado.ambito === 'patrimonial') {
+        if (descuentaContrato()) {
+            if (!$('cf-desc-contrato-id').value) {
+                e.preventDefault();
+                alert('Elige el contrato que se abona con parte de la reparación.');
+                return;
+            }
+            const alContrato = parseFloat($('cf-desc-monto').value) || 0;
+            const alBanco = parseFloat($('cf-usd').value) || 0;
+            if (alContrato <= 0 || alBanco <= 0) {
+                e.preventDefault();
+                alert('Indica cuánto abona el contrato y cuánto sale del banco.');
+                return;
+            }
+            if (repartiendo && Math.abs(sumaReparto() - (alBanco + alContrato)) >= 0.01) {
+                e.preventDefault();
+                alert('El reparto entre propiedades tiene que sumar lo del banco más lo del contrato.');
+                return;
+            }
+            if (!repartiendo && !($('cf-vinculo').value || '').startsWith('pat_propiedad:')) {
+                e.preventDefault();
+                alert('Elige la propiedad de la reparación.');
+                return;
+            }
+        } else if (repartiendo && estado.ambito === 'patrimonial') {
             const total = parseFloat($('cf-usd').value) || 0;
             if (Math.abs(sumaReparto() - total) >= 0.01) {
                 e.preventDefault();
@@ -2115,6 +2234,7 @@
         $('cf-tipo-gasto').required = !ingreso;
         enableTipoGasto(tsTipoGasto, !ingreso);
         cfPintarComisionesEgreso();
+        pintarDescuentoContrato();
         if (ingreso) setTipoGasto(tsTipoGasto, '');
         sincronizarCruce();
     }

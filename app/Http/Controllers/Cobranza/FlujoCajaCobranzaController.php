@@ -104,9 +104,11 @@ class FlujoCajaCobranzaController extends Controller
             }
         }
 
-        $mensaje = count($movs) === 2
-            ? 'Cruce registrado: el ingreso y el egreso del mismo dinero quedaron enlazados.'
-            : ($movs[0]->esIngreso() ? 'Ingreso registrado.' : 'Egreso registrado.');
+        $mensaje = count($movs) === 3
+            ? 'Egreso registrado. Del banco sale el pago al trabajador; la otra parte abona el contrato y el gasto queda en las propiedades.'
+            : (count($movs) === 2
+                ? 'Cruce registrado: el ingreso y el egreso del mismo dinero quedaron enlazados.'
+                : ($movs[0]->esIngreso() ? 'Ingreso registrado.' : 'Egreso registrado.'));
         if ($vinculo = $movs[0]->descripcionVinculo()) {
             $mensaje .= ' Aplicado a: '.$vinculo.'.';
         }
@@ -168,7 +170,9 @@ class FlujoCajaCobranzaController extends Controller
         $n = $this->flujo->eliminar($movimiento);
 
         return redirect()->route('cobranza.flujo.index', $this->filtrosVuelta($request))
-            ->with('status', $n === 2 ? 'Cruce eliminado (ingreso y egreso).' : 'Movimiento eliminado.');
+            ->with('status', $n === 3
+                ? 'Pago eliminado: el egreso del banco, el abono al contrato y el gasto de las propiedades.'
+                : ($n === 2 ? 'Cruce eliminado (ingreso y egreso).' : 'Movimiento eliminado.'));
     }
 
     public function storeAsiento(Request $request): RedirectResponse
@@ -274,6 +278,9 @@ class FlujoCajaCobranzaController extends Controller
             'asiento' => ['nullable', 'boolean'],
             'asiento_cuenta' => ['nullable', 'string', 'max:255', 'required_if:asiento,1'],
             'asiento_descripcion' => ['nullable', 'string', 'max:255'],
+            'contrato_compensa' => ['nullable', 'boolean'],
+            'contrato_id' => ['nullable', 'integer'],
+            'contrato_monto' => ['nullable', 'numeric', 'min:0'],
         ], [
             'concepto.required' => 'Escribe el concepto del movimiento.',
             'cuenta.required' => 'Elige la cuenta.',
@@ -286,6 +293,7 @@ class FlujoCajaCobranzaController extends Controller
         $data['titular'] = $titular;
         $data['categoria_cuenta'] = $categoria;
         $data['cruce'] = $nuevo && $request->boolean('cruce');
+        $data['contrato_compensa'] = $nuevo && $request->boolean('contrato_compensa');
         $data['asiento'] = $nuevo && $request->boolean('asiento');
         unset($data['cuenta']);
 

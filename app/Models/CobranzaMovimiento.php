@@ -101,7 +101,7 @@ class CobranzaMovimiento extends Model
     protected $fillable = [
         'fecha', 'tipo', 'ambito', 'banco', 'titular', 'categoria_cuenta',
         'monto_usd', 'tasa_cambio', 'monto_bs', 'referencia', 'concepto', 'contraparte', 'observaciones', 'forma_pago', 'tipo_gasto', 'comprobantes',
-        'cruce_id', 'vinculo_tipo', 'vinculo_id', 'flujo_caja_id', 'user_id',
+        'cruce_id', 'grupo_id', 'vinculo_tipo', 'vinculo_id', 'flujo_caja_id', 'user_id',
     ];
 
     protected $casts = [

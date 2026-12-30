@@ -98,9 +98,74 @@ class CobranzaVinculos
             if ($d) {
                 $out[$m->id] = $d;
             }
+            if ($completo = $this->describirReparacionConContrato($m)) {
+                $out[$m->id] = $completo;
+            }
         }
 
         return $out;
+    }
+
+    /**
+     * En el egreso del banco, el gasto de cada propiedad es el costo completo: la parte del banco más la del contrato.
+     *
+     * @return array{apartado: string, titulo: string, detalle: string}|null
+     */
+    private function describirReparacionConContrato(CobranzaMovimiento $m): ?array
+    {
+        if (! Schema::hasColumn('cobranza_movimientos', 'grupo_id') || (string) $m->grupo_id === '' || $m->esIngreso() || $m->esCruce()) {
+            return null;
+        }
+        $hermanos = CobranzaMovimiento::query()->where('grupo_id', $m->grupo_id)->where('id', '!=', $m->id)->get();
+        $gastoContrato = $hermanos->first(fn (CobranzaMovimiento $h) => ! $h->esIngreso());
+        $abono = $hermanos->first(fn (CobranzaMovimiento $h) => $h->esIngreso());
+        if (! $gastoContrato || ! $abono) {
+            return null;
+        }
+
+        $partes = $this->gastosDePropiedad($m)->concat($this->gastosDePropiedad($gastoContrato));
+        if ($partes->isEmpty()) {
+            return null;
+        }
+        $porPropiedad = $partes->groupBy('propiedad_id')->map(function ($filas) {
+            $primera = $filas->first();
+
+            return [
+                'nombre' => $primera->propiedad?->nombre ?? 'Propiedad',
+                'categoria' => $primera->categoria,
+                'monto' => round((float) $filas->sum('monto'), 2),
+            ];
+        })->values();
+        $n = $porPropiedad->count();
+        $contrato = '';
+        if ($abono->vinculo_tipo === CobranzaMovimiento::VINCULO_PAGO_REPARTO && Schema::hasTable('cobranza_movimiento_aplicaciones')) {
+            $aplicacion = \App\Models\CobranzaMovimientoAplicacion::query()->where('movimiento_id', $abono->id)->where('tipo', 'contrato')->first();
+            $ct = $aplicacion ? Contrato::query()->find($aplicacion->destino_id) : null;
+            if ($ct) {
+                $contrato = ' · contrato '.$ct->numero_contrato;
+            }
+        }
+
+        return [
+            'apartado' => 'Patrimonial',
+            'titulo' => 'Gasto repartido entre '.$n.' propiedad'.($n === 1 ? '' : 'es'),
+            'detalle' => $porPropiedad->map(fn ($p) => $p['nombre'].' $'.number_format($p['monto'], 2).' ('.$p['categoria'].')')->implode(' · ')
+                .$contrato.' $'.number_format((float) $abono->monto_usd, 2)
+                .' · sale del banco $'.number_format((float) $m->monto_usd, 2),
+        ];
+    }
+
+    /** @return \Illuminate\Support\Collection<int, PatTransaccion> */
+    private function gastosDePropiedad(CobranzaMovimiento $m)
+    {
+        if ($m->vinculo_tipo === CobranzaMovimiento::VINCULO_PAT_REPARTO && Schema::hasColumn('pat_transacciones', 'cobranza_movimiento_id')) {
+            return PatTransaccion::query()->with('propiedad')->where('cobranza_movimiento_id', $m->id)->orderBy('id')->get();
+        }
+        if ($m->vinculo_tipo === CobranzaMovimiento::VINCULO_PAT_TRANSACCION && $m->vinculo_id) {
+            return PatTransaccion::query()->with('propiedad')->whereKey($m->vinculo_id)->get();
+        }
+
+        return collect();
     }
 
     /**

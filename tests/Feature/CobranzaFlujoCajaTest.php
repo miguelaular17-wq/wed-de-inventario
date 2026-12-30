@@ -1034,6 +1034,81 @@ class CobranzaFlujoCajaTest extends TestCase
         ]);
     }
 
+    public function test_reparacion_repartida_descuenta_un_contrato_y_el_banco_paga_el_resto(): void
+    {
+        $user = $this->makeUser();
+        $this->crearTablasPatrimonial();
+        (require database_path('migrations/2026_11_12_100000_add_cobranza_movimiento_id_to_pat_transacciones.php'))->up();
+        foreach ([
+            '2026_07_21_200000_create_contratos_tables', '2026_07_22_151314_add_abono_capital_to_contrato_cuotas_table',
+            '2026_07_25_162758_add_liquidado_columns_to_contratos_table', '2026_08_07_205900_add_pago_fields_to_contrato_cuotas_and_seguimientos',
+        ] as $m) {
+            (require database_path("migrations/{$m}.php"))->up();
+        }
+        $local = \App\Models\Patrimonial\Propiedad::create(['codigo' => 'L-8', 'nombre' => 'Local 8', 'tipo' => 'local', 'estado' => 'disponible']);
+        $casa = \App\Models\Patrimonial\Propiedad::create(['codigo' => 'C-8', 'nombre' => 'Casa 8', 'tipo' => 'casa', 'estado' => 'disponible']);
+        $contrato = \App\Models\Contrato::create([
+            'numero_contrato' => 'C-808', 'cliente' => 'Pedro Obrero', 'capital' => 500, 'interes_porcentaje' => 0,
+            'cuota_fija' => 100, 'total_a_pagar' => 500, 'fecha_inicio' => '2026-10-01', 'activo' => true,
+        ]);
+        \App\Models\ContratoCuota::create([
+            'contrato_id' => $contrato->id, 'numero_cuota' => 1, 'fecha_vencimiento' => '2026-11-01', 'monto' => 100, 'saldo' => 100, 'estatus' => 'pendiente',
+        ]);
+        $reparto = [
+            ['propiedad_id' => $local->id, 'categoria' => 'Reparación', 'monto_usd' => 200],
+            ['propiedad_id' => $casa->id, 'categoria' => 'Reparación', 'monto_usd' => 300],
+        ];
+        $base = [
+            'tipo' => 'egreso', 'tipo_gasto' => '036 - MANT. Y REP.', 'fecha' => '2026-11-10', 'ambito' => 'patrimonial',
+            'cuenta' => self::CUENTA_BANCO, 'monto_usd' => 300, 'tasa_cambio' => 40, 'concepto' => 'Reparaciones Pedro',
+            'contraparte' => 'Pedro Obrero', 'vinculo' => 'pat_reparto:0', 'reparto' => $reparto,
+            'contrato_compensa' => 1, 'contrato_id' => $contrato->id, 'contrato_monto' => 200,
+        ];
+
+        $this->actingAs($user)->post(route('cobranza.flujo.store'), $base + [])->assertSessionHasNoErrors();
+
+        $banco = CobranzaMovimiento::query()->where('tipo', 'egreso')->where('banco', 'Banesco')->firstOrFail();
+        $this->assertSame('300.00', $banco->monto_usd);
+        $this->assertNotNull($banco->flujo_caja_id);
+        $this->assertNull($banco->cruce_id);
+        $this->assertNotNull($banco->grupo_id);
+        $this->assertSame(300.0, (float) FlujoCaja::query()->findOrFail($banco->flujo_caja_id)->monto_usd);
+
+        $partes = \App\Models\Patrimonial\PatTransaccion::query()->where('tipo', 'gasto')->get()
+            ->groupBy('propiedad_id')
+            ->map(fn ($filas) => round((float) $filas->sum('monto'), 2));
+        $this->assertSame(200.0, $partes[$local->id]);
+        $this->assertSame(300.0, $partes[$casa->id]);
+
+        $abono = CobranzaMovimiento::query()->where('tipo', 'ingreso')->firstOrFail();
+        $this->assertSame('200.00', $abono->monto_usd);
+        $this->assertSame(CobranzaMovimiento::BANCO_CRUCE_POR_DEFECTO, $abono->banco);
+        $this->assertSame($banco->grupo_id, $abono->grupo_id);
+        $this->assertNull($abono->flujo_caja_id);
+        $this->assertSame(300.0, (float) $contrato->fresh()->total_a_pagar);
+        $this->assertSame('pagado', $contrato->cuotas()->where('numero_cuota', 1)->value('estatus'));
+
+        $this->get(route('cobranza.flujo.index', ['desde' => '2026-11-01', 'hasta' => '2026-11-30']))
+            ->assertSee('Gasto repartido entre 2 propiedades')
+            ->assertSee('Local 8 $200.00 (Reparación)')
+            ->assertSee('Casa 8 $300.00 (Reparación)')
+            ->assertSee('contrato C-808 $200.00')
+            ->assertSee('sale del banco $300.00');
+
+        $this->delete(route('cobranza.flujo.destroy', $banco))->assertSessionHasNoErrors();
+        $this->assertSame(0, CobranzaMovimiento::query()->count());
+        $this->assertSame(0, \App\Models\Patrimonial\PatTransaccion::query()->count());
+        $this->assertSame(500.0, (float) $contrato->fresh()->total_a_pagar);
+
+        $this->post(route('cobranza.flujo.store'), array_merge($base, [
+            'reparto' => [
+                ['propiedad_id' => $local->id, 'categoria' => 'Reparación', 'monto_usd' => 100],
+                ['propiedad_id' => $casa->id, 'categoria' => 'Reparación', 'monto_usd' => 150],
+            ],
+        ]))->assertSessionHasErrors('reparto');
+        $this->assertSame(0, CobranzaMovimiento::query()->count());
+    }
+
     private function crearTablasTesoreriaCaja(): void
     {
         (require database_path('migrations/2026_11_16_130000_create_tesoreria_caja_tables.php'))->up();
@@ -1084,6 +1159,7 @@ class CobranzaFlujoCajaTest extends TestCase
         (require database_path('migrations/2026_11_12_180000_add_tipo_gasto_to_cobranza_movimientos.php'))->up();
         (require database_path('migrations/2026_11_12_190000_add_comprobantes_to_cobranza_movimientos.php'))->up();
         (require database_path('migrations/2026_12_18_160000_create_cobranza_movimiento_aplicaciones_table.php'))->up();
+        (require database_path('migrations/2026_12_30_140000_add_grupo_id_to_cobranza_movimientos.php'))->up();
     }
 
     private function crearTablasPatrimonial(): void
