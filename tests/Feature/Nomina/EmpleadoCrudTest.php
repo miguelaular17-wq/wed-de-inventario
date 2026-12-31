@@ -753,4 +753,70 @@ class EmpleadoCrudTest extends TestCase
         $this->assertNull($ana->codigo_vendedor);
         $this->assertNull(NominaEmpleado::buscarPorVendedor('Ana Eliminar'));
     }
+
+    public function test_busca_nombres_de_vendedor_parecidos_al_asignar_comision(): void
+    {
+        $this->actingAs($this->rrhh);
+
+        foreach (['DANIEL SALAZAR', 'DANIEL CALATAYUD', 'REVECA JEREZ', 'OTRO VENDEDOR', 'CARLOS GOMEZ', 'GRABIELA GARCIA', 'GRABRIELA GARCIA'] as $i => $vendedor) {
+            DB::table('ventas_documentos')->insert([
+                'sede' => 'CENTRO',
+                'tipo_documento' => 'FAC',
+                'numero_documento' => 'P'.$i,
+                'fecha' => now()->toDateString(),
+                'estado' => 'registrado',
+                'vendedor' => $vendedor,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $this->post(route('nomina.empleados.store'), [
+            'cedula' => '10611085',
+            'nombre' => 'Otro Empleado',
+            'salario_base' => 100,
+            'tipo_salario' => 'QUINCENAL',
+            'estado' => 'ACTIVO',
+            'modo_comision' => 'VENTAS_PROPIAS',
+            'codigos_vendedor' => ['DANIEL CALATAYUD'],
+        ])->assertRedirect();
+
+        $daniel = $this->getJson(route('nomina.empleados.vendedores_parecidos', ['nombre' => 'DANIEL SALAZAR']));
+        $daniel->assertOk();
+        $codigosDaniel = collect($daniel->json('coincidencias'))->pluck('codigo');
+        $this->assertTrue($codigosDaniel->contains('DANIEL SALAZAR'));
+        $this->assertFalse($codigosDaniel->contains('DANIEL CALATAYUD'));
+        $this->assertFalse($codigosDaniel->contains('OTRO VENDEDOR'));
+
+        $rebeca = $this->getJson(route('nomina.empleados.vendedores_parecidos', ['nombre' => 'REBECA JEREZ']));
+        $rebeca->assertOk();
+        $this->assertSame(['REVECA JEREZ'], collect($rebeca->json('coincidencias'))->pluck('codigo')->all());
+
+        $soloNombre = $this->getJson(route('nomina.empleados.vendedores_parecidos', ['nombre' => 'DANIEL']));
+        $soloNombre->assertOk();
+        $this->assertSame([], $soloNombre->json('coincidencias'));
+
+        $tomado = collect($daniel->json('coincidencias'));
+        $this->assertNull($tomado->firstWhere('codigo', 'DANIEL SALAZAR')['tomado_por'] ?? null);
+
+        $calatayud = $this->getJson(route('nomina.empleados.vendedores_parecidos', ['nombre' => 'DANIEL CALATAYUD']));
+        $calatayud->assertOk();
+        $fila = collect($calatayud->json('coincidencias'))->firstWhere('codigo', 'DANIEL CALATAYUD');
+        $this->assertSame('Otro Empleado', $fila['tomado_por'] ?? null);
+
+        $gomez = $this->getJson(route('nomina.empleados.vendedores_parecidos', ['nombre' => 'CARLOS JAVIER GOMEZ JIMENEZ']));
+        $gomez->assertOk();
+        $this->assertTrue(collect($gomez->json('coincidencias'))->pluck('codigo')->contains('CARLOS GOMEZ'));
+
+        $semeco = $this->getJson(route('nomina.empleados.vendedores_parecidos', ['nombre' => 'CARLOS ISAIAS SEMECO GOMEZ']));
+        $semeco->assertOk();
+        $this->assertFalse(collect($semeco->json('coincidencias'))->pluck('codigo')->contains('CARLOS GOMEZ'));
+
+        $gabriela = $this->getJson(route('nomina.empleados.vendedores_parecidos', ['nombre' => 'GABRIELA VALENTINA GARCIA HERNANDEZ']));
+        $gabriela->assertOk();
+        $this->assertEqualsCanonicalizing(
+            ['GRABIELA GARCIA', 'GRABRIELA GARCIA'],
+            collect($gabriela->json('coincidencias'))->pluck('codigo')->all()
+        );
+    }
 }

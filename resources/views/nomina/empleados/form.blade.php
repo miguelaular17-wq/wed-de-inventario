@@ -33,6 +33,20 @@
 }
 .emp-form-sec .nomina-sup-list { max-height: 180px; }
 .emp-codigos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.emp-parecidos {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;
+}
+.emp-parecidos[hidden] { display: none; }
+.emp-parecido {
+    display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px;
+    padding: 7px 10px; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc;
+    color: #0f172a; cursor: pointer; text-align: left; font: inherit;
+}
+.emp-parecido strong { font-size: .82rem; }
+.emp-parecido span { font-size: .72rem; color: #64748b; font-weight: 500; }
+.emp-parecido.is-tomado { border-color: #f59e0b; background: #fffbeb; }
+.emp-parecidos-nota { margin: 8px 0 0; font-size: .78rem; color: #64748b; }
+.emp-parecidos-nota[hidden] { display: none; }
 .emp-jefes-preview {
     display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px;
 }
@@ -257,6 +271,10 @@
                         @endfor
                     </div>
                     <span class="muted" style="font-size:.78rem;">Como aparecen en la columna VENDEDOR. Las ventas de todos suman aquí.</span>
+                    <p class="emp-parecidos-nota" id="emp-parecidos-nota" hidden></p>
+                    <div class="emp-parecidos" id="emp-parecidos" hidden
+                         data-url="{{ route('nomina.empleados.vendedores_parecidos') }}"
+                         data-empleado="{{ $empleado?->id }}"></div>
                 </div>
                 <div class="field field-wide">
                     <label>Modo de comisión</label>
@@ -323,6 +341,132 @@ document.getElementById('nomina-cliente')?.addEventListener('change', function (
     }
     sel.addEventListener('change', sync);
     sync();
+})();
+
+(function () {
+    const caja = document.getElementById('emp-parecidos');
+    const nota = document.getElementById('emp-parecidos-nota');
+    const modo = document.getElementById('emp-modo-comision');
+    const nombre = document.getElementById('nomina-nombre');
+    if (!caja || !nota || !modo || !nombre) return;
+
+    const inputs = Array.from(document.querySelectorAll('input[name="codigos_vendedor[]"]'));
+    let timer = null;
+    let pedido = 0;
+
+    function sinComision() {
+        return modo.value === 'SIN_COMISION';
+    }
+
+    function ocultar() {
+        caja.hidden = true;
+        caja.innerHTML = '';
+        nota.hidden = true;
+        nota.textContent = '';
+    }
+
+    function codigosActuales() {
+        return inputs.map(function (input) { return (input.value || '').trim().toUpperCase(); });
+    }
+
+    function primerHueco() {
+        return inputs.find(function (input) { return !(input.value || '').trim(); }) || null;
+    }
+
+    function poner(codigo) {
+        const actuales = codigosActuales();
+        if (actuales.indexOf(codigo.toUpperCase()) !== -1) return;
+        const hueco = primerHueco();
+        if (!hueco) {
+            nota.hidden = false;
+            nota.textContent = 'Los tres códigos ya están llenos. Borra uno si quieres usar este nombre.';
+            return;
+        }
+        hueco.value = codigo;
+    }
+
+    function pintar(coincidencias) {
+        caja.innerHTML = '';
+        if (!coincidencias.length) {
+            caja.hidden = true;
+            nota.hidden = false;
+            nota.textContent = 'No hay un nombre de vendedor parecido en Profit.';
+            return;
+        }
+        nota.hidden = false;
+        nota.textContent = coincidencias.length === 1
+            ? 'Se parece a este nombre de vendedor. Tócalo para ponerlo en los códigos.'
+            : 'Se parecen a estos nombres de vendedor. Toca los que quieras poner en los códigos.';
+        coincidencias.forEach(function (fila) {
+            const boton = document.createElement('button');
+            boton.type = 'button';
+            boton.className = 'emp-parecido' + (fila.tomado_por ? ' is-tomado' : '');
+            const titulo = document.createElement('strong');
+            titulo.textContent = fila.codigo;
+            const detalle = document.createElement('span');
+            const n = Number(fila.ventas || 0);
+            const ventas = n.toLocaleString('es-VE') + (n === 1 ? ' venta' : ' ventas');
+            detalle.textContent = fila.tomado_por
+                ? ventas + ' · ya está en ' + fila.tomado_por
+                : ventas;
+            boton.appendChild(titulo);
+            boton.appendChild(detalle);
+            boton.addEventListener('click', function () {
+                if (fila.tomado_por) {
+                    nota.hidden = false;
+                    nota.textContent = fila.codigo + ' ya está asignado a ' + fila.tomado_por + '.';
+                    return;
+                }
+                poner(fila.codigo);
+            });
+            caja.appendChild(boton);
+        });
+        caja.hidden = false;
+
+        const vacios = inputs.every(function (input) { return !(input.value || '').trim(); });
+        if (!vacios) return;
+        coincidencias.filter(function (fila) { return !fila.tomado_por; }).slice(0, 3).forEach(function (fila) {
+            poner(fila.codigo);
+        });
+    }
+
+    function buscar() {
+        if (sinComision()) {
+            ocultar();
+            return;
+        }
+        const texto = (nombre.value || '').trim();
+        if (texto.length < 3) {
+            ocultar();
+            return;
+        }
+        const id = ++pedido;
+        const url = new URL(caja.dataset.url, window.location.origin);
+        url.searchParams.set('nombre', texto);
+        if (caja.dataset.empleado) url.searchParams.set('empleado_id', caja.dataset.empleado);
+        fetch(url.toString(), { headers: { 'Accept': 'application/json' } })
+            .then(function (res) { return res.ok ? res.json() : Promise.reject(); })
+            .then(function (data) {
+                if (id !== pedido || sinComision()) return;
+                pintar(data.coincidencias || []);
+            })
+            .catch(function () {
+                if (id !== pedido) return;
+                ocultar();
+            });
+    }
+
+    function programar() {
+        clearTimeout(timer);
+        timer = setTimeout(buscar, 250);
+    }
+
+    modo.addEventListener('change', buscar);
+    nombre.addEventListener('input', programar);
+    document.getElementById('nomina-cliente')?.addEventListener('change', function () {
+        setTimeout(buscar, 0);
+    });
+    buscar();
 })();
 
 (function () {

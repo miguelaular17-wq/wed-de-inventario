@@ -24,7 +24,9 @@ use App\Services\Nomina\LoanService;
 use App\Services\Nomina\OtherDeductionService;
 use App\Services\Nomina\OrganizationService;
 use App\Services\Nomina\SalaryAdvanceService;
+use App\Services\Nomina\VendedorParecidoService;
 use App\Support\SimpleXlsxWriter;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -329,6 +331,21 @@ class EmpleadoController extends Controller
             'descuentosComision' => $descuentosComision,
             'ventaDetalle' => $ventaDetalle,
             'historial' => $historial,
+        ]);
+    }
+
+    public function vendedoresParecidos(Request $request, VendedorParecidoService $parecidos): JsonResponse
+    {
+        $data = $request->validate([
+            'nombre' => ['required', 'string', 'max:255'],
+            'empleado_id' => ['nullable', 'integer'],
+        ]);
+
+        return response()->json([
+            'coincidencias' => $parecidos->buscar(
+                $data['nombre'],
+                isset($data['empleado_id']) ? (int) $data['empleado_id'] : null
+            ),
         ]);
     }
 
