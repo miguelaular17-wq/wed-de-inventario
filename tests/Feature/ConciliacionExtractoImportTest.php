@@ -641,10 +641,67 @@ class ConciliacionExtractoImportTest extends TestCase
         ]);
 
         $r = $this->actingAs($user)->getJson(route('finanzas.conciliaciones.transito.buscar', ['flujo_id' => $flujo->id]))->assertOk()->json();
-        $this->assertSame([], $r['resultados']);
-        $this->assertSame($casi->id, $r['pendientes_cuenta'][0]['id']);
-        $this->assertSame('conciliar', $r['pendientes_cuenta'][0]['accion']);
-        $this->assertTrue($r['pendientes_cuenta'][0]['pide_nota']);
+        $this->assertSame($casi->id, $r['resultados'][0]['id']);
+        $this->assertTrue($r['resultados'][0]['casi_monto']);
+        $this->assertFalse($r['resultados'][0]['pide_nota']);
+        $this->assertSame('conciliar', $r['resultados'][0]['accion']);
+    }
+
+    public function test_conciliar_en_transito_acepta_dos_centimos_de_diferencia(): void
+    {
+        $user = $this->makeUser(User::ROLE_CONTABILIDAD);
+        $linea = ConciliacionLinea::create([
+            'banco' => 'BANESCO', 'titular' => 'GRUPO JRZ', 'fecha' => '2026-12-21',
+            'descripcion' => 'COMPRA POS CTACTE', 'referencia' => '53024462836', 'monto' => 125383.28,
+            'estado' => 'pendiente', 'tipo' => 'cargo',
+        ]);
+        $flujo = FlujoCaja::create([
+            'tipo' => 'egreso', 'banco' => 'Banesco', 'titular' => 'Grupo JRZ',
+            'fecha' => '2026-12-21', 'monto_bs' => 125383.26, 'referencia' => '00082612',
+            'motivo' => 'COMPRA PARA CASA JUDIABANA', 'oculto' => false,
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('finanzas.conciliaciones.transito_conciliar'), [
+                'flujo_id' => $flujo->id,
+                'fecha_desde' => '2026-12-21',
+                'fecha_hasta' => '2026-12-21',
+                'banco_filtro' => 'BANESCO',
+                'titular_filtro' => 'GRUPO JRZ',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success', fn ($m) => str_contains($m, '21/12/2026'));
+
+        $this->assertSame('conciliado', $linea->fresh()->estado);
+        $this->assertSame((int) $flujo->id, (int) $linea->fresh()->flujo_caja_id);
+        $this->assertTrue((bool) $flujo->fresh()->es_conciliado);
+    }
+
+    public function test_dos_cargos_a_centimos_no_se_concilian_solos(): void
+    {
+        $user = $this->makeUser(User::ROLE_CONTABILIDAD);
+        ConciliacionLinea::create([
+            'banco' => 'BANESCO', 'titular' => 'GRUPO JRZ', 'fecha' => '2026-12-21',
+            'descripcion' => 'COMPRA POS CTACTE', 'referencia' => '1', 'monto' => 125383.28,
+            'estado' => 'pendiente', 'tipo' => 'cargo',
+        ]);
+        ConciliacionLinea::create([
+            'banco' => 'BANESCO', 'titular' => 'GRUPO JRZ', 'fecha' => '2026-12-21',
+            'descripcion' => 'COMPRA POS CTACTE', 'referencia' => '2', 'monto' => 125383.24,
+            'estado' => 'pendiente', 'tipo' => 'cargo',
+        ]);
+        $flujo = FlujoCaja::create([
+            'tipo' => 'egreso', 'banco' => 'Banesco', 'titular' => 'Grupo JRZ',
+            'fecha' => '2026-12-21', 'monto_bs' => 125383.26, 'referencia' => '00082612',
+            'motivo' => 'COMPRA', 'oculto' => false,
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('finanzas.conciliaciones.transito_conciliar'), ['flujo_id' => $flujo->id])
+            ->assertRedirect()
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'No se encontró en el banco'));
+
+        $this->assertFalse((bool) $flujo->fresh()->es_conciliado);
     }
 
     public function test_egreso_duplicado_se_anula_desde_buscar_el_error(): void
@@ -1325,6 +1382,7 @@ class ConciliacionExtractoImportTest extends TestCase
                 $table->unsignedBigInteger('importacion_id')->nullable();
                 $table->unsignedInteger('fila_origen')->nullable();
                 $table->unsignedBigInteger('devolucion_linea_id')->nullable();
+                $table->text('conciliacion_nota')->nullable();
                 $table->timestamps();
             });
         } else {
@@ -1338,6 +1396,9 @@ class ConciliacionExtractoImportTest extends TestCase
                 }
                 if (! Schema::hasColumn('conciliacion_lineas', 'devolucion_linea_id')) {
                     $table->unsignedBigInteger('devolucion_linea_id')->nullable();
+                }
+                if (! Schema::hasColumn('conciliacion_lineas', 'conciliacion_nota')) {
+                    $table->text('conciliacion_nota')->nullable();
                 }
             });
         }

@@ -50,9 +50,10 @@ class TransitoConciliacionController extends Controller
                         $q->where('fecha', '>=', $fecha->copy()->subDays($dias)->toDateString())
                             ->where('fecha', '<=', $fecha->copy()->addDays($dias)->toDateString())
                             ->where(function ($q) use ($valores) {
+                                $holgura = BankReconciliationMatcher::TOLERANCIA_CENTAVOS;
                                 foreach ($valores as $v) {
-                                    $q->orWhereBetween('monto', [$v - 0.005, $v + 0.005])
-                                        ->orWhereBetween('monto', [-$v - 0.005, -$v + 0.005]);
+                                    $q->orWhereBetween('monto', [$v - $holgura, $v + $holgura])
+                                        ->orWhereBetween('monto', [-$v - $holgura, -$v + $holgura]);
                                 }
                             });
                     });
@@ -75,7 +76,7 @@ class TransitoConciliacionController extends Controller
         // dentro de cada grupo, lo más cercano a la fecha del egreso. La coma corrida va al final.
         $resultados = $lineas
             ->map(fn (ConciliacionLinea $l) => $this->resultado($l, $mov, $esCompra, $cuenta, $montos, $fecha, $flujos, $compras))
-            ->filter(fn ($r) => $r['mismo_monto'] || $r['misma_ref'] || ($r['x100'] && abs($r['dias']) <= self::DIAS_X100))
+            ->filter(fn ($r) => $r['mismo_monto'] || $r['casi_monto'] || $r['misma_ref'] || ($r['x100'] && abs($r['dias']) <= self::DIAS_X100))
             ->sortBy(fn ($r) => [$r['grupo'], abs($r['dias']), $r['misma_cuenta'] ? 0 : 1])
             ->take(60)
             ->values();
@@ -144,7 +145,7 @@ class TransitoConciliacionController extends Controller
 
         $linea = ConciliacionLinea::findOrFail($data['linea_id']);
         $mismaCuenta = $this->matcher->claveCuenta($linea->banco, $linea->titular) === $this->matcher->claveCuenta($mov->banco, $mov->titular);
-        $mismoMonto = collect($this->montos($mov, $esCompra))->contains(fn ($m) => $this->matcher->mismosMontos(abs((float) $linea->monto), $m));
+        $mismoMonto = collect($this->montos($mov, $esCompra))->contains(fn ($m) => $this->matcher->montosConciliables(abs((float) $linea->monto), $m));
         $partes = [];
 
         if (! $mismaCuenta) {
@@ -358,7 +359,8 @@ class TransitoConciliacionController extends Controller
     {
         $monto = abs((float) $l->monto);
         $mismoMonto = collect($montos)->contains(fn ($m) => $this->matcher->mismosMontos($monto, $m));
-        $x100 = ! $mismoMonto && collect($montos)->contains(fn ($m) => $this->matcher->mismosMontos($monto, $m * 100) || $this->matcher->mismosMontos($monto, $m / 100));
+        $casiMonto = ! $mismoMonto && collect($montos)->contains(fn ($m) => $this->matcher->montosCasiIguales($monto, $m));
+        $x100 = ! $mismoMonto && ! $casiMonto && collect($montos)->contains(fn ($m) => $this->matcher->mismosMontos($monto, $m * 100) || $this->matcher->mismosMontos($monto, $m / 100));
         $mismaRef = $this->matcher->referenciasCruzan($l->referencia, $mov->referencia);
         $mismaCuenta = $this->matcher->claveCuenta($l->banco, $l->titular) === $cuenta;
         $soloJustificada = $l->estado === 'conciliado'
@@ -407,7 +409,7 @@ class TransitoConciliacionController extends Controller
 
         $mismaCompra = $esCompra && ($l->compra_divisa_id ?? null) && (int) $l->compra_divisa_id === (int) $mov->id;
         $mismoEgreso = ! $esCompra && $l->flujo_caja_id && (int) $l->flujo_caja_id === (int) $mov->id;
-        $sePuedeReclamar = $soloJustificada && $mismaCuenta && ($mismoMonto || $mismaRef || $x100);
+        $sePuedeReclamar = $soloJustificada && $mismaCuenta && ($mismoMonto || $casiMonto || $mismaRef || $x100);
 
         $pista = match (true) {
             $l->tipo !== 'cargo' => 'Es un abono (entrada), no una salida.',
@@ -423,6 +425,7 @@ class TransitoConciliacionController extends Controller
             $ligadoTipo === 'estado' => 'Aparece conciliada pero no tiene egreso ni compra ligado: revisa con qué se cerró o vuelve a conciliarla.',
             ! $mismaCuenta => 'El pago salió por otra cuenta: el egreso puede estar registrado en la cuenta equivocada.',
             $x100 => 'El monto es 100 veces mayor o menor: posible error de coma al registrar.',
+            $casiMonto => 'El banco difiere solo en centavos: se puede conciliar con este pago.',
             ! $mismoMonto && $mismaRef => 'Misma referencia con otro monto: revisa el monto registrado.',
             ! $mismoMonto => 'Pendiente en esta cuenta, con otro monto. Márcala si es este mismo pago.',
             default => 'Está pendiente en esta cuenta: se puede conciliar.',
@@ -451,6 +454,7 @@ class TransitoConciliacionController extends Controller
             'solo_justificada' => $soloJustificada,
             'misma_cuenta' => $mismaCuenta,
             'mismo_monto' => $mismoMonto,
+            'casi_monto' => $casiMonto,
             'misma_ref' => $mismaRef,
             'x100' => $x100,
             'dias' => $dias = (int) $fecha->diffInDays($l->fecha->copy()->startOfDay(), false),
@@ -458,10 +462,10 @@ class TransitoConciliacionController extends Controller
             'pista' => $pista,
             'accion' => $accion,
             'duplicado_de' => $duplicadoDe,
-            'pide_nota' => ! $mismoMonto,
+            'pide_nota' => ! $mismoMonto && ! $casiMonto,
             'grupo' => match (true) {
-                $mismoMonto && $mismaRef => 0,
-                $mismoMonto => 1,
+                ($mismoMonto || $casiMonto) && $mismaRef => 0,
+                $mismoMonto || $casiMonto => 1,
                 $mismaRef => 2,
                 default => 3,
             },

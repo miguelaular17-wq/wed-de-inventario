@@ -21,9 +21,23 @@ class BankReconciliationMatcher
     /** @var array<string, int|null> */
     private array $diaCache = [];
 
+    /** Diferencia máxima, en bolívares, para dar por conciliado un cargo que solo se corre en centavos. */
+    public const TOLERANCIA_CENTAVOS = 0.05;
+
     public function mismosMontos(float|int|string|null $a, float|int|string|null $b): bool
     {
         return abs($this->aCentavos($a) - $this->aCentavos($b)) < 0.005;
+    }
+
+    /** Mismo monto, o una diferencia de hasta 5 céntimos (p. ej. 125.383,26 contra 125.383,28). */
+    public function montosConciliables(float|int|string|null $a, float|int|string|null $b): bool
+    {
+        return abs($this->aCentavos($a) - $this->aCentavos($b)) <= self::TOLERANCIA_CENTAVOS + 0.0001;
+    }
+
+    public function montosCasiIguales(float|int|string|null $a, float|int|string|null $b): bool
+    {
+        return ! $this->mismosMontos($a, $b) && $this->montosConciliables($a, $b);
     }
 
     public function haystackTieneLote(string $haystack, ?string $lote): bool
@@ -392,7 +406,12 @@ class BankReconciliationMatcher
         [$banco] = $this->partesCuenta($linea->banco, $linea->titular);
         $out = [];
         $monto = abs((float) $linea->monto);
-        $probes = [(int) round($monto * 100)];
+        $centavos = (int) round($monto * 100);
+        $holgura = (int) round(self::TOLERANCIA_CENTAVOS * 100);
+        $probes = [];
+        for ($delta = -$holgura; $delta <= $holgura; $delta++) {
+            $probes[] = $centavos + $delta;
+        }
         if ($this->esBancoVenezuela($linea->banco) && $monto >= 0.01) {
             foreach ([0.02, 0.015] as $fee) {
                 $base = (int) round(($monto / (1 - $fee)) * 100);
@@ -757,7 +776,45 @@ class BankReconciliationMatcher
             return $this->puntajeEgreso($linea, $b) <=> $this->puntajeEgreso($linea, $a);
         });
 
-        return $candidatos[0];
+        $mejor = $candidatos[0];
+        if ($this->egresoCalzaExacto($linea, $mejor) || $this->referenciasCruzan($linea->referencia, $mejor->referencia ?? null)) {
+            return $mejor;
+        }
+
+        // Solo centavos de diferencia: se toma únicamente si no hay otro egreso igual de cercano.
+        $cercanos = array_values(array_filter(
+            $candidatos,
+            fn ($flujo) => $this->egresoCalzaCasi($linea, $flujo)
+        ));
+
+        return count($cercanos) === 1 ? $cercanos[0] : null;
+    }
+
+    private function egresoCalzaExacto(ConciliacionLinea $linea, object $flujo): bool
+    {
+        $montoLinea = abs((float) $linea->monto);
+        foreach ([$flujo->monto_bs ?? null, $flujo->monto_usd ?? null, $flujo->monto ?? null] as $monto) {
+            if ($monto !== null && $this->mismosMontos($montoLinea, $monto)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function egresoCalzaCasi(ConciliacionLinea $linea, object $flujo): bool
+    {
+        if ($this->egresoCalzaExacto($linea, $flujo)) {
+            return false;
+        }
+        $montoLinea = abs((float) $linea->monto);
+        foreach ([$flujo->monto_bs ?? null, $flujo->monto_usd ?? null, $flujo->monto ?? null] as $monto) {
+            if ($monto !== null && $this->montosCasiIguales($montoLinea, $monto)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** Ingreso registrado en flujo de caja (tipo "ingreso") para un abono del extracto. */
@@ -1009,7 +1066,7 @@ class BankReconciliationMatcher
             if ($monto === null) {
                 continue;
             }
-            if ($this->mismosMontos($montoLinea, $monto)) {
+            if ($this->montosConciliables($montoLinea, $monto)) {
                 $montoOk = true;
                 break;
             }

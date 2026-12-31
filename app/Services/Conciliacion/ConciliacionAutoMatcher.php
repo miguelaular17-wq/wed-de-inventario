@@ -269,7 +269,14 @@ class ConciliacionAutoMatcher
         $tieneCompraDivisa = Schema::hasColumn('conciliacion_lineas', 'compra_divisa_id');
         $esTraslado = ! $esCompraDivisa && $this->matcher->esTraslado($movimiento);
 
-        foreach ($this->lineasParaConciliarManual($movimiento, $esCompraDivisa, $fecha_desde, $fecha_hasta, $tieneCompraDivisa) as $linea) {
+        $lineas = $this->lineasParaConciliarManual($movimiento, $esCompraDivisa, $fecha_desde, $fecha_hasta, $tieneCompraDivisa, false);
+        if ($lineas->isEmpty()) {
+            $lineas = $this->lineasParaConciliarManual($movimiento, $esCompraDivisa, $fecha_desde, $fecha_hasta, $tieneCompraDivisa, true);
+            if ($lineas->count() !== 1) {
+                return null;
+            }
+        }
+        foreach ($lineas as $linea) {
             if ($this->vincular($linea, $movimiento, $esCompraDivisa, $esTraslado, true, $tieneCompraDivisa)) {
                 return $linea;
             }
@@ -289,7 +296,7 @@ class ConciliacionAutoMatcher
     /**
      * @return Collection<int, ConciliacionLinea>
      */
-    private function lineasParaConciliarManual(object $movimiento, bool $esCompraDivisa, ?string $fecha_desde, ?string $fecha_hasta, bool $tieneCompraDivisa): Collection
+    private function lineasParaConciliarManual(object $movimiento, bool $esCompraDivisa, ?string $fecha_desde, ?string $fecha_hasta, bool $tieneCompraDivisa, bool $soloCentavos): Collection
     {
         $montos = array_values(array_filter(
             [$movimiento->monto_bs ?? null, $esCompraDivisa ? null : ($movimiento->monto_usd ?? null)],
@@ -312,11 +319,12 @@ class ConciliacionAutoMatcher
             ->whereNull('tesoreria_ingreso_id')
             ->where('fecha', '>=', $desde)
             ->where('fecha', '<=', $hasta)
-            ->where(function ($q) use ($montos) {
+            ->where(function ($q) use ($montos, $soloCentavos) {
+                $holgura = $soloCentavos ? BankReconciliationMatcher::TOLERANCIA_CENTAVOS : 0.005;
                 foreach ($montos as $m) {
                     $abs = abs((float) $m);
-                    $q->orWhereBetween('monto', [$abs - 0.005, $abs + 0.005])
-                        ->orWhereBetween('monto', [-$abs - 0.005, -$abs + 0.005]);
+                    $q->orWhereBetween('monto', [$abs - $holgura, $abs + $holgura])
+                        ->orWhereBetween('monto', [-$abs - $holgura, -$abs + $holgura]);
                 }
             });
         if ($tieneCompraDivisa) {
@@ -330,7 +338,7 @@ class ConciliacionAutoMatcher
         $diaMov = $dia->startOfDay();
 
         return $q->limit(200)->get()
-            ->filter(function (ConciliacionLinea $linea) use ($movimiento, $montos, $matcher, $classifier) {
+            ->filter(function (ConciliacionLinea $linea) use ($movimiento, $montos, $matcher, $classifier, $soloCentavos) {
                 if (! $linea->esCargo()) {
                     return false;
                 }
@@ -342,7 +350,9 @@ class ConciliacionAutoMatcher
                     return false;
                 }
                 foreach ($montos as $m) {
-                    if ($matcher->mismosMontos(abs((float) $linea->monto), abs((float) $m))) {
+                    $montoLinea = abs((float) $linea->monto);
+                    $montoMov = abs((float) $m);
+                    if ($soloCentavos ? $matcher->montosCasiIguales($montoLinea, $montoMov) : $matcher->mismosMontos($montoLinea, $montoMov)) {
                         return true;
                     }
                 }

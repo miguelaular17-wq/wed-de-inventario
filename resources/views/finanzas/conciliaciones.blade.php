@@ -1593,6 +1593,7 @@ function transitoAutomatico() {
 const chip = (texto, color, fondo) => `<span class="tipo-chip" style="background:${fondo};color:${color};margin:4px 4px 0 0;display:inline-block;">${texto}</span>`;
 function htmlLineaTransito(l, conRadio) {
     const chips = (l.mismo_monto ? chip('Mismo monto', '#059669', '#ecfdf5') : '')
+        + (l.casi_monto ? chip('Diferencia de centavos', '#059669', '#ecfdf5') : '')
         + (l.misma_ref ? chip('Misma referencia', '#2563eb', '#eff6ff') : '')
         + (l.x100 ? chip('Monto ×100 / ÷100', '#b45309', '#fffbeb') : '')
         + (!l.misma_cuenta ? chip('Otra cuenta', '#7c3aed', '#f5f3ff') : '');
