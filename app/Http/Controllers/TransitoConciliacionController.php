@@ -423,7 +423,8 @@ class TransitoConciliacionController extends Controller
             $ligadoTipo === 'estado' => 'Aparece conciliada pero no tiene egreso ni compra ligado: revisa con qué se cerró o vuelve a conciliarla.',
             ! $mismaCuenta => 'El pago salió por otra cuenta: el egreso puede estar registrado en la cuenta equivocada.',
             $x100 => 'El monto es 100 veces mayor o menor: posible error de coma al registrar.',
-            ! $mismoMonto => 'Misma referencia con otro monto: revisa el monto registrado.',
+            ! $mismoMonto && $mismaRef => 'Misma referencia con otro monto: revisa el monto registrado.',
+            ! $mismoMonto => 'Pendiente en esta cuenta, con otro monto. Márcala si es este mismo pago.',
             default => 'Está pendiente en esta cuenta: se puede conciliar.',
         };
 

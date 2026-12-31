@@ -5,6 +5,8 @@ namespace App\Services\Nomina;
 use App\Models\Nomina\NominaAuditLog;
 use App\Models\Nomina\NominaDeduccion;
 use App\Models\Nomina\NominaEmpleado;
+use App\Models\Nomina\NominaPeriodo;
+use App\Models\Nomina\NominaPeriodoExclusion;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -138,6 +140,27 @@ class OtherDeductionService
                     return 0;
                 }
                 $query->whereIn('empleado_id', $empleadoIds);
+            }
+
+            $periodo = NominaPeriodo::query()->find($periodoId);
+            if ($periodo) {
+                $deudas = app(PayrollDebtLedgerService::class);
+                $deudas->soltarExcluidosDelPeriodo(
+                    NominaDeduccion::query(),
+                    $periodo,
+                    NominaPeriodoExclusion::ENTIDAD_OTRA_DEDUCCION,
+                    'nomina_periodo_id',
+                    [
+                        'estado' => 'PENDIENTE',
+                        'nomina_periodo_id' => null,
+                    ],
+                    $empleadoIds
+                );
+                $deudas->aplicarExclusionAQuery(
+                    $query,
+                    $periodo,
+                    NominaPeriodoExclusion::ENTIDAD_OTRA_DEDUCCION
+                );
             }
 
             $items = $query->lockForUpdate()->get();

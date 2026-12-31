@@ -13,6 +13,7 @@ use App\Models\Nomina\NominaHoraExtra;
 use App\Models\Nomina\NominaInasistencia;
 use App\Models\Nomina\NominaLiquidacionComision;
 use App\Models\Nomina\NominaPeriodo;
+use App\Models\Nomina\NominaPeriodoExclusion;
 use App\Models\Nomina\NominaPrestamoCuota;
 use App\Models\Nomina\NominaPrestamoPlan;
 use App\Models\Nomina\NominaRegistro;
@@ -1194,27 +1195,25 @@ class PayrollPeriodService
             ->get()
             ->sum(fn (NominaPrestamoCuota $cuota) => (float) ($cuota->abono?->monto ?? 0));
 
+        $deudas = app(PayrollDebtLedgerService::class);
+        $extras = NominaHoraExtra::query()
+            ->where('empleado_id', $empleado->id)
+            ->where('nomina_periodo_id', $periodo->id);
+        $deudas->aplicarExclusionAQuery($extras, $periodo, NominaPeriodoExclusion::ENTIDAD_HORA_EXTRA);
+        $inasistencias = NominaInasistencia::query()
+            ->where('empleado_id', $empleado->id)
+            ->where('nomina_periodo_id', $periodo->id);
+        $deudas->aplicarExclusionAQuery($inasistencias, $periodo, NominaPeriodoExclusion::ENTIDAD_INASISTENCIA);
+        $adelantos = NominaAbonoSueldo::query()
+            ->where('empleado_id', $empleado->id)
+            ->where('nomina_periodo_id', $periodo->id);
+        $deudas->aplicarExclusionAQuery($adelantos, $periodo, NominaPeriodoExclusion::ENTIDAD_ABONO_SUELDO);
+
         return [
-            'horas_extras' => round((float) NominaHoraExtra::query()
-                ->where('empleado_id', $empleado->id)
-                ->where('nomina_periodo_id', $periodo->id)
-                ->sum('monto'), 2),
-            'inasistencias' => round((float) NominaInasistencia::query()
-                ->where('empleado_id', $empleado->id)
-                ->where('nomina_periodo_id', $periodo->id)
-                ->sum('monto'), 2),
-            'abonos_sueldo' => round((float) NominaAbonoSueldo::query()
-                ->where('empleado_id', $empleado->id)
-                ->where('nomina_periodo_id', $periodo->id)
-                ->sum('monto'), 2),
-            'mercancia' => round((float) NominaDescuentoMercancia::query()
-                ->where('empleado_id', $empleado->id)
-                ->where('nomina_periodo_id', $periodo->id)
-                ->where(function ($q) {
-                    $q->where('destino', NominaDescuentoMercancia::DESTINO_NOMINA)
-                        ->orWhereNull('destino');
-                })
-                ->sum('monto'), 2),
+            'horas_extras' => round((float) $extras->sum('monto'), 2),
+            'inasistencias' => round((float) $inasistencias->sum('monto'), 2),
+            'abonos_sueldo' => round((float) $adelantos->sum('monto'), 2),
+            'mercancia' => $this->mercanciaNomina($periodo, $empleado),
             'faltante_caja' => $this->faltanteCaja->totalAplicadoNomina($periodo, $empleado),
             'otras_deducciones' => $this->otrasDeduccionesNomina($periodo, $empleado),
             'deducciones_ajuste_nomina' => $this->ajustes->totalAplicado(
@@ -1240,10 +1239,36 @@ class PayrollPeriodService
             return 0.0;
         }
 
-        return round((float) NominaDeduccion::query()
+        $query = NominaDeduccion::query()
+            ->where('empleado_id', $empleado->id)
+            ->where('nomina_periodo_id', $periodo->id);
+
+        app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+            $query,
+            $periodo,
+            NominaPeriodoExclusion::ENTIDAD_OTRA_DEDUCCION
+        );
+
+        return round((float) $query->sum('monto'), 2);
+    }
+
+    private function mercanciaNomina(NominaPeriodo $periodo, NominaEmpleado $empleado): float
+    {
+        $query = NominaDescuentoMercancia::query()
             ->where('empleado_id', $empleado->id)
             ->where('nomina_periodo_id', $periodo->id)
-            ->sum('monto'), 2);
+            ->where(function ($q) {
+                $q->where('destino', NominaDescuentoMercancia::DESTINO_NOMINA)
+                    ->orWhereNull('destino');
+            });
+
+        app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+            $query,
+            $periodo,
+            NominaPeriodoExclusion::ENTIDAD_MERCANCIA
+        );
+
+        return round((float) $query->sum('monto'), 2);
     }
 
     /**

@@ -6,6 +6,7 @@ use App\Models\Nomina\NominaEmpleadoAjuste;
 use App\Models\Nomina\NominaAuditLog;
 use App\Models\Nomina\NominaEmpleado;
 use App\Models\Nomina\NominaPeriodo;
+use App\Models\Nomina\NominaPeriodoExclusion;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -237,6 +238,21 @@ class AjusteService
     /** @param  list<int>|null  $empleadoIds */
     public function aplicarNominaAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin, ?array $empleadoIds = null): int
     {
+        $periodo = NominaPeriodo::query()->find($periodoId);
+        if ($periodo) {
+            app(PayrollDebtLedgerService::class)->soltarExcluidosDelPeriodo(
+                NominaEmpleadoAjuste::query()->where('destino', NominaEmpleadoAjuste::DESTINO_NOMINA),
+                $periodo,
+                NominaPeriodoExclusion::ENTIDAD_AJUSTE,
+                'nomina_periodo_id',
+                [
+                    'estado' => NominaEmpleadoAjuste::PENDIENTE,
+                    'nomina_periodo_id' => null,
+                ],
+                $empleadoIds
+            );
+        }
+
         return $this->marcarPeriodo($periodoId, $inicio, $fin, NominaEmpleadoAjuste::DESTINO_NOMINA, $empleadoIds);
     }
 
@@ -343,13 +359,20 @@ class AjusteService
             return 0.0;
         }
 
-        return round((float) NominaEmpleadoAjuste::query()
+        $query = NominaEmpleadoAjuste::query()
             ->where('empleado_id', $empleado->id)
             ->where('nomina_periodo_id', $periodo->id)
             ->where('destino', $destino)
             ->where('tipo', $tipo)
-            ->where('estado', '!=', NominaEmpleadoAjuste::CANCELADO)
-            ->sum('monto'), 2);
+            ->where('estado', '!=', NominaEmpleadoAjuste::CANCELADO);
+
+        app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+            $query,
+            $periodo,
+            NominaPeriodoExclusion::ENTIDAD_AJUSTE
+        );
+
+        return round((float) $query->sum('monto'), 2);
     }
 
     /** @param  list<int>|null  $empleadoIds */
@@ -372,6 +395,15 @@ class AjusteService
                     return 0;
                 }
                 $query->whereIn('empleado_id', $empleadoIds);
+            }
+
+            $periodo = NominaPeriodo::query()->find($periodoId);
+            if ($periodo) {
+                app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+                    $query,
+                    $periodo,
+                    NominaPeriodoExclusion::ENTIDAD_AJUSTE
+                );
             }
 
             $items = $query->lockForUpdate()->get();

@@ -34,10 +34,20 @@
                 <option value="COMISION" @selected($tipo === 'COMISION')>Comisión</option>
             </select>
         </div>
-        <div class="field" style="display:flex;align-items:flex-end;">
+        <div class="field">
+            <label>Desde</label>
+            <input type="date" name="desde" value="{{ $desde }}">
+        </div>
+        <div class="field">
+            <label>Hasta</label>
+            <input type="date" name="hasta" value="{{ $hasta }}">
+        </div>
+        <div class="field" style="display:flex;align-items:flex-end;gap:8px;">
             <button class="btn primary" type="submit">Filtrar</button>
+            <a class="btn" href="{{ route('finanzas.pagos_manual_nomina.excel', request()->query()) }}">Excel</a>
         </div>
     </form>
+    <p class="muted" style="margin:8px 0 0;font-size:.8rem;">Desde y hasta filtran la quincena. El Excel sale con el mismo filtro.</p>
 
     <div class="table-wrap" style="margin-top:16px;">
         <table class="data-table">
@@ -47,6 +57,7 @@
                     <th>Cédula</th>
                     <th>Tipo</th>
                     <th>Quincena</th>
+                    <th>Fecha de pago</th>
                     <th>USD</th>
                     <th>Bs</th>
                     <th>Estado</th>
@@ -62,11 +73,14 @@
                         <td>{{ $pago->empleado?->cedula() ?: '—' }}</td>
                         <td>{{ $pago->etiquetaTipo() }}</td>
                         <td>{{ $pago->periodo?->etiqueta ?? '—' }}</td>
+                        <td>{{ $pago->pagado_at?->format('d/m/Y') ?: '—' }}</td>
                         <td>${{ number_format($pago->monto_usd, 2, ',', '.') }}</td>
                         <td>Bs {{ number_format($pago->montoBs(), 2, ',', '.') }}</td>
                         <td>
                             {{ $pago->estado }}
-                            @if($pago->enviadoPor)
+                            @if($pago->pagadoPor)
+                                <div class="muted" style="font-size:.72rem;">por {{ $pago->pagadoPor->name }}</div>
+                            @elseif($pago->enviadoPor)
                                 <div class="muted" style="font-size:.72rem;">por {{ $pago->enviadoPor->name }}</div>
                             @endif
                         </td>
@@ -74,12 +88,15 @@
                             @if($pago->isPendiente())
                                 <a class="btn primary" href="{{ route('finanzas.pagos_manual_nomina.pagar', $pago) }}">Pagar</a>
                             @else
-                                <span class="muted">—</span>
+                                <form method="POST" action="{{ route('finanzas.pagos_manual_nomina.deshacer', $pago) }}{{ request()->getQueryString() ? '?'.request()->getQueryString() : '' }}" onsubmit="return confirm('¿Deshacer este pagado? Vuelve a pendiente. Si el dinero ya salió, el egreso de caja no se borra.');">
+                                    @csrf
+                                    <button class="btn" type="submit">Deshacer</button>
+                                </form>
                             @endif
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="muted">No hay pagos en este filtro.</td></tr>
+                    <tr><td colspan="9" class="muted">No hay pagos en este filtro.</td></tr>
                 @endforelse
             </tbody>
         </table>

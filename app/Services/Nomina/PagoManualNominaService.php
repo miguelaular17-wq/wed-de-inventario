@@ -153,6 +153,24 @@ class PagoManualNominaService
         return $pago;
     }
 
+    /** Devuelve un pago marcado como pagado a pendiente, para poder pagarlo otra vez. */
+    public function deshacerPagado(NominaPagoManual $pago): NominaPagoManual
+    {
+        if ($pago->estado !== NominaPagoManual::PAGADO) {
+            throw ValidationException::withMessages([
+                'pago' => 'Ese pago no está marcado como pagado.',
+            ]);
+        }
+
+        $pago->estado = NominaPagoManual::PENDIENTE;
+        $pago->pagado_at = null;
+        $pago->pagado_by = null;
+        $pago->flujo_caja_id = null;
+        $pago->save();
+
+        return $pago;
+    }
+
     /**
      * @param  array<int>  $ids
      */

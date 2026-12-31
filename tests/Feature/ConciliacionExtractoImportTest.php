@@ -624,6 +624,29 @@ class ConciliacionExtractoImportTest extends TestCase
         $this->assertSame('3 días después', $r['resultados'][1]['cuando']);
     }
 
+    public function test_buscar_el_error_sin_monto_igual_deja_los_cargos_pendientes_para_marcarlos(): void
+    {
+        $user = $this->makeUser(User::ROLE_CONTABILIDAD);
+        $flujo = FlujoCaja::create([
+            'tipo' => 'egreso', 'banco' => 'BANESCO', 'titular' => 'GRUPO JRZ', 'fecha' => '2026-12-21',
+            'monto_bs' => 125383.26, 'referencia' => '00082612', 'motivo' => 'COMPRA PARA CASA JUDIABANA', 'oculto' => false,
+        ]);
+        $casi = ConciliacionLinea::create([
+            'banco' => 'BANESCO', 'titular' => 'GRUPO JRZ', 'fecha' => '2026-12-21', 'descripcion' => 'COMPRA POS CTACTE',
+            'referencia' => '53024462836', 'monto' => 125383.28, 'estado' => 'pendiente', 'tipo' => 'cargo',
+        ]);
+        ConciliacionLinea::create([
+            'banco' => 'BANESCO', 'titular' => 'GRUPO JRZ', 'fecha' => '2026-12-21', 'descripcion' => 'OTRO CARGO',
+            'referencia' => '1', 'monto' => 500, 'estado' => 'pendiente', 'tipo' => 'cargo',
+        ]);
+
+        $r = $this->actingAs($user)->getJson(route('finanzas.conciliaciones.transito.buscar', ['flujo_id' => $flujo->id]))->assertOk()->json();
+        $this->assertSame([], $r['resultados']);
+        $this->assertSame($casi->id, $r['pendientes_cuenta'][0]['id']);
+        $this->assertSame('conciliar', $r['pendientes_cuenta'][0]['accion']);
+        $this->assertTrue($r['pendientes_cuenta'][0]['pide_nota']);
+    }
+
     public function test_egreso_duplicado_se_anula_desde_buscar_el_error(): void
     {
         $user = $this->makeUser(User::ROLE_CONTABILIDAD);

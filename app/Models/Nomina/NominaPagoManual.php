@@ -54,6 +54,11 @@ class NominaPagoManual extends Model
         return $this->belongsTo(User::class, 'enviado_by');
     }
 
+    public function pagadoPor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'pagado_by');
+    }
+
     public function isPendiente(): bool
     {
         return $this->estado === self::PENDIENTE;

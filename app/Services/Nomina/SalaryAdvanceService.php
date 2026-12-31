@@ -227,7 +227,19 @@ class SalaryAdvanceService
 
             $periodo = \App\Models\Nomina\NominaPeriodo::query()->find($periodoId);
             if ($periodo) {
-                app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+                $deudas = app(PayrollDebtLedgerService::class);
+                $deudas->soltarExcluidosDelPeriodo(
+                    NominaAbonoSueldo::query(),
+                    $periodo,
+                    \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_ABONO_SUELDO,
+                    'nomina_periodo_id',
+                    [
+                        'estado' => 'PENDIENTE',
+                        'nomina_periodo_id' => null,
+                    ],
+                    $empleadoIds
+                );
+                $deudas->aplicarExclusionAQuery(
                     $query,
                     $periodo,
                     \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_ABONO_SUELDO

@@ -212,6 +212,30 @@ class MerchandiseDeductionService
                 $query->whereIn('empleado_id', $empleadoIds);
             }
 
+            $periodo = NominaPeriodo::query()->find($periodoId);
+            if ($periodo) {
+                $deudas = app(PayrollDebtLedgerService::class);
+                $deudas->soltarExcluidosDelPeriodo(
+                    NominaDescuentoMercancia::query()->where(function ($q) {
+                        $q->where('destino', NominaDescuentoMercancia::DESTINO_NOMINA)
+                            ->orWhereNull('destino');
+                    }),
+                    $periodo,
+                    \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_MERCANCIA,
+                    'nomina_periodo_id',
+                    [
+                        'estado' => 'PENDIENTE',
+                        'nomina_periodo_id' => null,
+                    ],
+                    $empleadoIds
+                );
+                $deudas->aplicarExclusionAQuery(
+                    $query,
+                    $periodo,
+                    \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_MERCANCIA
+                );
+            }
+
             $items = $query->lockForUpdate()->get();
 
             foreach ($items as $item) {

@@ -1139,20 +1139,35 @@
     }
 
     let estadoCuentaCodigo = null;
+    let estadoCuentaData = null;
+    let estadoCuentaModoDesc = 'cantidad';
+
+    function queryDescuentoEstadoCuenta(extra) {
+        const params = new URLSearchParams(extra || {});
+        if (estadoCuentaModoDesc === 'unitario') params.set('descuento', 'unitario');
+        const q = params.toString();
+        return q ? `?${q}` : '';
+    }
 
     function descargarEstadoCuentaPdf(detallado) {
         if (!estadoCuentaCodigo) return;
-        const q = detallado ? '?detalle=1' : '';
-        window.location.href = `/cobranza/cliente/${encodeURIComponent(estadoCuentaCodigo)}/estado-cuenta/pdf${q}`;
+        window.location.href = `/cobranza/cliente/${encodeURIComponent(estadoCuentaCodigo)}/estado-cuenta/pdf${queryDescuentoEstadoCuenta(detallado ? { detalle: '1' } : {})}`;
     }
 
     function descargarEstadoCuentaExcel() {
         if (!estadoCuentaCodigo) return;
-        window.location.href = `/cobranza/cliente/${encodeURIComponent(estadoCuentaCodigo)}/estado-cuenta/excel`;
+        window.location.href = `/cobranza/cliente/${encodeURIComponent(estadoCuentaCodigo)}/estado-cuenta/excel${queryDescuentoEstadoCuenta()}`;
+    }
+
+    function cambiarDescuentoEstadoCuenta(modo) {
+        estadoCuentaModoDesc = modo === 'unitario' ? 'unitario' : 'cantidad';
+        if (estadoCuentaData) pintarEstadoCuenta(estadoCuentaData);
     }
 
     async function abrirModalEstadoCuenta(codigoCliente, cliente) {
         estadoCuentaCodigo = codigoCliente;
+        estadoCuentaData = null;
+        estadoCuentaModoDesc = 'cantidad';
         document.getElementById('modal-estado-cuenta').style.display = 'flex';
         document.getElementById('modalEstadoCuentaTitle').innerText = 'Estado de cuenta';
         const list = document.getElementById('estadoCuentaList');
@@ -1175,7 +1190,20 @@
                 list.innerHTML = `<div style="text-align:center; padding:20px; color:#b91c1c;">${esc(data.message || 'No se pudo armar el estado de cuenta.')}</div>`;
                 return;
             }
+            estadoCuentaData = data;
+            pintarEstadoCuenta(data);
+        } catch (e) {
+            console.error(e);
+            list.innerHTML = '<div style="color:red; padding:10px;">Error al cargar el estado de cuenta.</div>';
+        }
+    }
 
+    function pintarEstadoCuenta(data) {
+            const list = document.getElementById('estadoCuentaList');
+            const money = (n) => n == null || n === '' ? '—' : '$' + Number(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+            const codigoCliente = data.codigo_cliente || estadoCuentaCodigo;
+            const cliente = data.cliente || '';
             const movimientos = data.movimientos || [];
             const estadoFac = data.estado_facturas || [];
             const resumen = data.resumen || {};
@@ -1189,150 +1217,183 @@
             }
 
             const fmtCant = (n) => {
-                if (n == null || n === '') return '—';
+                if (n == null || n === '') return '';
                 const v = Number(n);
-                if (!Number.isFinite(v)) return '—';
+                if (!Number.isFinite(v)) return '';
                 return Math.abs(v % 1) < 0.001 ? String(Math.round(v)) : v.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             };
-            const fmtNetoDesc = (mov) => {
-                if (mov.descuento == null || Number(mov.descuento) < 0.01) return '';
-                return mov.total_factura != null ? money(mov.total_factura) : '';
+            const fechaCorta = (f) => {
+                const p = String(f || '').split('/');
+                if (p.length !== 3) return esc(f || '');
+                return `${Number(p[0])}/${Number(p[1])}/${p[2]}`;
             };
+            const celda = (txt, right = false) => `<td style="padding:7px 6px; border-bottom:1px solid #e5e7eb; ${right ? 'text-align:right; white-space:nowrap;' : ''}">${txt}</td>`;
             let movHtml = '';
             movimientos.forEach((mov) => {
                 const esAbono = mov.tipo === 'abono';
                 const esProd = mov.tipo === 'producto';
-                const docBadge = esAbono
-                    ? `<span style="display:inline-block;padding:1px 7px;border-radius:4px;font-size:.72rem;font-weight:800;color:#15803d;background:#dcfce7;">PAG</span>`
-                    : (esProd ? '' : `<span style="display:inline-block;padding:1px 7px;border-radius:4px;font-size:.72rem;font-weight:800;color:#b45309;background:#ffedd5;">${esc(mov.doc || 'FAC')}</span>`);
-                const totalLinea = esProd && mov.total != null ? money(mov.total) : '—';
+                const descValor = estadoCuentaModoDesc === 'unitario' ? mov.desc_divisas_unitario : mov.desc_divisas;
+                const desc = esProd && descValor != null ? money(descValor) : '';
                 movHtml += `
-                    <tr style="${esAbono || esProd ? 'background:#f8fafc;' : ''}">
-                        <td style="padding:8px 8px; border-bottom:1px solid #e5e7eb; white-space:nowrap;${esProd ? 'color:#94a3b8;font-size:.8rem;' : ''}">${esProd ? '' : esc(mov.fecha || '')}</td>
-                        <td style="padding:8px 8px; border-bottom:1px solid #e5e7eb;">${docBadge}</td>
-                        <td style="padding:8px 8px; border-bottom:1px solid #e5e7eb; font-weight:700; font-variant-numeric:tabular-nums;">${esProd ? '' : esc(mov.numero || '')}</td>
-                        <td style="padding:8px 8px; border-bottom:1px solid #e5e7eb;${esProd ? 'padding-left:18px;color:#475569;' : ''}">
-                            ${esc(mov.descripcion || '')}
-                            ${!esProd && mov.sede ? `<span style="color:#94a3b8;"> · ${esc(mov.sede)}</span>` : ''}
-                        </td>
-                        <td style="padding:8px 8px; border-bottom:1px solid #e5e7eb; text-align:right; white-space:nowrap; color:${esProd ? '#334155' : '#94a3b8'};">${esProd ? fmtCant(mov.cantidad) : '—'}</td>
-                        <td style="padding:8px 8px; border-bottom:1px solid #e5e7eb; text-align:right; white-space:nowrap; color:${esProd ? '#334155' : '#94a3b8'};">${esProd && mov.precio != null ? money(mov.precio) : '—'}</td>
-                        <td style="padding:8px 8px; border-bottom:1px solid #e5e7eb; text-align:right; white-space:nowrap; color:#64748b; font-weight:700;">${totalLinea}</td>
-                        <td style="padding:8px 8px; border-bottom:1px solid #e5e7eb; text-align:right; white-space:nowrap; color:#b45309; font-weight:700;">${esProd || esAbono ? '—' : (mov.total != null ? money(mov.total) : (mov.total_factura != null ? money(mov.total_factura) : '—'))}</td>
-                        <td style="padding:8px 8px; border-bottom:1px solid #e5e7eb; text-align:right; white-space:nowrap; color:#7c3aed; font-weight:700;">${esProd || esAbono ? '' : fmtNetoDesc(mov)}</td>
-                        <td style="padding:8px 8px; border-bottom:1px solid #e5e7eb; text-align:right; white-space:nowrap; color:#15803d; font-weight:700;">${mov.pagado != null ? money(mov.pagado) : '—'}</td>
-                        <td style="padding:8px 8px; border-bottom:1px solid #e5e7eb; text-align:right; white-space:nowrap; color:#b91c1c; font-weight:800;">${esProd ? '' : money(mov.saldo_acumulado)}</td>
+                    <tr style="${esAbono ? 'background:#e5e7eb;' : ''}">
+                        ${celda(esProd ? '' : fechaCorta(mov.fecha))}
+                        ${celda((!esProd && !esAbono) ? esc(mov.sede || '') : '')}
+                        ${celda(esProd ? '' : esc(mov.doc || ''))}
+                        <td style="padding:7px 6px; border-bottom:1px solid #e5e7eb; font-weight:800; color:#6b7280;">${(!esProd && !esAbono) ? esc(mov.numero || '') : ''}</td>
+                        ${esAbono
+                            ? `<td style="padding:7px 6px; border-bottom:1px solid #e5e7eb;"><span class="edo-concepto-texto" data-clave="${esc(mov.concepto_clave || '')}" ondblclick="editarConceptoEstadoCuenta(this)" title="Doble clic para cambiar" style="cursor:text;">${esc(mov.descripcion || '')}</span></td>`
+                            : celda(esc(mov.descripcion || ''))}
+                        ${celda(esProd ? fmtCant(mov.cantidad) : '', true)}
+                        ${celda(esProd && mov.precio != null ? money(mov.precio) : '', true)}
+                        ${celda(esProd && mov.total != null ? money(mov.total) : '', true)}
+                        ${celda(desc, true)}
+                        ${celda(esAbono ? money(mov.pagado) : '', true)}
+                        ${celda((!esProd && !esAbono && mov.total_factura != null) ? money(mov.total_factura) : '', true)}
+                        ${celda(esProd ? '' : money(mov.saldo_acumulado), true)}
                     </tr>`;
             });
 
-            let facHtml = '';
-            estadoFac.forEach((f) => {
-                facHtml += `
-                    <tr>
-                        <td style="padding:8px 10px; border-bottom:1px solid #e5e7eb;">
-                            <strong>${esc(f.factura || '')}</strong>
-                            ${f.sede ? `<span style="color:#94a3b8;"> · ${esc(f.sede)}</span>` : ''}
-                        </td>
-                        <td style="padding:8px 10px; border-bottom:1px solid #e5e7eb; text-align:right; white-space:nowrap;">${money(f.total)}</td>
-                        <td style="padding:8px 10px; border-bottom:1px solid #e5e7eb; text-align:right; white-space:nowrap; color:#15803d;">${money(f.abonado)}</td>
-                        <td style="padding:8px 10px; border-bottom:1px solid #e5e7eb; text-align:right; white-space:nowrap; color:#b91c1c; font-weight:800;">${money(f.pendiente)}</td>
-                    </tr>`;
-            });
+            const porSede = data.por_sede || [];
+            const sedesHtml = porSede.map((s) => `<div style="font-weight:800;">${esc(s.sede || '')} ${money(s.saldo)}</div>`).join('');
+            const etiquetaTotal = resumen.descuento_divisas ? 'TOTAL A PAGAR DIVISAS -25%' : 'TOTAL A PAGAR';
+            const pctDesc = resumen.descuento_pct ? ` -${String(resumen.descuento_pct).replace(/\.0+$/, '')}%` : '';
+            const etiquetaDesc = (estadoCuentaModoDesc === 'unitario' ? 'Desc. unit.' : 'Desc. cant.') + pctDesc;
+            const btnModo = (modo, texto) => `<button type="button" onclick="cambiarDescuentoEstadoCuenta('${modo}')" style="padding:6px 10px; border-radius:6px; border:1px solid ${estadoCuentaModoDesc === modo ? '#1e3a8a' : '#cbd5e1'}; background:${estadoCuentaModoDesc === modo ? '#1e3a8a' : '#fff'}; color:${estadoCuentaModoDesc === modo ? '#fff' : '#334155'}; font-weight:700; cursor:pointer;">${texto}</button>`;
 
             list.innerHTML = `
+                <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px;">
+                    <span style="font-size:.8rem; font-weight:700; color:#334155;">Descuento en divisas</span>
+                    ${btnModo('cantidad', 'Por cantidad')}
+                    ${btnModo('unitario', 'Por unitario')}
+                </div>
                 <div style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:18px 20px; margin-bottom:14px;">
-                    <div style="text-align:center; border-bottom:2px solid #1e3a8a; padding-bottom:12px; margin-bottom:14px;">
-                        <div style="font-size:1.15rem; font-weight:800; color:#1e3a8a; letter-spacing:.02em;">${esc(empresa.razon_social || 'Empresa')}</div>
-                        ${empresa.rif ? `<div style="color:#64748b; font-size:.85rem; margin-top:2px;">RIF ${esc(empresa.rif)}</div>` : ''}
-                        ${(empresa.direccion || []).length ? `<div style="color:#94a3b8; font-size:.75rem; margin-top:2px;">${(empresa.direccion || []).map(esc).join(' · ')}</div>` : ''}
+                    <div style="display:flex; justify-content:space-between; gap:16px; align-items:flex-start;">
+                        <div>
+                            <div style="font-weight:800;">${esc(empresa.razon_social || 'Empresa')}</div>
+                            ${(empresa.direccion || []).length ? `<div style="color:#64748b; font-size:.78rem; margin-top:2px;">${(empresa.direccion || []).map(esc).join(' ')}</div>` : ''}
+                        </div>
+                        <div style="font-size:1.05rem; font-weight:800; letter-spacing:.04em;">ESTADO DE CUENTA</div>
                     </div>
-                    <div style="text-align:center; font-size:.95rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#0f172a; margin-bottom:14px;">Estado de cuenta</div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px 24px; font-size:.92rem;">
-                        <div><span style="color:#64748b;">Cliente:</span> <strong>${esc(data.cliente || cliente)}</strong></div>
-                        <div style="text-align:right;"><span style="color:#64748b;">Período:</span> <strong>${esc(periodo)}</strong></div>
-                        <div><span style="color:#64748b;">RIF / CI:</span> <strong>${esc(data.rif || data.codigo_cliente || codigoCliente)}</strong></div>
-                        <div style="text-align:right;"><span style="color:#64748b;">Código:</span> <strong>${esc(data.codigo_cliente || codigoCliente)}</strong></div>
+                    <div style="margin-top:12px; font-size:.9rem; line-height:1.55;">
+                        <div><strong>C.I O RIF</strong> ${esc(data.rif || data.codigo_cliente || codigoCliente)}</div>
+                        <div><strong>RAZON</strong> ${esc(data.cliente || cliente)}</div>
+                        <div><strong>DIRECCION</strong> ${esc(data.direccion_cliente || '—')}</div>
                     </div>
                     ${(data.intermedia_de || []).length ? `<div style="margin-top:10px; padding:8px 10px; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:8px; color:#5b21b6; font-size:.82rem; font-weight:600;">Intermediario de: ${(data.intermedia_de || []).map(esc).join(', ')}</div>` : ''}
                     ${(data.intermediado_por || []).length ? `<div style="margin-top:8px; padding:8px 10px; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:8px; color:#5b21b6; font-size:.82rem; font-weight:600;">Facturas llevadas por: ${(data.intermediado_por || []).map(esc).join(', ')}</div>` : ''}
                 </div>
 
-                <div style="margin:0 0 6px; font-size:.78rem; font-weight:800; color:#1e3a8a; text-transform:uppercase; letter-spacing:.04em;">Detalle de facturas y abonos</div>
                 <div style="overflow-x:auto; background:#fff; border:1px solid #e2e8f0; border-radius:10px; margin-bottom:14px;">
-                    <table style="width:100%; border-collapse:collapse; font-size:.84rem;">
+                    <table style="width:100%; border-collapse:collapse; font-size:.8rem;">
                         <thead>
-                            <tr style="background:#1e3a8a; color:#fff;">
-                                <th style="padding:9px 8px; text-align:left;">Fecha</th>
-                                <th style="padding:9px 8px; text-align:left;">Doc.</th>
-                                <th style="padding:9px 8px; text-align:left;">N.º documento</th>
-                                <th style="padding:9px 8px; text-align:left;">Descripción</th>
-                                <th style="padding:9px 8px; text-align:right;">Cant.</th>
-                                <th style="padding:9px 8px; text-align:right;">Precio regular</th>
-                                <th style="padding:9px 8px; text-align:right;">Total</th>
-                                <th style="padding:9px 8px; text-align:right;">Total factura</th>
-                                <th style="padding:9px 8px; text-align:right;">Descuento</th>
-                                <th style="padding:9px 8px; text-align:right;">Pagado</th>
-                                <th style="padding:9px 8px; text-align:right;">Saldo acumulado</th>
+                            <tr style="background:#6b7280; color:#fff;">
+                                <th style="padding:8px 6px; text-align:left;">Fecha</th>
+                                <th style="padding:8px 6px; text-align:left;">Sede</th>
+                                <th style="padding:8px 6px; text-align:left;">Doc</th>
+                                <th style="padding:8px 6px; text-align:left;">N° Doc</th>
+                                <th style="padding:8px 6px; text-align:left;">Descripción</th>
+                                <th style="padding:8px 6px; text-align:right;">Cant.</th>
+                                <th style="padding:8px 6px; text-align:right;">Precio regular</th>
+                                <th style="padding:8px 6px; text-align:right;">Total</th>
+                                <th style="padding:8px 6px; text-align:right;">${etiquetaDesc}</th>
+                                <th style="padding:8px 6px; text-align:right;">Pagado</th>
+                                <th style="padding:8px 6px; text-align:right;">Total factura</th>
+                                <th style="padding:8px 6px; text-align:right;">Saldo</th>
                             </tr>
                         </thead>
-                        <tbody>${movHtml || `<tr><td colspan="11" style="padding:16px; text-align:center; color:#94a3b8;">Sin movimientos</td></tr>`}</tbody>
+                        <tbody>${movHtml || `<tr><td colspan="12" style="padding:16px; text-align:center; color:#94a3b8;">Sin saldo pendiente</td></tr>`}</tbody>
                     </table>
                 </div>
 
-                <div style="margin:0 0 6px; font-size:.78rem; font-weight:800; color:#1e3a8a; text-transform:uppercase; letter-spacing:.04em;">Resumen de cuenta</div>
-                <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-bottom:14px;">
-                    <div style="background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px;">
-                        <div style="font-size:.72rem; color:#64748b; text-transform:uppercase; font-weight:700;">Total facturado</div>
-                        <div style="font-size:1.2rem; font-weight:800; color:#b45309; margin-top:4px;">${money(resumen.total_facturado)}</div>
-                    </div>
-                    <div style="background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px;">
-                        <div style="font-size:.72rem; color:#64748b; text-transform:uppercase; font-weight:700;">Total abonado</div>
-                        <div style="font-size:1.2rem; font-weight:800; color:#15803d; margin-top:4px;">${money(resumen.total_abonado)}</div>
-                    </div>
-                    <div style="background:#fff; border:1px solid #fecaca; border-radius:10px; padding:12px 14px;">
-                        <div style="font-size:.72rem; color:#64748b; text-transform:uppercase; font-weight:700;">Saldo pendiente por cobrar</div>
-                        <div style="font-size:1.35rem; font-weight:900; color:#b91c1c; margin-top:4px;">${money(resumen.saldo_pendiente)}</div>
+                <div style="display:flex; justify-content:space-between; gap:16px; align-items:flex-end;">
+                    <div>${sedesHtml}</div>
+                    <div style="background:#6b7280; color:#fff; padding:10px 16px; min-width:240px; text-align:right;">
+                        <div style="font-size:.75rem; font-weight:800;">${etiquetaTotal}</div>
+                        <div style="font-size:1.25rem; font-weight:900; margin-top:2px;">${money(resumen.saldo_pendiente)}</div>
                     </div>
                 </div>
-
-                <div style="margin:0 0 6px; font-size:.78rem; font-weight:800; color:#1e3a8a; text-transform:uppercase; letter-spacing:.04em;">Estado de las facturas</div>
-                <div style="overflow-x:auto; background:#fff; border:1px solid #e2e8f0; border-radius:10px;">
-                    <table style="width:100%; border-collapse:collapse; font-size:.84rem;">
-                        <thead>
-                            <tr style="background:#1e3a8a; color:#fff;">
-                                <th style="padding:9px 10px; text-align:left;">Factura</th>
-                                <th style="padding:9px 10px; text-align:right;">Total</th>
-                                <th style="padding:9px 10px; text-align:right;">Abonado</th>
-                                <th style="padding:9px 10px; text-align:right;">Pendiente</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${facHtml || `<tr><td colspan="4" style="padding:16px; text-align:center; color:#94a3b8;">Sin facturas</td></tr>`}
-                            ${estadoFac.length ? `
-                            <tr style="background:#f1f5f9; font-weight:800;">
-                                <td style="padding:9px 10px; border-top:2px solid #1e3a8a;">Total</td>
-                                <td style="padding:9px 10px; border-top:2px solid #1e3a8a; text-align:right;">${money(resumen.total_facturado)}</td>
-                                <td style="padding:9px 10px; border-top:2px solid #1e3a8a; text-align:right; color:#15803d;">${money(resumen.total_abonado)}</td>
-                                <td style="padding:9px 10px; border-top:2px solid #1e3a8a; text-align:right; color:#b91c1c;">${money(resumen.saldo_pendiente)}</td>
-                            </tr>` : ''}
-                        </tbody>
-                    </table>
-                </div>
-                ${totales.tasa_bcv > 1 ? `<div style="margin-top:10px; font-size:.78rem; color:#64748b;">Referencia BCV ${Number(totales.tasa_bcv).toLocaleString('es-VE', { maximumFractionDigits: 4 })} · Saldo aproximado Bs ${Number(totales.saldo_bs).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>` : ''}
                 ${Number(totales.saldo_intermediado || 0) > 0 ? `<div style="margin-top:6px; font-size:.78rem; color:#64748b;">Incluye propio ${money(totales.saldo_propio)} y como intermediario ${money(totales.saldo_intermediado)}.</div>` : ''}
             `;
+    }
+
+    function editarConceptoEstadoCuenta(nodo) {
+        if (nodo.querySelector('input')) return;
+        const actual = nodo.textContent;
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.maxLength = 180;
+        input.value = actual;
+        input.style.cssText = 'width:100%; min-width:120px; padding:2px 4px; border:1px solid #93c5fd; border-radius:4px;';
+        nodo.textContent = '';
+        nodo.appendChild(input);
+        input.focus();
+        input.select();
+        let cerrado = false;
+        const cerrar = async (guardar) => {
+            if (cerrado) return;
+            cerrado = true;
+            const concepto = input.value.trim();
+            if (!guardar || concepto === '' || concepto === actual) {
+                nodo.textContent = actual;
+                return;
+            }
+            const guardado = await guardarConceptoEstadoCuenta(nodo.dataset.clave, concepto);
+            nodo.textContent = guardado || actual;
+        };
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                cerrar(true);
+            }
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                cerrar(false);
+            }
+        });
+        input.addEventListener('blur', () => cerrar(true));
+    }
+
+    async function guardarConceptoEstadoCuenta(clave, concepto) {
+        if (!estadoCuentaCodigo || !concepto) return null;
+        try {
+            const res = await fetch(`/cobranza/cliente/${encodeURIComponent(estadoCuentaCodigo)}/estado-cuenta/concepto`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                },
+                body: JSON.stringify({ clave, concepto }),
+            });
+            const data = await res.json();
+            if (!res.ok || data.ok === false) {
+                alert(data.message || 'No se pudo guardar el concepto.');
+                return null;
+            }
+            if (estadoCuentaData && Array.isArray(estadoCuentaData.movimientos)) {
+                estadoCuentaData.movimientos.forEach((mov) => {
+                    if (mov.concepto_clave === clave) mov.descripcion = data.concepto;
+                });
+            }
+            return data.concepto;
         } catch (e) {
-            console.error(e);
-            list.innerHTML = '<div style="color:red; padding:10px;">Error al cargar el estado de cuenta.</div>';
+            alert('No se pudo guardar el concepto.');
+            return null;
         }
     }
 
     function imprimirEstadoCuenta() {
         const nodo = document.getElementById('estadoCuentaPrint');
         if (!nodo) return;
+        const copia = nodo.cloneNode(true);
+        copia.querySelectorAll('.edo-concepto-texto input').forEach((input) => {
+            const texto = document.createElement('span');
+            texto.textContent = input.value;
+            input.replaceWith(texto);
+        });
         const w = window.open('', 'edo-cuenta');
         if (!w) return;
-        w.document.write('<!doctype html><html><head><title>Estado de cuenta</title><style>body{font-family:Arial,sans-serif;padding:18px;color:#111} table{width:100%;border-collapse:collapse;font-size:11px} th,td{border-bottom:1px solid #e5e7eb;padding:6px 8px;text-align:left} th{background:#1e3a8a;color:#fff}</style></head><body>' + nodo.innerHTML + '</body></html>');
+        w.document.write('<!doctype html><html><head><title>Estado de cuenta</title><style>body{font-family:Arial,sans-serif;padding:18px;color:#111} table{width:100%;border-collapse:collapse;font-size:11px} th,td{border-bottom:1px solid #e5e7eb;padding:6px 8px;text-align:left} th{background:#1e3a8a;color:#fff}</style></head><body>' + copia.innerHTML + '</body></html>');
         w.document.close();
         w.focus();
         w.print();

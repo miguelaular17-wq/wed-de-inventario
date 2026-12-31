@@ -1670,7 +1670,13 @@ async function abrirTransito(modo) {
         }
         html += '<div class="dev-paso">Dónde puede estar el pago en los bancos</div>';
         if (!d.resultados.length) {
-            html += '<p class="dev-vacio">No hay ningún movimiento en los extractos con ese monto ni esa referencia. Puede que el extracto de ese período aún no esté cargado, o que el pago no haya salido.</p>';
+            const cercanos = d.pendientes_cuenta || [];
+            if (cercanos.length) {
+                html += '<p class="dev-vacio" style="font-style:normal;">No hay uno con el mismo monto ni la misma referencia. Estos son los cargos pendientes de la cuenta, del más parecido en monto al que menos: marca el que corresponda a este pago.</p>';
+                html += cercanos.map(l => htmlLineaTransito(l, true)).join('');
+            } else {
+                html += '<p class="dev-vacio">No hay ningún movimiento en los extractos con ese monto ni esa referencia, y no hay cargos pendientes en esta cuenta cerca de esa fecha.</p>';
+            }
         }
         let grupoActual = null;
         d.resultados.forEach(l => {

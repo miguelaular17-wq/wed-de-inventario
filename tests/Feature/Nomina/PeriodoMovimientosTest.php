@@ -201,6 +201,71 @@ class PeriodoMovimientosTest extends TestCase
             ->assertDontSee('Sale');
     }
 
+    public function test_destildar_deduccion_en_calculado_no_la_vuelve_a_aplicar(): void
+    {
+        [$user, $empleado, $periodo] = $this->escena();
+        $periodo->update(['estado' => NominaPeriodo::CALCULADO, 'calculado_at' => now()]);
+        \App\Models\Nomina\NominaRegistro::create([
+            'periodo_id' => $periodo->id,
+            'empleado_id' => $empleado->id,
+            'salario_base' => 600,
+            'total_comisiones' => 0,
+            'total_bonificaciones' => 0,
+            'total_otros_ingresos' => 0,
+            'total_deducciones' => 35,
+            'total_ajustes' => -35,
+            'total_pagar' => 565,
+            'observaciones' => json_encode(['deducciones_ajuste_nomina' => 35, 'prestamos' => 0]),
+        ]);
+
+        $deduccion = NominaEmpleadoAjuste::create([
+            'empleado_id' => $empleado->id,
+            'fecha' => '2026-10-10',
+            'tipo' => NominaEmpleadoAjuste::TIPO_DEDUCCION,
+            'destino' => NominaEmpleadoAjuste::DESTINO_NOMINA,
+            'monto' => 35,
+            'quincena_inicio' => '2026-10-01',
+            'quincena_fin' => '2026-10-15',
+            'etiqueta' => '01/10/2026 al 15/10/2026',
+            'estado' => NominaEmpleadoAjuste::APLICADO,
+            'nomina_periodo_id' => $periodo->id,
+            'motivo' => 'ANTICIPO',
+        ]);
+
+        $this->actingAs($user)->post(route('nomina.periodos.movimientos.aplicar', $periodo), [
+            'tab' => 'deducciones',
+        ])->assertRedirect(route('nomina.periodos.show', ['periodo' => $periodo, 'ajuste' => 'deducciones']));
+
+        $this->assertSame(NominaEmpleadoAjuste::PENDIENTE, $deduccion->fresh()->estado);
+        $this->assertNull($deduccion->fresh()->nomina_periodo_id);
+        $this->assertDatabaseHas('nomina_periodo_exclusiones', [
+            'periodo_id' => $periodo->id,
+            'entidad' => 'ajuste',
+            'entidad_id' => $deduccion->id,
+        ]);
+
+        $registro = \App\Models\Nomina\NominaRegistro::query()->where('empleado_id', $empleado->id)->firstOrFail();
+        $this->assertEquals(0.0, (float) $registro->total_deducciones);
+        $this->assertEquals(600.0, (float) $registro->total_pagar);
+        $this->assertEquals(0.0, (float) ($registro->desglose()['deducciones_ajuste_nomina'] ?? -1));
+
+        app(\App\Services\Nomina\PayrollPeriodService::class)->recalcularEmpleados($periodo->fresh(), [$empleado->id], null);
+
+        $this->assertSame(NominaEmpleadoAjuste::PENDIENTE, $deduccion->fresh()->estado);
+        $this->assertNull($deduccion->fresh()->nomina_periodo_id);
+        $registro = \App\Models\Nomina\NominaRegistro::query()->where('empleado_id', $empleado->id)->firstOrFail();
+        $this->assertEquals(0.0, (float) ($registro->desglose()['deducciones_ajuste_nomina'] ?? -1));
+        $this->assertEquals(600.0, (float) $registro->total_pagar);
+
+        app(\App\Services\Nomina\PayrollPeriodService::class)->recalcular($periodo->fresh(), null);
+
+        $this->assertSame(NominaEmpleadoAjuste::PENDIENTE, $deduccion->fresh()->estado);
+        $this->assertNull($deduccion->fresh()->nomina_periodo_id);
+        $registro = \App\Models\Nomina\NominaRegistro::query()->where('empleado_id', $empleado->id)->firstOrFail();
+        $this->assertEquals(0.0, (float) ($registro->desglose()['deducciones_ajuste_nomina'] ?? -1));
+        $this->assertEquals(600.0, (float) $registro->total_pagar);
+    }
+
     public function test_la_pagina_muestra_los_apartados_del_ajuste(): void
     {
         [$user, , $periodo] = $this->escena();

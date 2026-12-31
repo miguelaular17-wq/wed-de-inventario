@@ -838,6 +838,25 @@ class FaltanteCajaService
             return;
         }
 
+        $excluidos = NominaComisionDescuento::query()->where('tipo', 'FALTANTE');
+        if ($this->tieneDestino()) {
+            $excluidos->where(function ($q) {
+                $q->where('destino', NominaComisionDescuento::DESTINO_NOMINA)
+                    ->orWhereNull('destino');
+            });
+        }
+        app(PayrollDebtLedgerService::class)->soltarExcluidosDelPeriodo(
+            $excluidos,
+            $periodo,
+            \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO,
+            'periodo_id',
+            [
+                'estado' => 'PENDIENTE',
+                'periodo_id' => null,
+            ],
+            $empleadoIds
+        );
+
         $desde = $periodo->fecha_inicio->toDateString();
         $hasta = $periodo->fecha_fin->toDateString();
 
@@ -867,6 +886,12 @@ class FaltanteCajaService
         } else {
             $query->whereHas('empleado', fn ($q) => $q->where('modo_comision', NominaEmpleado::COMISION_NINGUNA));
         }
+
+        app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+            $query,
+            $periodo,
+            \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO
+        );
 
         foreach ($query->get() as $item) {
             $item->update([
@@ -927,6 +952,12 @@ class FaltanteCajaService
         } elseif ($empleado->generaComision()) {
             return 0.0;
         }
+
+        app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+            $query,
+            $periodo,
+            \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO
+        );
 
         return round((float) $query->sum('monto'), 2);
     }

@@ -1025,11 +1025,12 @@ class FinanzasController extends Controller
                 }
             }
 
+            $flujo = null;
             \Illuminate\Support\Facades\DB::transaction(function () use (
                 $request, $data, $banco, $titular, $categoria_cuenta, $banco_receptor, $titular_receptor,
                 $calc_usd, $tasa_cambio, $diferencial_cambiario, $monto_bs, $comision,
                 $empleadoServicioTecnico, $esTodoticket, $esFacturaFiscal, $detalleTodoticket,
-                $comprobante_url, $comprobantes_arr, $asiento, $descuentoProveedor, &$cuentaPorPagarId
+                $comprobante_url, $comprobantes_arr, $asiento, $descuentoProveedor, &$cuentaPorPagarId, &$flujo
             ) {
                 if ($cuentaPorPagarId === 0) {
                     $nueva = $this->crearCuentaPorPagar($data, (float) ($calc_usd ?? 0), (float) ($monto_bs ?? 0), $titular_receptor, $descuentoProveedor);
@@ -1132,7 +1133,7 @@ class FinanzasController extends Controller
                 $pagoManual = \App\Models\Nomina\NominaPagoManual::query()->find($pagoManualId);
                 if ($pagoManual) {
                     app(\App\Services\Nomina\PagoManualNominaService::class)
-                        ->marcarPagado($pagoManual, $request->user()?->id);
+                        ->marcarPagado($pagoManual, $request->user()?->id, isset($flujo) ? (int) $flujo->id : null);
                 }
 
                 return redirect()

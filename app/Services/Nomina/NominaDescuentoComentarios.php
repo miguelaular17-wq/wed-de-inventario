@@ -92,10 +92,19 @@ class NominaDescuentoComentarios
     {
         $lineas = [];
 
+        $deudas = app(PayrollDebtLedgerService::class);
+        $adelantosExcluidos = $deudas->idsExcluidos($periodo, \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_ABONO_SUELDO);
+        $iasExcluidas = $deudas->idsExcluidos($periodo, \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_INASISTENCIA);
         foreach ($this->filas(NominaAbonoSueldo::class, $empleado->id, $periodo->id, 'nomina_periodo_id') as $row) {
+            if (in_array((int) $row->id, $adelantosExcluidos, true)) {
+                continue;
+            }
             $lineas[] = $this->linea('Adelanto', $row->motivo ?? null, (float) $row->monto, 'adelanto');
         }
         foreach ($this->filas(NominaInasistencia::class, $empleado->id, $periodo->id, 'nomina_periodo_id') as $row) {
+            if (in_array((int) $row->id, $iasExcluidas, true)) {
+                continue;
+            }
             $lineas[] = $this->linea('Inasistencia', $row->motivo ?? null, (float) $row->monto, 'inasistencia');
         }
         foreach ($this->mercanciaNomina($periodo)->get($empleado->id, []) as $row) {
@@ -105,7 +114,11 @@ class NominaDescuentoComentarios
             $lineas[] = $this->linea('Faltante de caja', $row->motivo ?? null, (float) $row->monto, 'faltante_caja');
         }
         if (Schema::hasTable('nomina_deducciones')) {
+            $excluidas = app(PayrollDebtLedgerService::class)->idsExcluidos($periodo, \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_OTRA_DEDUCCION);
             foreach ($this->filas(NominaDeduccion::class, $empleado->id, $periodo->id, 'nomina_periodo_id') as $row) {
+                if (in_array((int) $row->id, $excluidas, true)) {
+                    continue;
+                }
                 $lineas[] = $this->linea('Deducción', $row->motivo ?? null, (float) $row->monto, 'deduccion');
             }
         }
@@ -259,11 +272,18 @@ class NominaDescuentoComentarios
                 return collect();
             }
 
-            return NominaDescuentoMercancia::query()
+            $query = NominaDescuentoMercancia::query()
                 ->where('nomina_periodo_id', $periodo->id)
                 ->where(function ($q) {
                     $q->where('destino', NominaDescuentoMercancia::DESTINO_NOMINA)->orWhereNull('destino');
-                })
+                });
+            app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+                $query,
+                $periodo,
+                \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_MERCANCIA
+            );
+
+            return $query
                 ->orderBy('id')
                 ->get()
                 ->groupBy('empleado_id');
@@ -280,9 +300,16 @@ class NominaDescuentoComentarios
                 return collect();
             }
 
-            return NominaComisionDescuento::query()
+            $query = NominaComisionDescuento::query()
                 ->where('periodo_id', $periodo->id)
-                ->where('tipo', 'FALTANTE')
+                ->where('tipo', 'FALTANTE');
+            app(PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+                $query,
+                $periodo,
+                \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO
+            );
+
+            return $query
                 ->orderBy('id')
                 ->get()
                 ->groupBy('empleado_id');
@@ -308,10 +335,17 @@ class NominaDescuentoComentarios
                 return collect();
             }
 
-            return NominaEmpleadoAjuste::query()
+            $query = NominaEmpleadoAjuste::query()
                 ->where('nomina_periodo_id', $periodo->id)
                 ->where('destino', NominaEmpleadoAjuste::DESTINO_NOMINA)
-                ->where('tipo', NominaEmpleadoAjuste::TIPO_DEDUCCION)
+                ->where('tipo', NominaEmpleadoAjuste::TIPO_DEDUCCION);
+            app(\App\Services\Nomina\PayrollDebtLedgerService::class)->aplicarExclusionAQuery(
+                $query,
+                $periodo,
+                \App\Models\Nomina\NominaPeriodoExclusion::ENTIDAD_AJUSTE
+            );
+
+            return $query
                 ->orderBy('id')
                 ->get()
                 ->groupBy('empleado_id');

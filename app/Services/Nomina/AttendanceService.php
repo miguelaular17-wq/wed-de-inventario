@@ -387,6 +387,31 @@ class AttendanceService
     /** @param  list<int>|null  $empleadoIds */
     public function aplicarAPeriodo(int $periodoId, Carbon $inicio, Carbon $fin, ?array $empleadoIds = null): int
     {
+        $periodo = NominaPeriodo::query()->find($periodoId);
+        if ($periodo) {
+            $deudas = app(PayrollDebtLedgerService::class);
+            $valores = [
+                'estado' => 'PENDIENTE',
+                'nomina_periodo_id' => null,
+            ];
+            $deudas->soltarExcluidosDelPeriodo(
+                NominaInasistencia::query(),
+                $periodo,
+                NominaPeriodoExclusion::ENTIDAD_INASISTENCIA,
+                'nomina_periodo_id',
+                $valores,
+                $empleadoIds
+            );
+            $deudas->soltarExcluidosDelPeriodo(
+                NominaHoraExtra::query(),
+                $periodo,
+                NominaPeriodoExclusion::ENTIDAD_HORA_EXTRA,
+                'nomina_periodo_id',
+                $valores,
+                $empleadoIds
+            );
+        }
+
         return $this->marcarPeriodo(
             NominaInasistencia::query(),
             $periodoId,

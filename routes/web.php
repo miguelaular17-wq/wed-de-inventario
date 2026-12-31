@@ -813,7 +813,9 @@ Route::middleware(['auth', 'permission:finanzas.ver'])->prefix('finanzas')->grou
     Route::get('/gastos-fijos/pendientes', [FinanzasController::class, 'getGastosFijosParaVincular'])->name('finanzas.gastos_fijos.pendientes');
     Route::get('/flujo-caja/cobranza-facturas', [FinanzasController::class, 'buscarFacturasCobranza'])->name('finanzas.cobranza_facturas');
     Route::get('/pagos-manual-nomina', [\App\Http\Controllers\Finanzas\PagoManualNominaController::class, 'index'])->name('finanzas.pagos_manual_nomina.index');
+    Route::get('/pagos-manual-nomina/excel', [\App\Http\Controllers\Finanzas\PagoManualNominaController::class, 'excel'])->name('finanzas.pagos_manual_nomina.excel');
     Route::get('/pagos-manual-nomina/{pago}/pagar', [\App\Http\Controllers\Finanzas\PagoManualNominaController::class, 'pagar'])->whereNumber('pago')->name('finanzas.pagos_manual_nomina.pagar');
+    Route::post('/pagos-manual-nomina/{pago}/deshacer', [\App\Http\Controllers\Finanzas\PagoManualNominaController::class, 'deshacer'])->whereNumber('pago')->name('finanzas.pagos_manual_nomina.deshacer');
     Route::get('/configuracion', [\App\Http\Controllers\FinanzasConfiguracionController::class, 'index'])->name('finanzas.configuracion');
     Route::get('/cuentas', [\App\Http\Controllers\FinanzasCuentasController::class, 'index'])->name('finanzas.cuentas');
 
@@ -946,6 +948,7 @@ Route::middleware(['auth', 'permission:cobranza'])->prefix('cobranza')->group(fu
     Route::get('/cliente/{codigo_cliente}/estado-cuenta', [CobranzaController::class, 'estadoCuentaCliente'])->name('cobranza.estado_cuenta.cliente');
     Route::get('/cliente/{codigo_cliente}/estado-cuenta/pdf', [CobranzaController::class, 'estadoCuentaClientePdf'])->name('cobranza.estado_cuenta.cliente.pdf');
     Route::get('/cliente/{codigo_cliente}/estado-cuenta/excel', [CobranzaController::class, 'estadoCuentaClienteExcel'])->name('cobranza.estado_cuenta.cliente.excel');
+    Route::post('/cliente/{codigo_cliente}/estado-cuenta/concepto', [CobranzaController::class, 'guardarConceptoEstadoCuenta'])->name('cobranza.estado_cuenta.cliente.concepto');
     Route::get('/{codigo_cliente}/llamadas', [CobranzaController::class, 'obtenerLlamadas'])->name('cobranza.llamadas.get');
     Route::post('/{codigo_cliente}/llamadas', [CobranzaController::class, 'guardarLlamada'])->name('cobranza.llamadas.store');
     Route::delete('/llamadas/{id}', [CobranzaController::class, 'eliminarLlamada'])->name('cobranza.llamadas.destroy');

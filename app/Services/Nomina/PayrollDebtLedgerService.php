@@ -94,6 +94,40 @@ class PayrollDebtLedgerService
     }
 
     /**
+     * Suelta del período los conceptos excluidos que todavía estén pegados,
+     * para que un recálculo no los vuelva a contar.
+     *
+     * @param  list<int>|null  $empleadoIds
+     * @param  array<string, mixed>  $valores
+     */
+    public function soltarExcluidosDelPeriodo(
+        Builder $query,
+        NominaPeriodo $periodo,
+        string $entidad,
+        string $columnaPeriodo,
+        array $valores,
+        ?array $empleadoIds = null
+    ): int {
+        $ids = $this->idsExcluidos($periodo, $entidad);
+        if ($ids === []) {
+            return 0;
+        }
+
+        if ($empleadoIds !== null) {
+            if ($empleadoIds === []) {
+                return 0;
+            }
+            $query->whereIn('empleado_id', $empleadoIds);
+        }
+
+        return $query
+            ->whereIn('id', $ids)
+            ->where($columnaPeriodo, $periodo->id)
+            ->where('estado', '!=', 'CANCELADO')
+            ->update($valores);
+    }
+
+    /**
      * Quita un concepto de la liquidación de comisión sin extinguir la deuda.
      */
     public function restaurarPendienteComision(

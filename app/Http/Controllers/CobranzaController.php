@@ -814,6 +814,52 @@ class CobranzaController extends Controller
         return response()->json(['success' => true, 'message' => 'Llamada eliminada.']);
     }
 
+    public function guardarConceptoEstadoCuenta(Request $request, string $codigo_cliente)
+    {
+        $codigo = trim($codigo_cliente);
+        $datos = $request->validate([
+            'clave' => ['required', 'string', 'max:180'],
+            'concepto' => ['required', 'string', 'max:180'],
+        ]);
+        $concepto = trim($datos['concepto']);
+        if ($concepto === '') {
+            return response()->json(['ok' => false, 'message' => 'Escribe el concepto del pago.'], 422);
+        }
+        if (! \Illuminate\Support\Facades\Schema::hasTable('cobranza_conceptos_estado_cuenta')) {
+            return response()->json(['ok' => false, 'message' => 'Falta crear la tabla de conceptos del estado de cuenta.'], 422);
+        }
+
+        $estado = $this->datosEstadoCuentaCliente($codigo);
+        $existe = collect($estado['movimientos'] ?? [])->contains(
+            fn ($mov) => ($mov['tipo'] ?? '') === 'abono' && ($mov['concepto_clave'] ?? '') === $datos['clave']
+        );
+        if (! $existe) {
+            return response()->json(['ok' => false, 'message' => 'Ese pago no está en el estado de cuenta.'], 422);
+        }
+
+        $fila = \Illuminate\Support\Facades\DB::table('cobranza_conceptos_estado_cuenta')
+            ->where('codigo_cliente', $codigo)
+            ->where('clave', $datos['clave']);
+        if ($fila->exists()) {
+            $fila->update([
+                'concepto' => $concepto,
+                'user_id' => auth()->id(),
+                'updated_at' => now(),
+            ]);
+        } else {
+            \Illuminate\Support\Facades\DB::table('cobranza_conceptos_estado_cuenta')->insert([
+                'codigo_cliente' => $codigo,
+                'clave' => $datos['clave'],
+                'concepto' => $concepto,
+                'user_id' => auth()->id(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        return response()->json(['ok' => true, 'concepto' => $concepto]);
+    }
+
     public function estadoCuentaCliente(string $codigo_cliente)
     {
         $data = $this->datosEstadoCuentaCliente(trim($codigo_cliente));
@@ -824,7 +870,9 @@ class CobranzaController extends Controller
             return response()->json($data, $status);
         }
 
-        return response()->view('cobranza.estado_cuenta', $data, $status);
+        return response()->view('cobranza.estado_cuenta', $data + [
+            'descuento_vista' => $this->modoDescuentoEstadoCuenta(),
+        ], $status);
     }
 
     /** Estado de cuenta del cliente en PDF. ?detalle=1 → con artículos y cada pago. */
@@ -840,7 +888,8 @@ class CobranzaController extends Controller
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('cobranza.pdf_estado_cuenta', $data + [
             'logo' => $logo,
             'detallado' => $detallado,
-        ])->setPaper('letter', 'portrait');
+            'descuento_vista' => $this->modoDescuentoEstadoCuenta(),
+        ])->setPaper('letter', 'landscape');
         $nombre = preg_replace('/[^A-Za-z0-9]+/', '_', \Illuminate\Support\Str::ascii((string) ($data['cliente'] ?: $data['codigo_cliente'])));
         $sufijo = $detallado ? '_detallado' : '';
 
@@ -876,6 +925,7 @@ class CobranzaController extends Controller
             ['RIF empresa', $data['empresa']['rif'] ?? ''],
             ['Cliente', $data['cliente'] ?? ''],
             ['RIF / CI', $data['rif'] ?? ''],
+            ['Dirección', $data['direccion_cliente'] ?? ''],
             ['Código', $data['codigo_cliente'] ?? ''],
             ['Período', $data['periodo']['texto'] ?? ''],
             ['Total facturado USD', $resumenComercial['total_facturado'] ?? ($totales['cargos'] ?? 0)],
@@ -886,26 +936,24 @@ class CobranzaController extends Controller
             [],
         ];
 
-        $filas = [['Fecha', 'Doc.', 'N.º documento', 'Descripción', 'Sede', 'Cant.', 'Precio regular', 'Total', 'Total factura', 'Descuento (neto)', 'Pagado', 'Saldo acumulado']];
+        $modoDesc = $this->modoDescuentoEstadoCuenta();
+        $filas = [['Fecha', 'Sede', 'Doc.', 'N.º documento', 'Descripción', 'Cant.', 'Precio regular', 'Total', $this->etiquetaColumnaDescuento($data, $modoDesc), 'Pagado', 'Total factura', 'Saldo']];
         foreach ($data['movimientos'] ?? [] as $mov) {
             $esProd = ($mov['tipo'] ?? '') === 'producto';
             $esAbono = ($mov['tipo'] ?? '') === 'abono';
-            $tieneDesc = isset($mov['descuento']) && (float) $mov['descuento'] >= 0.01;
-            $cargoCompleto = $esProd || $esAbono
-                ? ''
-                : ($mov['total'] ?? $mov['total_factura'] ?? '');
+            $desc = $modoDesc === 'unitario' ? ($mov['desc_divisas_unitario'] ?? null) : ($mov['desc_divisas'] ?? null);
             $filas[] = [
                 $esProd ? '' : ($mov['fecha'] ?? ''),
-                $mov['doc'] ?? '',
-                $esProd ? '' : ($mov['numero'] ?? ''),
+                (! $esProd && ! $esAbono) ? ($mov['sede'] ?? '') : '',
+                $esProd ? '' : ($mov['doc'] ?? ''),
+                (! $esProd && ! $esAbono) ? ($mov['numero'] ?? '') : '',
                 $mov['descripcion'] ?? '',
-                $esProd ? '' : ($mov['sede'] ?? ''),
-                $mov['cantidad'] ?? '',
-                $mov['precio'] ?? '',
+                $esProd ? ($mov['cantidad'] ?? '') : '',
+                $esProd ? ($mov['precio'] ?? '') : '',
                 $esProd ? ($mov['total'] ?? '') : '',
-                $cargoCompleto,
-                $tieneDesc && ! $esProd && ! $esAbono ? ($mov['total_factura'] ?? '') : '',
-                $mov['pagado'] ?? '',
+                $esProd && $desc !== null ? $desc : '',
+                $esAbono ? ($mov['pagado'] ?? '') : '',
+                (! $esProd && ! $esAbono) ? ($mov['total_factura'] ?? '') : '',
                 $esProd ? '' : ($mov['saldo_acumulado'] ?? ''),
             ];
         }
@@ -1203,6 +1251,9 @@ class CobranzaController extends Controller
                 'numero_documento' => (string) ($row->numero_documento ?? ''),
                 'factura_padre' => $factura,
                 'descripcion' => $descripcion,
+                'detalle_origen' => $esAbono ? $detalle : null,
+                'referencia' => $esAbono ? trim((string) ($row->referencia ?? '')) : null,
+                'estacion' => $esAbono ? trim((string) ($row->estacion ?? '')) : null,
                 'cantidad' => $cantidad,
                 'precio' => $precio,
                 'total' => $esAbono ? null : $cargo,
@@ -1265,13 +1316,7 @@ class CobranzaController extends Controller
                 }
                 foreach ($movs as $mov) {
                     $abonos += (float) $mov->monto_usd;
-                    $usdFmt = number_format((float) $mov->monto_usd, 2, ',', '.');
-                    $como = $mov->comoSePago();
-                    // En estado de cuenta siempre es un abono; no mostrar «Descuento en divisas» como descripción.
-                    $descripcion = 'Abono: $ '.$usdFmt;
-                    if ($como !== '' && ! in_array($como, ['Abono', 'Descuento en divisas', 'Descuento En Divisas'], true)) {
-                        $descripcion .= ' · '.$como;
-                    }
+                    $esDescuentoDivisas = $this->esMovimientoDescuentoDivisas($mov);
                     $lineas[] = [
                         'antiguedad' => '',
                         'fecha' => $mov->fecha->format('d/m/Y'),
@@ -1279,7 +1324,18 @@ class CobranzaController extends Controller
                         'tipo_doc' => 'PAG',
                         'numero_documento' => (string) ($mov->referencia ?? ''),
                         'factura_padre' => $doc['factura'],
-                        'descripcion' => $descripcion,
+                        'descripcion' => $this->descripcionPagoEstadoCuenta($mov),
+                        'descripcion_pago' => $this->descripcionPagoEstadoCuenta($mov),
+                        'movimiento_id' => $mov->id,
+                        'banco' => trim((string) $mov->banco),
+                        'forma_pago' => trim((string) $mov->forma_pago),
+                        'concepto_mov' => trim((string) $mov->concepto),
+                        'contraparte' => trim((string) $mov->contraparte),
+                        'referencia' => trim((string) $mov->referencia),
+                        'titular' => trim((string) $mov->titular),
+                        'observaciones' => trim((string) $mov->observaciones),
+                        'monto_bs' => round((float) $mov->monto_bs, 2),
+                        'descuento_divisas' => $esDescuentoDivisas,
                         'cantidad' => null,
                         'precio' => null,
                         'total' => null,
@@ -1310,12 +1366,15 @@ class CobranzaController extends Controller
             ?? $intermediarios->firstWhere('codigo_intermediario', strtoupper($codigo))?->nombre_intermediario;
         $fechaSyncFmt = \Carbon\Carbon::parse($ultimaFechaSync)->format('d/m/Y');
         $comercial = $this->presentacionComercial($lineas, $fechaSyncFmt, $saldo);
+        $comercial['movimientos'] = $this->aplicarConceptosEstadoCuenta($codigo, $comercial['movimientos']);
+        $saldo = round((float) $comercial['resumen']['saldo_pendiente'], 2);
 
         return [
             'ok' => true,
             'codigo_cliente' => $codigo,
             'cliente' => $cliente,
             'rif' => $this->formatoDocumentoCliente($codigo),
+            'direccion_cliente' => $this->direccionClienteCobranza($codigo),
             'empresa' => $this->empresaCobranza(),
             'fecha_sync' => $fechaSyncFmt,
             'periodo' => $comercial['periodo'],
@@ -1324,7 +1383,7 @@ class CobranzaController extends Controller
             'resumen' => $comercial['resumen'],
             'lineas' => $lineas,
             'grupos' => $this->gruposEstadoCuenta($lineas, $codigo, $cliente),
-            'por_sede' => array_values($porSede),
+            'por_sede' => $comercial['por_sede'],
             'intermedia_de' => $detallesAjenos->pluck('nombre_cliente')->map(fn ($n) => trim((string) $n))->filter()->unique()->values()->all(),
             'intermediado_por' => $quienLleva->values()->unique()->values()->all(),
             'totales' => [
@@ -1347,6 +1406,7 @@ class CobranzaController extends Controller
             'codigo_cliente' => $codigo,
             'cliente' => null,
             'rif' => $this->formatoDocumentoCliente($codigo),
+            'direccion_cliente' => $this->direccionClienteCobranza($codigo),
             'empresa' => $this->empresaCobranza(),
             'fecha_sync' => null,
             'periodo' => ['desde' => null, 'hasta' => null, 'texto' => '—'],
@@ -1387,6 +1447,196 @@ class CobranzaController extends Controller
         ];
     }
 
+    private function direccionClienteCobranza(string $codigo): string
+    {
+        if ($codigo === '' || ! \Illuminate\Support\Facades\Schema::hasTable('mayor_clientes') || ! \Illuminate\Support\Facades\Schema::hasColumn('mayor_clientes', 'direccion')) {
+            return '';
+        }
+
+        return trim((string) \Illuminate\Support\Facades\DB::table('mayor_clientes')->where('documento', $codigo)->value('direccion'));
+    }
+
+    private function esMovimientoDescuentoDivisas(\App\Models\CobranzaMovimiento $mov): bool
+    {
+        $banco = mb_strtoupper(trim((string) $mov->banco), 'UTF-8');
+        $forma = strtoupper((string) $mov->forma_pago);
+        $texto = mb_strtoupper(trim((string) $mov->referencia.' '.$mov->concepto), 'UTF-8');
+
+        return $banco === \App\Models\CobranzaMovimiento::CUENTA_DESCUENTO_DIVISAS
+            || $forma === 'DESCUENTO_DIVISAS'
+            || str_contains($texto, 'DESC DIVISAS')
+            || str_contains($texto, 'DESCUENTO EN DIVISAS');
+    }
+
+    private function descripcionPagoEstadoCuenta(\App\Models\CobranzaMovimiento $mov): string
+    {
+        if ($this->esMovimientoDescuentoDivisas($mov)) {
+            return '';
+        }
+
+        $ref = trim((string) ($mov->referencia ?: ''));
+        $banco = mb_strtoupper(trim((string) $mov->banco), 'UTF-8');
+        $forma = strtoupper((string) $mov->forma_pago);
+
+        if ($forma === 'EFECTIVO' || \App\Models\CobranzaMovimiento::esEfectivo($mov->banco)) {
+            return 'EFECTIVO RECIBIDO';
+        }
+        if ($forma === 'ZELLE' || str_contains($banco, 'ZELLE') || str_contains($banco, 'WELLS')) {
+            return trim('ZELLE '.$ref);
+        }
+        if (str_contains($banco, 'PANAMA') || str_contains($banco, 'PANAMÁ')) {
+            return trim('PANAMA'.($ref !== '' ? ' - '.$ref : ''));
+        }
+        if ($forma === 'BINANCE' || str_contains($banco, 'BINANCE')) {
+            return trim('BINANCE'.($ref !== '' ? ' - '.$ref : ''));
+        }
+        if ($mov->esCruce() || $forma === 'CRUCE') {
+            return mb_strtoupper($mov->comoSePago(), 'UTF-8');
+        }
+
+        $base = $forma !== '' ? $forma : $banco;
+
+        return trim($base.($ref !== '' ? ' - '.$ref : '')) ?: 'COBRO';
+    }
+
+    /** @param  array<string, mixed>  $abono */
+    private function esAbonoDescuentoDivisas(array $abono, float $totFac, string $fechaFac): bool
+    {
+        if (! empty($abono['descuento_divisas'])) {
+            return true;
+        }
+
+        $texto = mb_strtoupper(trim((string) (($abono['descripcion_pago'] ?? '').' '.($abono['descripcion'] ?? '').' '.($abono['numero_documento'] ?? ''))), 'UTF-8');
+        if (str_contains($texto, 'DESC DIVISAS') || str_contains($texto, 'DESCUENTO EN DIVISAS') || preg_match('/(^|\D)25\s*%/', $texto)) {
+            return true;
+        }
+
+        $monto = round((float) ($abono['pagado'] ?? 0), 2);
+        $esperado = $totFac * 0.25;
+        $mismoDia = $this->fechaOrdenEstadoCuenta((string) ($abono['fecha'] ?? '')) === $this->fechaOrdenEstadoCuenta($fechaFac);
+
+        return $mismoDia && $totFac > 0 && (abs($monto - $esperado) <= 0.02 || abs($monto - round($esperado, 2)) <= 0.02);
+    }
+
+    /** @param  array<string, mixed>  $linea */
+    private function textoPagoEstadoCuenta(array $linea): string
+    {
+        $texto = trim((string) ($linea['descripcion_pago'] ?? ''));
+        if ($texto !== '') {
+            return mb_strtoupper($texto, 'UTF-8');
+        }
+
+        $detalle = mb_strtoupper(trim((string) ($linea['descripcion'] ?? '')), 'UTF-8');
+        if (str_contains($detalle, 'EFECTIVO')) {
+            return 'EFECTIVO RECIBIDO';
+        }
+
+        return 'COBRO';
+    }
+
+    private function modoDescuentoEstadoCuenta(): string
+    {
+        return request()->query('descuento') === 'unitario' ? 'unitario' : 'cantidad';
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function etiquetaColumnaDescuento(array $data, string $modo): string
+    {
+        $pct = $data['resumen']['descuento_pct'] ?? null;
+        $base = $modo === 'unitario' ? 'Desc. unit.' : 'Desc. cant.';
+        if ($pct) {
+            return $base.' -'.rtrim(rtrim(number_format((float) $pct, 2, '.', ''), '0'), '.').'%';
+        }
+
+        return $base;
+    }
+
+    private function factorDescuentoYaEnFactura(float $sumaRegular, float $totFac): ?float
+    {
+        if ($sumaRegular <= 0 || $totFac <= 0) {
+            return null;
+        }
+
+        $ratio = $totFac / $sumaRegular;
+        if ($ratio >= 0.995 || $ratio < 0.5) {
+            return null;
+        }
+
+        $pct = (1 - $ratio) * 100;
+        $pctRedondo = (int) round($pct);
+        if ($pctRedondo < 5 || $pctRedondo > 50 || abs($pct - $pctRedondo) > 0.2) {
+            return null;
+        }
+
+        return round(1 - ($pctRedondo / 100), 4);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $productos
+     * @return list<array<string, mixed>>
+     */
+    private function productosConDescuentoDivisas(array $productos, float $totFac, ?float $factor, bool $recortarExtras): array
+    {
+        if ($factor === null) {
+            foreach ($productos as $i => $producto) {
+                $productos[$i]['desc_divisas'] = null;
+                $productos[$i]['desc_divisas_unitario'] = null;
+                $productos[$i]['descuento_pct'] = null;
+            }
+
+            return $productos;
+        }
+
+        $suma = round(array_sum(array_map(fn ($p) => (float) ($p['total'] ?? 0), $productos)), 2);
+        $cuentan = array_fill(0, count($productos), true);
+        if ($recortarExtras) {
+            $extra = round($suma - $totFac, 2);
+            if ($extra > 0.05 && $productos !== []) {
+                $orden = array_keys($productos);
+                usort($orden, fn ($a, $b) => ((float) ($productos[$a]['total'] ?? 0)) <=> ((float) ($productos[$b]['total'] ?? 0)));
+                $sacado = 0.0;
+                foreach ($orden as $i) {
+                    if ($sacado + 0.009 >= $extra) {
+                        break;
+                    }
+                    $cuentan[$i] = false;
+                    $sacado = round($sacado + (float) ($productos[$i]['total'] ?? 0), 2);
+                }
+                if (abs($sacado - $extra) > 0.05) {
+                    $cuentan = array_fill(0, count($productos), true);
+                }
+            }
+        }
+
+        $pct = (int) round((1 - $factor) * 100);
+        $ultimo = null;
+        $sumaDesc = 0.0;
+        foreach ($productos as $i => $producto) {
+            $total = round((float) ($producto['total'] ?? 0), 2);
+            $cant = (float) ($producto['cantidad'] ?? 0);
+            $precio = $producto['precio'] !== null ? (float) $producto['precio'] : ($cant > 0 ? $total / $cant : $total);
+            if (empty($cuentan[$i])) {
+                $productos[$i]['desc_divisas'] = 0.0;
+                $productos[$i]['desc_divisas_unitario'] = 0.0;
+                $productos[$i]['descuento_pct'] = $pct;
+                continue;
+            }
+            $linea = round($total * $factor, 2);
+            $productos[$i]['desc_divisas'] = $linea;
+            $productos[$i]['desc_divisas_unitario'] = round($precio * $factor, 2);
+            $productos[$i]['descuento_pct'] = $pct;
+            $sumaDesc = round($sumaDesc + $linea, 2);
+            $ultimo = $i;
+        }
+
+        $objetivo = $recortarExtras ? round($totFac * $factor, 2) : round($totFac, 2);
+        if ($ultimo !== null && abs($sumaDesc - $objetivo) > 0.001 && abs($sumaDesc - $objetivo) <= 0.05) {
+            $productos[$ultimo]['desc_divisas'] = round((float) $productos[$ultimo]['desc_divisas'] + ($objetivo - $sumaDesc), 2);
+        }
+
+        return $productos;
+    }
+
     private function formatoDocumentoCliente(string $codigo): string
     {
         $c = strtoupper(trim($codigo));
@@ -1400,10 +1650,11 @@ class CobranzaController extends Controller
     }
 
     /**
-     * Vista comercial: movimientos cronológicos (estructura del jefe) + estado por factura + resumen.
+     * Estado de cuenta para el cliente: precio regular, desc. -25% en la factura,
+     * pagos reales y saldo. El descuento en divisas no se lista como abono.
      *
      * @param  list<array<string, mixed>>  $lineas
-     * @return array{periodo: array{desde:?string,hasta:?string,texto:string}, movimientos: list<array<string,mixed>>, estado_facturas: list<array<string,mixed>>, resumen: array{total_facturado:float,total_abonado:float,saldo_pendiente:float}}
+     * @return array{periodo: array{desde:?string,hasta:?string,texto:string}, movimientos: list<array<string,mixed>>, estado_facturas: list<array<string,mixed>>, resumen: array{total_facturado:float,total_abonado:float,saldo_pendiente:float}, por_sede: list<array{sede:string,saldo:float}>}
      */
     private function presentacionComercial(array $lineas, string $fechaSync, float $saldoPendiente): array
     {
@@ -1412,28 +1663,12 @@ class CobranzaController extends Controller
         $totalFacturado = 0.0;
         $totalAbonadoMovs = 0.0;
         $fechas = [];
+        $porSede = [];
+        $huboDescuentoDivisas = false;
+        $pctsDescuento = [];
 
         foreach ($this->agruparLineasEstadoCuenta($lineas) as $bloque) {
             if (($bloque['tipo'] ?? '') === 'abono') {
-                $l = $bloque['mov'];
-                $abono = round((float) ($l['pagado'] ?? 0), 2);
-                $totalAbonadoMovs = round($totalAbonadoMovs + $abono, 2);
-                $docAb = $this->numeroDocumentoLimpio((string) ($l['numero_documento'] ?? ''));
-                $fac = $this->numeroDocumentoLimpio((string) ($l['factura_padre'] ?? ''));
-                $movimientos[] = $this->movimientoEstadoCuenta([
-                    'fecha' => (string) ($l['fecha'] ?? ''),
-                    'doc' => 'PAG',
-                    'numero' => $docAb !== '' ? $docAb : ($fac !== '' ? $fac : ''),
-                    'descripcion' => $fac !== '' ? 'Abono FAC-'.$fac : ((string) ($l['descripcion'] ?? 'Abono')),
-                    'total_factura' => null,
-                    'pagado' => $abono,
-                    'tipo' => 'abono',
-                    'sede' => (string) ($l['sede'] ?? ''),
-                    'factura' => $fac,
-                ]);
-                if (! empty($l['fecha'])) {
-                    $fechas[] = $this->fechaOrdenEstadoCuenta((string) $l['fecha']);
-                }
                 continue;
             }
 
@@ -1448,45 +1683,91 @@ class CobranzaController extends Controller
             $etiquetaFac = $tipoDoc.($num !== '' ? '-'.$num : '');
             $cargoItems = round(array_sum(array_map(fn ($it) => (float) ($it['total'] ?? 0), $items)), 2);
             $totFac = isset($cab['total_factura']) ? round((float) $cab['total_factura'], 2) : $cargoItems;
-            $pagadoDetalle = round(array_sum(array_map(fn ($a) => (float) ($a['pagado'] ?? 0), $abonos)), 2);
-            $pendiente = isset($cab['saldo_factura'])
-                ? round((float) $cab['saldo_factura'], 2)
-                : round(max(0, $totFac - $pagadoDetalle - (float) ($cab['pagado'] ?? 0)), 2);
-            if ($pagadoDetalle < 0.01 && isset($cab['pagado']) && (float) $cab['pagado'] > 0.01 && ! isset($cab['saldo_factura'])) {
-                $pendiente = round(max(0, $totFac - (float) $cab['pagado']), 2);
-            }
-            $abonado = round(max(0, $totFac - $pendiente), 2);
-            $totalFacturado = round($totalFacturado + $totFac, 2);
-            $descuentoMonto = ($cargoItems > $totFac + 0.05) ? round($cargoItems - $totFac, 2) : 0.0;
-            $descuentoPct = ($descuentoMonto > 0 && $cargoItems > 0)
-                ? (int) round(($descuentoMonto / $cargoItems) * 100)
-                : 0;
+            $fechaFac = (string) ($cab['fecha'] ?? '');
 
-            $productos = $this->productosFacturaEstado($items);
-            $descFac = $this->descripcionFacturaEstado($items, $cab);
+            $pagosReales = [];
+            $descuentoDivisas = 0.0;
+            foreach ($abonos as $abono) {
+                $monto = round((float) ($abono['pagado'] ?? 0), 2);
+                if ($monto <= 0) {
+                    continue;
+                }
+                if ($this->esAbonoDescuentoDivisas($abono, $totFac, $fechaFac)) {
+                    $descuentoDivisas = round($descuentoDivisas + $monto, 2);
+                    continue;
+                }
+                $pagosReales[] = $abono;
+            }
+
+            $aplicaDesc = $descuentoDivisas > 0.009;
+            $sumaRegular = round(array_sum(array_map(fn ($it) => (float) ($it['total'] ?? 0), $items)), 2);
+            $factorFactura = $aplicaDesc ? null : $this->factorDescuentoYaEnFactura($sumaRegular > 0 ? $sumaRegular : $cargoItems, $totFac);
+            $factorDesc = $aplicaDesc ? 0.75 : $factorFactura;
+            $totalCobrar = $aplicaDesc ? round($totFac * 0.75, 2) : $totFac;
+            $pagadoReal = round(array_sum(array_map(fn ($a) => (float) ($a['pagado'] ?? 0), $pagosReales)), 2);
+            $pendiente = round(max(0, $totalCobrar - $pagadoReal), 2);
+
+            // Si el saldo de la factura ya bajó más que los pagos listados, falta un cobro.
+            $saldoSistema = isset($cab['saldo_factura']) ? round((float) $cab['saldo_factura'], 2) : null;
+            if (! $aplicaDesc && $saldoSistema !== null && $saldoSistema + 0.009 < $pendiente) {
+                $faltante = round($pendiente - $saldoSistema, 2);
+                $pagosReales[] = [
+                    'fecha' => $fechaFac,
+                    'pagado' => $faltante,
+                    'descripcion' => 'COBRO',
+                    'descripcion_pago' => 'COBRO',
+                    'sede' => (string) ($cab['sede'] ?? ''),
+                    'numero_documento' => $num,
+                    'factura_padre' => $num,
+                    'pago_sintetico' => true,
+                ];
+                $pagadoReal = round($pagadoReal + $faltante, 2);
+                $pendiente = $saldoSistema;
+            }
+
+            if ($pendiente <= 0.009) {
+                continue;
+            }
+
+            if ($aplicaDesc) {
+                $huboDescuentoDivisas = true;
+            }
+            if ($factorDesc !== null) {
+                $pctsDescuento[(int) round((1 - $factorDesc) * 100)] = true;
+            }
+            $totalFacturado = round($totalFacturado + $totalCobrar, 2);
+            $totalAbonadoMovs = round($totalAbonadoMovs + $pagadoReal, 2);
+            $sede = strtoupper(trim((string) ($cab['sede'] ?? '')));
+            if ($sede !== '') {
+                $porSede[$sede] = round(($porSede[$sede] ?? 0) + $pendiente, 2);
+            }
+
+            $productos = $this->productosConDescuentoDivisas($this->productosFacturaEstado($items), $totFac, $factorDesc, $aplicaDesc);
             $movimientos[] = $this->movimientoEstadoCuenta([
-                'fecha' => (string) ($cab['fecha'] ?? ''),
+                'fecha' => $fechaFac,
                 'doc' => $tipoDoc,
                 'numero' => $num,
-                'descripcion' => $descFac,
+                'descripcion' => '',
                 'total' => $cargoItems > 0 ? $cargoItems : $totFac,
-                'descuento' => $descuentoMonto > 0 ? $descuentoMonto : null,
-                'descuento_pct' => $descuentoPct > 0 ? $descuentoPct : null,
-                'total_factura' => $totFac,
+                'descuento' => $aplicaDesc ? round($totFac - $totalCobrar, 2) : null,
+                'descuento_pct' => $aplicaDesc ? 25 : null,
+                'total_factura' => $totalCobrar,
                 'pagado' => null,
                 'tipo' => 'factura',
                 'sede' => (string) ($cab['sede'] ?? ''),
                 'factura' => $num,
                 'items' => $productos,
             ]);
-            // Detalle de productos: cantidad, precio regular y total del renglón.
             foreach ($productos as $pi => $prod) {
                 $movimientos[] = $this->movimientoEstadoCuenta([
-                    'fecha' => (string) ($cab['fecha'] ?? ''),
+                    'fecha' => $fechaFac,
                     'doc' => '',
                     'numero' => '',
                     'descripcion' => $prod['descripcion'],
                     'total' => $prod['total'],
+                    'desc_divisas' => $prod['desc_divisas'],
+                    'desc_divisas_unitario' => $prod['desc_divisas_unitario'] ?? null,
+                    'descuento_pct' => $prod['descuento_pct'] ?? null,
                     'total_factura' => null,
                     'pagado' => null,
                     'tipo' => 'producto',
@@ -1497,53 +1778,36 @@ class CobranzaController extends Controller
                     'precio' => $prod['precio'],
                 ]);
             }
-            if (! empty($cab['fecha'])) {
-                $fechas[] = $this->fechaOrdenEstadoCuenta((string) $cab['fecha']);
+            if ($fechaFac !== '') {
+                $fechas[] = $this->fechaOrdenEstadoCuenta($fechaFac);
             }
 
-            foreach ($abonos as $i => $l) {
+            foreach ($pagosReales as $i => $l) {
                 $abono = round((float) ($l['pagado'] ?? 0), 2);
-                $totalAbonadoMovs = round($totalAbonadoMovs + $abono, 2);
-                $docAb = $this->numeroDocumentoLimpio((string) ($l['numero_documento'] ?? ''));
+                $infoPago = $this->infoPagoEstadoCuenta($l, $num);
                 $movimientos[] = $this->movimientoEstadoCuenta([
                     'fecha' => (string) ($l['fecha'] ?? ''),
                     'doc' => 'PAG',
-                    'numero' => $docAb !== '' ? $docAb : (string) ($i + 1),
-                    'descripcion' => 'Abono '.$etiquetaFac,
+                    'numero' => '',
+                    'descripcion' => $this->textoPagoEstadoCuenta($l),
                     'total_factura' => null,
                     'pagado' => $abono,
                     'tipo' => 'abono',
-                    'sede' => (string) ($l['sede'] ?? ''),
+                    'sede' => (string) ($l['sede'] ?? $sede),
                     'factura' => $num,
                     'orden_extra' => sprintf('.%03d', $i + 1),
+                    'concepto_clave' => $infoPago['clave'],
+                    'pago_fuente' => $infoPago['fuente'],
                 ]);
                 if (! empty($l['fecha'])) {
                     $fechas[] = $this->fechaOrdenEstadoCuenta((string) $l['fecha']);
                 }
             }
 
-            // Si Profit ya descontó más de lo que traen las filas PAG, completar con abono implícito.
-            if ($abonado > $pagadoDetalle + 0.009) {
-                $faltante = round($abonado - $pagadoDetalle, 2);
-                $totalAbonadoMovs = round($totalAbonadoMovs + $faltante, 2);
-                $movimientos[] = $this->movimientoEstadoCuenta([
-                    'fecha' => (string) ($cab['fecha'] ?? ''),
-                    'doc' => 'PAG',
-                    'numero' => $num !== '' ? $num : 'APL',
-                    'descripcion' => 'Abono '.$etiquetaFac,
-                    'total_factura' => null,
-                    'pagado' => $faltante,
-                    'tipo' => 'abono',
-                    'sede' => (string) ($cab['sede'] ?? ''),
-                    'factura' => $num,
-                    'orden_extra' => '.900',
-                ]);
-            }
-
             $estadoFacturas[] = [
                 'factura' => $etiquetaFac,
-                'total' => $totFac,
-                'abonado' => $abonado,
+                'total' => $totalCobrar,
+                'abonado' => $pagadoReal,
                 'pendiente' => $pendiente,
                 'sede' => (string) ($cab['sede'] ?? ''),
             ];
@@ -1616,7 +1880,7 @@ class CobranzaController extends Controller
             ? $desdeTxt.' al '.$hastaTxt
             : ($hastaTxt ?: '—');
 
-        $totalAbonado = round(max($totalAbonadoMovs, $totalFacturado - $saldoPendiente), 2);
+        $saldoCalculado = round(array_sum($porSede), 2);
 
         return [
             'periodo' => [
@@ -1626,10 +1890,13 @@ class CobranzaController extends Controller
             ],
             'movimientos' => $movimientos,
             'estado_facturas' => $estadoFacturas,
+            'por_sede' => collect($porSede)->map(fn ($saldo, $sede) => ['sede' => $sede, 'saldo' => $saldo])->values()->all(),
             'resumen' => [
                 'total_facturado' => $totalFacturado,
-                'total_abonado' => $totalAbonado,
-                'saldo_pendiente' => round($saldoPendiente, 2),
+                'total_abonado' => $totalAbonadoMovs,
+                'saldo_pendiente' => $saldoCalculado,
+                'descuento_divisas' => $huboDescuentoDivisas,
+                'descuento_pct' => count($pctsDescuento) === 1 ? array_key_first($pctsDescuento) : null,
             ],
         ];
     }
@@ -1653,6 +1920,9 @@ class CobranzaController extends Controller
             'total' => $datos['total'] ?? null,
             'descuento' => $datos['descuento'] ?? null,
             'descuento_pct' => $datos['descuento_pct'] ?? null,
+            'desc_divisas' => $datos['desc_divisas'] ?? null,
+            'desc_divisas_unitario' => $datos['desc_divisas_unitario'] ?? null,
+            'descuento_pct' => $datos['descuento_pct'] ?? null,
             'total_factura' => $datos['total_factura'] ?? null,
             'pagado' => $datos['pagado'] ?? null,
             'saldo_acumulado' => null,
@@ -1660,7 +1930,91 @@ class CobranzaController extends Controller
             'sede' => $datos['sede'] ?? '',
             'factura' => $datos['factura'] ?? '',
             'items' => $datos['items'] ?? [],
+            'concepto_clave' => $datos['concepto_clave'] ?? null,
+            'pago_fuente' => $datos['pago_fuente'] ?? null,
         ];
+    }
+
+    /** @param  array<string, mixed>  $linea */
+    private function infoPagoEstadoCuenta(array $linea, string $factura): array
+    {
+        $monto = number_format((float) ($linea['pagado'] ?? 0), 2, '.', '');
+        $fecha = (string) ($linea['fecha'] ?? '');
+        $sede = strtoupper(trim((string) ($linea['sede'] ?? '')));
+        $recibo = trim((string) ($linea['numero_documento'] ?? ''));
+        $fac = trim((string) ($linea['factura_padre'] ?? $factura));
+
+        if (! empty($linea['movimiento_id'])) {
+            $partes = array_values(array_filter([
+                'Caja',
+                trim((string) ($linea['banco'] ?? '')),
+                trim((string) ($linea['forma_pago'] ?? '')),
+                trim((string) ($linea['titular'] ?? '')) !== '' ? 'titular '.trim((string) $linea['titular']) : '',
+                trim((string) ($linea['concepto_mov'] ?? '')) !== '' ? 'concepto '.trim((string) $linea['concepto_mov']) : '',
+                trim((string) ($linea['contraparte'] ?? '')) !== '' ? 'de '.trim((string) $linea['contraparte']) : '',
+                trim((string) ($linea['referencia'] ?? '')) !== '' ? 'ref. '.trim((string) $linea['referencia']) : '',
+                trim((string) ($linea['observaciones'] ?? '')) !== '' ? trim((string) $linea['observaciones']) : '',
+                ((float) ($linea['monto_bs'] ?? 0)) > 0 ? 'Bs '.number_format((float) $linea['monto_bs'], 2, ',', '.') : '',
+                $fac !== '' ? 'FAC '.$fac : '',
+                '$'.$monto,
+            ], fn ($parte) => $parte !== ''));
+
+            return [
+                'clave' => 'web:'.$linea['movimiento_id'],
+                'fuente' => implode(' · ', $partes),
+            ];
+        }
+
+        if (! empty($linea['pago_sintetico'])) {
+            return [
+                'clave' => 'saldo:'.$fac.':'.$fecha.':'.$monto,
+                'fuente' => 'El saldo de la factura '.$fac.' bajó $'.$monto.' y Profit no trajo el renglón del pago.',
+            ];
+        }
+
+        $detalle = trim((string) ($linea['detalle_origen'] ?? ''));
+        $referencia = trim((string) ($linea['referencia'] ?? ''));
+        $estacion = trim((string) ($linea['estacion'] ?? ''));
+        $partes = array_values(array_filter([
+            'Profit',
+            $recibo !== '' ? 'recibo '.$recibo : '',
+            $referencia !== '' ? $referencia : ($fac !== '' ? 'Aplica a FAC '.$fac : ''),
+            $detalle !== '' ? 'detalle '.$detalle : '',
+            $estacion !== '' ? 'estación '.$estacion : '',
+            $sede !== '' ? $sede : '',
+            '$'.$monto,
+            'sin forma de pago, banco ni referencia bancaria',
+        ], fn ($parte) => $parte !== ''));
+
+        return [
+            'clave' => 'profit:'.$sede.':'.$fac.':'.$recibo.':'.$fecha.':'.$monto,
+            'fuente' => implode(' · ', $partes),
+        ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $movimientos
+     * @return list<array<string, mixed>>
+     */
+    private function aplicarConceptosEstadoCuenta(string $codigo, array $movimientos): array
+    {
+        if ($movimientos === [] || ! \Illuminate\Support\Facades\Schema::hasTable('cobranza_conceptos_estado_cuenta')) {
+            return $movimientos;
+        }
+
+        $guardados = \Illuminate\Support\Facades\DB::table('cobranza_conceptos_estado_cuenta')
+            ->where('codigo_cliente', $codigo)
+            ->pluck('concepto', 'clave');
+
+        foreach ($movimientos as $i => $mov) {
+            $clave = (string) ($mov['concepto_clave'] ?? '');
+            if (($mov['tipo'] ?? '') !== 'abono' || $clave === '' || ! $guardados->has($clave)) {
+                continue;
+            }
+            $movimientos[$i]['descripcion'] = (string) $guardados->get($clave);
+        }
+
+        return $movimientos;
     }
 
     /**

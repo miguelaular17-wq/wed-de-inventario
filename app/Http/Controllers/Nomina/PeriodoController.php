@@ -566,6 +566,29 @@ class PeriodoController extends Controller
             $this->deudas->restaurarPendienteNomina($item, NominaPeriodoExclusion::ENTIDAD_OTRA_DEDUCCION, $periodo, 'nomina_periodo_id', $userId);
         }, $afectados);
 
+        // Lo que sigue marcado puede volver a entrar en esta quincena.
+        foreach ($this->ids($request, 'extra_ids') as $id) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_HORA_EXTRA, $id);
+        }
+        foreach ($this->ids($request, 'ias_ids') as $id) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_INASISTENCIA, $id);
+        }
+        foreach ($this->ids($request, 'adelanto_ids') as $id) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_ABONO_SUELDO, $id);
+        }
+        foreach (array_merge($this->ids($request, 'bono_ids'), $this->ids($request, 'deduccion_ids')) as $id) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_AJUSTE, $id);
+        }
+        foreach ($this->ids($request, 'mercancia_ids') as $id) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_MERCANCIA, $id);
+        }
+        foreach ($this->ids($request, 'faltante_ids') as $id) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_COMISION_DESCUENTO, $id);
+        }
+        foreach ($this->ids($request, 'otra_ids') as $id) {
+            $this->deudas->quitarExclusion($periodo, NominaPeriodoExclusion::ENTIDAD_OTRA_DEDUCCION, $id);
+        }
+
         $afectados = array_values(array_unique(array_filter(array_map('intval', $afectados))));
         $recalculoParcial = false;
 
